@@ -1,0 +1,108 @@
+# Running
+
+## Commands and how long they take
+
+Measured on the development machine, an Intel i3-N300 laptop (8 efficiency cores, integrated Intel UHD graphics) with 7.5 GB of
+memory, while other simulations held seven of the cores.
+
+| Command | What | Time |
+|---|---|---|
+| `npm run star` | the page of the star: `runs/<start>-star/report.html` | under a second |
+| `npm run spin` | 217 frames of the turning Sun with fixed spots, 54 days (2 rotations) | 11 s |
+| `npm run video -- runs/<start>-spin` | the frames into `video.mp4` with ffmpeg (two threads) | a few seconds |
+| `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, twist and chirality, the shear of the flows), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above) | ~6 min (with other runs on the machine) |
+| `npm run checks:gpu` | the MHD core on the GPU against the JS core: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 RKL2 stages, resistivity, GEM on 128 × 64, a small flare | ~2 min (Orszag–Tang: 0.4 s on the GPU, 30 s in JS) |
+| `npm run surface` | 33 years of the surface (one cycle of spin-up and two reported) with both videos | 4.5 min |
+| the same without videos (`"video": null`) on a 128 × 256 grid | for trying parameters | 25 s |
+| `npm run corona` | the photosphere again and its potential corona over the two reported cycles, both videos | 8.5 min, ~450 MB at the peak |
+| the same with a coarse corona (`[24, 80, 256]`), the surface at 128 × 256, one cycle, no videos | for trying parameters | 25 s |
+| `npm run friction` | the photosphere again, then five years of the corona with currents on the GPU (32 × 96 × 256 cells, 832 steps a day) from the minimum through the maximum of cycle 1, a frame every 6 days | 4 h |
+| the same for a year (`"years": 1`) | | ~45 min |
+| the same for 60 days (`"years": 0.164`) | for trying parameters | 8 min |
+| `npm run prominence` | the plasma along 60 field lines through the dips of the filaments of the newest magnetofriction run, a day each, on 4 threads | ~2 h with the cores free |
+| `node src/prominence-report.js runs/<start>-prominence` | the page and the video of a prominence run again from its files | ~1 min |
+| `npm run gem` | the GEM reconnection challenge on the GPU: η = 0.005 on 256 × 128, 512 × 256 and 1024 × 512, then η = 0, 0.0025, 0.01, 0.02 on 512 × 256, each to t = 40 Ω_i⁻¹, and the page | 8.5 min on the integrated GPU (1024 × 512: 5 min, 53 ns a cell-step) |
+| `node src/gem-report.js runs/<start>-gem` | the page of a GEM run again from its files | under a second |
+| `npm run flare` | the standard flare in 2.5D on the GPU: 512 × 512 cells over 100 × 100 Mm for 150 s, a measure and a picture every 5 s, the state every 20 s, then the page and the video | 32 min on the integrated GPU (8900 steps of ~106 RKL2 stages; the relaxation of the column first, seconds) |
+| `npm run flare -- --resume runs/<start>-flare [--until s] [--every s]` | a flare run carried on from its last snapshot (or a stretch of it looked into closely) | |
+| `node src/flare-report.js runs/<start>-flare` | the page and the video of a flare run again from its files | under a minute |
+| `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
+| `npm run bench` | one 64³ MHD box on one thread, 6 timed steps | ~10 s |
+| `npm run bench:gpu` | the same box on the GPU in headless Chrome, 30 timed steps | ~5 s |
+
+Any file of the shape of `config.json` can be passed: `npm run spin -- other.json`.
+
+## The machine is shared
+
+The development machine often runs another simulation at the same time. Keep runs short and on few threads unless the machine is
+free (`top`), and remember that memory is tight: with the other runs ~0.6–2 GB stay free. The integrated GPU is idle while the CPU
+works, which makes it the natural place for the heavy kernels; it takes its memory from the same 7.5 GB.
+
+## The benchmarks
+
+```
+npm run bench -- --size 64 --steps 6 [--float32] [--threads N]
+npm run bench:gpu -- --size 64 --steps 30 [--json]
+```
+
+With `--threads N` every thread runs a box of its own, as a domain split without its exchanges would; the total shows what the
+clock and the memory of the chip allow. Not measured yet with all cores, because the machine has not been free. Results so far
+(64³, December 2026):
+
+| | per cell-step | million cell-steps/s |
+|---|---|---|
+| JS, one thread, float64 (float32 the same) | 2.9 µs | 0.35 |
+| C, gcc -O3 -march=native, one thread (scratch port, not in the repository) | 2.1 µs; 1.4 µs with -ffast-math | 0.48; 0.71 |
+| integrated GPU, WebGPU, float32 | 57 ns | 17.5 |
+| rented RTX 4090, WebGPU, float32 (128³) | 0.5 ns | 2000 |
+
+The GPU run needs Chrome (`$CHROME`, else `google-chrome`) with Vulkan: on the development machine Mesa's driver for the Intel
+GPU, Vulkan 1.4. It uses a temporary profile, never your own. The same goes for `npm run friction` with `"device": "gpu"`; with
+`"device": "cpu"` it runs the reference code on one thread, ~30 times slower.
+
+## On a rented NVIDIA GPU
+
+The same code runs on a rented card through NVIDIA's Vulkan. Tried on RunPod in December 2026: an RTX 4090 ($0.89 an hour in the
+Secure Cloud), the image `runpod/pytorch:3.1.0-cu1320-torch2150-ubuntu2404` (Ubuntu 24.04, driver 595; its CUDA is not used) with
+`NVIDIA_DRIVER_CAPABILITIES=all` in the environment, so that the container gets the driver's Vulkan, and port 22 for ssh and scp.
+
+Headless Chrome finds no GPU there: its headless mode needs the Vulkan extension `VK_EXT_headless_surface`, which NVIDIA's driver
+lacks (Mesa's has it), and WebGPU then falls back without a word to SwiftShader on the CPU. The first line of a run (`GPU: …`) and
+`npm run bench:gpu` name the adapter: `nvidia / lovelace` is right, `google / swiftshader` is not. Chrome in a window on a virtual
+X display does work, so `$CHROME` points to a wrapper (`--no-sandbox` because the container runs as root):
+
+```sh
+apt-get install -y ./google-chrome-stable_current_amd64.deb ffmpeg xvfb    # Chrome from dl.google.com; Node 22+ from nodejs.org
+cat > /usr/local/bin/chrome-pod <<'EOF'
+#!/bin/sh
+# Chrome for WebGPU on an NVIDIA card: in a window on the virtual X display :99, as NVIDIA's Vulkan has no headless surface
+export DISPLAY=:99
+pgrep -x Xvfb >/dev/null || { (Xvfb :99 -screen 0 1280x1024x24 -nolisten tcp >/dev/null 2>&1 &); sleep 1; }
+for a; do shift; [ "$a" = "--headless=new" ] || set -- "$@" "$a"; done
+exec google-chrome --no-sandbox --disable-dev-shm-usage --ignore-gpu-blocklist --no-default-browser-check --ozone-platform=x11 "$@"
+EOF
+chmod +x /usr/local/bin/chrome-pod
+CHROME=/usr/local/bin/chrome-pod npm run bench:gpu
+CHROME=/usr/local/bin/chrome-pod npm run friction -- config-full.json    # config.json with "grid": [48, 160, 512] in friction
+```
+
+Measured there: the MHD box above at 0.5 ns per cell-step, 115 times the integrated GPU; five years of magnetofriction in 11 minutes
+on 32 × 96 × 256 cells (4 hours on the laptop) and in 76 minutes on the grid of stage 2, 48 × 160 × 512 (2796 steps a day, ~0.7 ms a step;
+about $1.1). Several runs on the coarse grid share the card well: four at once took 18 minutes. The card agrees with the CPU
+code to 8·10⁻⁵ G of 100 G after 200 steps of the full grid, and gives the same five years as the integrated GPU.
+
+The flare on 2048² cells (`config.json` with `"cells": [2048, 2048]`, `"every": 2.5`, `"save": 8` in `flare`; the state is 270 MB)
+took 2.3 hours there, $2.2: the relaxation of the column first (a minute of the pod's CPU), then 80 900 steps of 124 RKL2 stages
+on average (TRAC on), 60 s of the flare in the first 18 minutes, then ~0.6–1 s a minute once the loops pass 25 MK, conduction
+holding the step at ~1.1 ms with 128 stages. With saturated conduction the hot plasma takes three times the steps. Copy back
+`config.json`, `history.json`, `frames.bin` (190 MB), `report.html`, `flare.mp4` and, to carry the run on later, `state.bin` and
+`state.json`. More stages a step (256) did not pay: the run broke under the evaporation.
+
+## On a rented CPU machine
+
+Stage 4 is work for cores, a line a thread, with nothing for a GPU. Tried on RunPod in December 2026: a CPU pod `cpu5c` with 32
+vCPUs and 64 GB ($0.035 per vCPU and hour, $1.12 an hour, EUR-IS-1), the image `runpod/base:3.1.0-ubuntu2404` (ffmpeg already
+there), port 22 for ssh and scp, Node 24 from nodejs.org. The run needs the stage-3 run it reads (`config.json` and `state.bin`)
+under `runs/`, and `"workers": 32`. 120 lines of ~430 Mm for 24 hours took 55 minutes ($1.10): about 14 minutes a line on a vCPU,
+twice a laptop core, since two vCPUs share a core.
+

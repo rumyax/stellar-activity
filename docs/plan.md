@@ -1,0 +1,210 @@
+# Plan
+
+The goal, set on 2026-12-19: a 3D model of a rotating star for its magnetic field, prominences (filaments when seen on the
+disk) and flares; not axisymmetric, so that disturbances form and grow by themselves. A 1D stellar evolution model supplies
+the star. The order: the Sun first, then other stars; the stages one after another; variant A below (a laptop), built so that
+variant B (rented GPUs) needs no rewrite.
+
+## Why a chain of models and not one 3D star
+
+The scales of the Sun:
+
+- sizes: the star 700 Mm, an active region ~100 Mm, a prominence ~100 Mm long and ~5 Mm thick, its threads ~0.3 Mm, the
+  transition region from the chromosphere to the corona ≤ 0.1 Mm, the current sheet of a flare meters;
+- times: the cycle 11 years, a rotation 27 days, a quiescent prominence weeks, a flare minutes;
+- the Lundquist number of the corona ~10¹²–10¹⁴; a simulation reaches 10⁴–10⁶.
+
+The whole star with its granulation resolved (~50 km) would need ~10¹² cells and ~10¹⁸ cell-steps a day of the star's life,
+millions of GPU-hours. So each phenomenon is computed on its own scale, and what is smaller still — the heating of the corona,
+the microphysics of reconnection — is parameterized, as in every model of the field, the best included.
+
+## The chain
+
+```
+a 1D stellar model: a profile (R, L, Teff, g, the convective envelope, ρ, T, P, H_P) in data/
+  │   the convective turnover time by MLT, the Rossby number → how active the star is
+  ▼
+[D] interior (optional): a 2D mean-field dynamo, thin flux tubes rising → where, when and with which tilt flux emerges
+  ▼
+[1] surface, 2D: flux transport → B_r(θ, φ, t), spots, differential rotation
+  ▼   the lower boundary
+[2] potential field (PFSS) → [3] magnetofriction, 3D: a corona with currents, flux ropes, filament channels, eruptions
+  ▼   field lines with dips
+[4] 1D hydrodynamics along hundreds of field lines → prominences that condense by themselves, coronal rain
+  ▼   initial states
+[5] local MHD (a box): flares, eruptions, a prominence in 3D        [6] global coronal MHD (GPU)
+  ▼
+views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML reports
+```
+
+| Link | What it gives | Method |
+|---|---|---|
+| 1 surface | the magnetic map, spots, the butterfly diagram, the polar reversals | advection–diffusion of B_r on the sphere; bipoles emerging at random by Joy's and Hale's laws |
+| 2 PFSS | open and closed field, coronal holes, streamers | the current-free field: spherical harmonics and a Laplace solver on the grid |
+| 3 magnetofriction | free energy, flux ropes, the chirality of filaments, loss of equilibrium | ∂A/∂t = v × B − ηJ with v = J × B / νB² (van Ballegooijen et al. 2000; Yeates, Mackay & van Ballegooijen 2008) |
+| 4 thread thermodynamics | prominences by evaporation and condensation, coronal rain | field-aligned 1D hydrodynamics, implicit Spitzer conduction, optically thin losses Λ(T), TRAC (Luna, Karpen & DeVore 2012; Johnston & Bradshaw 2019) |
+| 5 local MHD | reconnection, plasmoids, flare loops, evaporation, eruptions by the torus and kink instabilities | finite volumes: HLLD + constrained transport, RK2, anisotropic conduction by super time stepping (RKL2), radiative losses, B0 splitting |
+| 6 global MHD | eruptions anywhere on the star, the wind | the same in a spherical shell (Yin–Yang grid), an Alfvén speed limiter |
+
+Where the disturbances come from: bipoles emerge at random times, places, sizes and tilts and the differential rotation shears
+them; in the MHD links real instabilities take over — thermal (the condensation of prominences), torus and kink (the eruption
+of a flux rope), tearing and plasmoids (flares), Rayleigh–Taylor (plumes in prominences). The interior stays the 1D profile
+plus a parameterized or 2D dynamo: what is 3D and asymmetric is what one sees, the surface and the corona. A real 3D rotating
+convection with its dynamo is the optional link D, for GPUs only.
+
+## Hardware and what it buys
+
+Measured on the development machine, an Intel i3-N300 laptop (stage 0, `bench/`): one step of 3D ideal MHD in a 64³ box (PLM +
+HLL + SSP-RK2, no constrained transport), while other simulations held seven of the eight cores, which run at ~2.1 GHz then —
+about as they would under a full load of our own:
+
+| | per cell-step | cell-steps/s |
+|---|---|---|
+| JS (Node 24), one thread, Float64Array or Float32Array alike | 2.9 µs | 0.35 million |
+| C, gcc -O3 -march=native / with -ffast-math, one thread | 2.1 / 1.4 µs | 0.5 / 0.7 million |
+| the integrated GPU (Intel UHD of Alder Lake-N) through WebGPU in headless Chrome, float32 | 57 ns | 17.5 million |
+
+- C buys only ×1.4–2 over JS: no reason to leave JavaScript for the CPU.
+- The integrated GPU does 50 times one core and some 6 times all eight cores in JS (by the estimate below), with a plain port
+  that computes every face twice; it agrees with the CPU kernel to six digits after 22 steps. It is idle while the CPU runs other
+  simulations. So the MHD core of stage 5 is written for the GPU first, with the JS kernel as its reference.
+- A production scheme (HLLD + CT + sources) costs 1.5–2 times this kernel; thermal conduction and radiation 2–4 times more.
+- On eight threads JS would make ~1.5 million cell-steps/s of production MHD (not measured yet: the machine is never free).
+- Memory binds before time: 1–2 GB is free while the other runs go, enough for ~128³ boxes (the GPU shares the main memory).
+
+| Platform | Price | cell-steps/s, production MHD | 3D grid in memory | 10¹² cell-steps |
+|---|---|---|---|---|
+| the laptop, 8 cores, JS | — | ~1.5·10⁶ | ~128³ | ~8 days |
+| the laptop, integrated GPU, WebGPU | — | ~10⁷ | ~128³ | ~1 day |
+| Hetzner AX162-R (48 Zen 4 cores, 256 GB), the same JS | €199/month | ~2·10⁷ (estimate) | any | ~14 h |
+| RTX 4090, 24 GB, float32 | $0.35–0.75/h | ~1–3·10⁸ (estimate) | ~500³ | 1–3 h, $0.5–2 |
+| H100, 80 GB | $2.2–4.5/h | ~3·10⁸ (AthenaK, by its authors) | ~750³ | ~1 h, $2–4.5 |
+| 8 × H100 | ~$18–37/h | ~2·10⁹ | ~1500³ | ~8 min, $3–5 |
+
+Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4):
+
+| Run | Here | Rented |
+|---|---|---|
+| surface, an 11-year cycle | minutes | — |
+| magnetofriction | 32 × 96 × 256: ~45 min a simulated year on the integrated GPU (measured); 48 × 160 × 512: ~15 h | 4090: 48 × 160 × 512, 15 min and $0.22 a year (measured) |
+| 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
+| 2.5D flare or prominence | hours to a night | — |
+| 3D eruption with a flare, a 100 Mm box | 128³ (0.8 Mm cells): ~1 h on the GPU, ~8 h on the CPU | 4090: 384³, $1–7; H100: 512³, $25–45; 8 × H100: 1024³, $400–750 |
+| global coronal MHD | coarse: 64 × 128 × 256 (17 Mm cells), an episode of a few days in ~2–3 h on the GPU | H100: 128 × 256 × 512, a rotation of the star for $12–50 |
+
+## Simplicity against realism
+
+- **A. The laptop only.** Stages 0–5: the whole star at the level of the global magnetofrictional models of Yeates and
+  Mackay — work in progress; results are not peer-reviewed — with prominences condensing by their physics; flares in 2.5D and
+  in coarse 3D.
+- **B. A plus rented GPUs now and then, ~$50–300 in all.** 3D flares and eruptions at 384³–768³, eruptions across the whole
+  star; the WebGPU core runs on rented NVIDIA cards through Vulkan (checked on an RTX 4090, with Chrome in a window on a virtual
+  display: docs/running.md).
+- **C. The most, $1000+ and months.** Global thermodynamic coronal MHD at 3–5 Mm cells over rotations, 1024³ local boxes. Still
+  not MURaM: no emergence from the convection zone with radiative transfer.
+
+## Stages
+
+Each stage ends with a report checked against observations or the literature.
+
+0. **The foundation** (done 2026-12-20). The star from the profile of a 1D stellar model: size, gravity, the convective envelope, MLT
+   velocities, the turnover times, the Rossby number; the views of the turning star with limb darkening, rendered into videos;
+   the hardware measured on the CPU and the integrated GPU.
+1. **The surface** (done 2026-12-20). Flux transport on the sphere (differential rotation, meridional flow, supergranular
+   diffusion, decay into the interior) with bipoles emerging in the butterfly wings by Joy's and Hale's laws; spots and faculae in
+   the views, magnetograms, synoptic maps, butterfly diagrams, videos. With the emergence scaled to the observed polar fields, the
+   reversals fall within −0.5…+1.9 years of the maxima, the polar caps hold 4–6.5 G at the minima, the axial dipole 1.7–3.4 G,
+   sunspots cover 1600–2100 MSH at the maxima; the unsigned flux is 1.5–2 times the observed. η = 500 km²/s and a decay over 10
+   years were needed (the readme tells why).
+2. **The potential corona** (done 2026-12-20). PFSS with the source surface at 2.5 R on the grid of the magnetofrictional models
+   (uniform in ln r, cos θ, φ), solved exactly by discrete harmonics; field-line tracing, coronal holes, the current sheet;
+   synthetic EUV and X-ray images from loops by the RTV scaling laws (Rosner, Tucker & Vaiana 1978). The current sheet tilts by
+   3–25° at the minima and 73–84° at the maxima (WSO: 5–15° and 70–80°), the polar holes reach down to 52–64°, the open flux is
+   1.6–6.3 × 10²² Mx, the loops are 1.4 MK quiet and up to 3–3.5 MK in active regions.
+3. **Magnetofriction** (done 2026-12-21). The corona with currents, driven by the surface from below — its B_r through a stream
+   function, the shear of the differential rotation and the meridional flow, the twist of new regions, helicity condensation
+   by the vortical supergranules (Mackay, DeVore & Antiochos 2014) — on a 32 × 96 × 256 grid of the kind of stage 2 with a polar
+   filter, on the integrated GPU through WebGPU (five years in 4 hours); filament channels and filaments, the Sun in Hα,
+   eruptions as bursts of the power the wind carries out. Over five years from the minimum through the maximum: the filament
+   channels keep the hemispheric rule at 80% (64% without condensation; observed 80–90%), the free energy is 15% of the
+   potential (Yeates 2024: ~14–25%), the open flux 1.8 times the potential field's, steady with no build-up of helicity. On
+   the grid of stage 2 (48 × 160 × 512, rented RTX 4090, 76 min) the channels keep the rule at 89% and the free energy is 27%:
+   the coarse grid loses half of it.
+   *Open:* the polar crowns keep the rule at only 48% on either grid, 34–39% in the late rise. Not the grid, the height of the
+   measure or the frame: the shear of the differential rotation on their wide inversion lines wins (without it 71%), where
+   the model of Yeates & Mackay (2012) and polarimetry keep the rule through the rise; condensation four times stronger gives
+   78% but a third of the energy free and four times the wind power. Not the diffusion either (η = 0 changes nothing on
+   either grid); untested: how regions appear (patches of B_r here, inserted twisted 3D bipoles there) and the measure
+   (every line poleward of 50° here, the longitude-averaged skew along the polar crown there).
+   The filaments as dips keep the rule at 51–54% (they form at the polar crowns and in weak fields); eruptions are slow and rare
+   (~1–2 a month against ~1.5 a day in models tracking flux ropes).
+4. **The thermodynamics of prominences** (done 2026-12-21). 1D hydrodynamics along field lines through the dips of the filaments
+   of stage 3 (HLLC with a hydrostatic reconstruction, implicit Spitzer conduction, implicit optically thin losses, TRAC, 10 Mm
+   of chromosphere under each foot), heated at the feet as by Luna, Karpen & DeVore (2012), the lines in worker threads. On 120
+   lines of the corona on the grid of stage 2 for 24 hours (55 min on 32 rented cores, $1.1): all condense, 77 hold threads at
+   the end — 40 of the 47 dipped ones — 20 Mm long at n ≈ 10¹¹ cm⁻³; blobs fall at 25 km/s; where no thread stays the cycles of
+   evaporation and condensation last 3.4 h (Luna et al.: 2.5–18 h; EUV pulsations 3–16 h). *Open:* the condensed plasma sits at
+   the floor of 2·10⁴ K (no optically thick radiation, no partial ionization); one heating for all lines, not tied to their
+   field; the field static; masses only as ranges (a thread 200 km across: 8·10¹² g in all; the dips filled 0.1–10%:
+   2·10¹⁴–2·10¹⁶ g).
+5. **The MHD core and local flares.** WGSL kernels with a JS reference; the standard tests (Brio–Wu, Orszag–Tang, field-loop
+   advection, the GEM reconnection challenge, the Titov–Démoulin flux rope); then a 2.5D standard flare (plasmoids,
+   evaporation, a GOES-like light curve), a 2.5D prominence by evaporation and condensation, a 3D flux-rope eruption at 128³.
+   The equation of state is pluggable from the start: the core asks it only for p(ρ, e),
+   e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as WGSL source (or a table on the GPU), so that partly ionized hydrogen with
+   optically thick losses can come in later once for both the threads of stage 4 and the MHD. Steps: (a) the core in JS — PLM,
+   HLLD (Miyoshi & Kusano 2005), constrained transport (Gardiner & Stone 2005), SSP-RK2, 1–3D, with the ideal gas and the
+   standard tests (done 2026-12-21); (b) the same in WGSL, checked against it (done 2026-12-22: 105 ns a cell-step on the
+   integrated GPU, ~100 times JS); (c) the sources — gravity with walls in hydrostatic balance and optically thin losses with
+   heating, anisotropic conduction by RKL2 with saturation, resistivity (all done 2026-12-22, in both cores; B0 splitting
+   left until a problem needs it); (d) the GEM challenge (done 2026-12-22): a conducting wall, and the EMFs upwinded with
+   Athena++'s weights (a hard choice by the sign of a mass flux that vanishes by symmetry broke the problem's mirror
+   symmetries at 10⁻⁵ within ten steps; now 10⁻¹¹). At η = 0.005 the reconnected flux converges on 256 × 128 to 1024 × 512
+   (0.426 at t = 30 and 0.511 at t = 40 on the finest, within 0.6% on the coarsest) and the electric field at the X line is
+   99–100% resistive. Two published resistive runs reconnect faster (0.49–0.54 at t = 30); ours at η = 0.01 follows that of
+   Landinez & Lora-Clavijo (2024) through t = 30 and that of Nazarov et al. (2026) to t ≈ 20, so their schemes most likely
+   add about as much resistivity again as η. The peak rate grows as η^0.43 from 0.0025 to 0.005, near
+   Sweet–Parker's η^½. All seven runs take 8.5 min on the integrated GPU (53 ns a cell-step); (e) the standard flare in
+   2.5D after Ruan, Xia & Keppens (2020), without their electron beams (done 2026-12-22): a line-tied photosphere and an
+   open top, resistivity per cell (a trigger, then an anomalous part), GOES from free-free emission. On 2048² cells (49 km,
+   2.2 h on a rented RTX 4090) the hottest plasma reaches 33 MK (Yokoyama & Shibata: 35), the loops 1.3·10¹⁰ cm⁻³ at a GOES
+   ratio of 15–18 MK (Ruan et al.: ~10¹⁰, 17 MK), up to 15 plasmoids, a mid-C flare for 100 Mm of depth; 512² agrees within
+   10–20%. The finer grid found two flaws, fixed in both cores: RKL2 stages on the total energy rounded away the thermal
+   energy of a β = 0.02 corona in single precision (now on the change of energy), and a heating fixed per row ran the
+   transition region away; then (5e+, the same day, before 5f, with the limits analysed in [limits.md](limits.md)) TRAC along
+   every field line in both cores (the contours of A_z in a plane), a heating of the corona only (none in the transition
+   region and the chromosphere) on an atmosphere relaxed as a column, which holds 150 s on 2048 cells, saturated conduction as
+   a variant with a step aware of it, the hot open top of Ruan et al., and the emission measure over temperature kept at every
+   output. Rerun on 2048² (2.3 h, $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC), C6.6 at 150 s (C3.5), the hottest
+   plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f)–(g) the prominence, the eruption.
+6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
+   rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
+7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising
+   through the profile's envelope set the emergence latitudes (polar spots of fast rotators, Schüssler & Solanki 1992). The
+   young Sun, K and M dwarfs, slingshot prominences beyond the corotation radius (Jardine & Collier Cameron 2019).
+
+- **D (optional): the interior.** A 2D Babcock–Leighton dynamo, so that the cycle and the butterfly diagram come out instead of
+  being prescribed; a 3D dynamo of rotating convection, on GPUs.
+
+## Technology
+
+- Node 22+, ES modules, no dependencies, worker threads, typed arrays, cgs inside. The views and the videos are made with Node and
+  ffmpeg; the report pages are self-contained HTML with their charts and pictures inside.
+- The GPU through WebGPU (WGSL): the same kernels on the laptop's integrated GPU and on rented NVIDIA cards through Vulkan; for now
+  in headless Chrome, served by a small Node script. Single precision only: enough for the flare's corona at β ≈ 0.01–0.02
+  once nothing iterates on the total energy (the super steps of conduction carry its change); a thinner corona may still need
+  B0 splitting and an internal energy equation. Shaderous (2026) runs WebGPU hydrodynamics and MHD in single precision
+  through hundreds of tests. Fallback: CUDA, or AthenaK.
+- Data: the radiative loss function and the EUV responses by analytic fits, nothing to download. Optional: synoptic
+  magnetograms (HMI, GONG) for a data-driven Sun.
+
+## Out of reach at any budget
+
+Granulation over the whole star with radiative transfer; real Lundquist numbers; the kinetics of reconnection and particle
+acceleration (only test particles at most); a solution of coronal heating, parameterized everywhere.
+
+## Sources of the hardware numbers
+
+AthenaK (Stone et al. 2024, arXiv:2409.16053): ~3·10⁸ MHD cell-steps/s on one A100 or H100. Idefix (Lesur et al. 2023,
+arXiv:2304.13746): > 10⁸ on a V100. Shaderous (arXiv:2611.31162). GPU prices: getdeploying.com GPU price index, neurohive.io,
+intuitionlabs.ai (December 2026). Hetzner AX162-R: hetzner.com.

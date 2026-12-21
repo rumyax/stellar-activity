@@ -1,0 +1,26 @@
+{
+    "name": "stellar-activity",
+    "description": "A chain of models of the magnetic activity of a rotating star: its surface field, corona, prominences and flares",
+    "license": "MIT",
+    "private": true,
+    "type": "module",
+    "engines": {
+        "node": ">=22.2"
+    },
+    "scripts": {
+        "star": "node ./src/star-report.js",
+        "spin": "node ./src/spin.js",
+        "checks": "node ./src/checks.js",
+        "checks:gpu": "node ./src/checks-gpu.js",
+        "surface": "node ./src/surface-run.js",
+        "corona": "node ./src/corona-run.js",
+        "friction": "node ./src/friction-run.js",
+        "compare": "node ./src/friction-compare.js",
+        "prominence": "node ./src/prominence-run.js",
+        "gem": "node ./src/gem-run.js",
+        "flare": "node ./src/flare-run.js",
+        "video": "node ./src/video.js",
+        "bench": "node ./bench/cpu.js",
+        "bench:gpu": "node ./bench/gpu.js"
+    }
+}

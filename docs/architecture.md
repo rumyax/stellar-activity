@@ -1,0 +1,377 @@
+# Architecture
+
+Node 22+, ES modules, no dependencies. Physics in cgs inside; solar units, Mm and days at the edges (reports, labels).
+
+## Modules
+
+```
+scripts        star-report.js        spin.js ──► runs/<start>-spin/frames ──► video.js (ffmpeg)
+                 │      │              │   │
+                 │      └── render.js ◄┘   └── sphere.js, random.js, spots.js
+                 │           └ colors.js, maps.js, font.js, png.js
+               star.js ◄── data/sun/profile-4.57.json (a 1D solar model)
+                 └ constants.js
+
+               surface-run.js ──┬─ photosphere.js ── surface.js (fft.js, sphere.js)     checks.js ── surface.js, corona.js,
+               corona-run.js ───┤                 ── emergence.js (random.js), spots.js, star.js       friction.js, shear.js
+               friction-run.js ─┘
+                 │   (surface-run)  render.js, maps.js ──► encoder.js (ffmpeg) ──► cycle.mp4, rotation.mp4
+                 │   (corona-run)   corona.js (eigen.js, fft.js), fieldlines.js, corona-views.js (blur.js) ──► corona.mp4, spin.mp4
+                 │   (friction-run) friction.js on the CPU, or browser.js ── friction-gpu.html, friction-gpu.js (WGSL, headless
+                 │                  Chrome); twist.js, shear.js, filaments.js, friction-views.js ──► friction.mp4, state.bin
+                 └── surface-report.js, corona-report.js, friction-report.js ──► report.html; history.json
+               prominence-run.js ── threads.js (a friction run's state.bin: corona.js, friction.js, filaments.js, fieldlines.js)
+                 │   ── worker threads: prominence-worker.js ── thread.js ──► history.json, pictures.bin, final.bin
+                 └── prominence-report.js, prominence-views.js ──► report.html, prominence.mp4
+               gem-run.js ── gem.js ── mhd.js (eos.js); mhd-device.js ── browser.js ── mhd-gpu.html, mhd-gpu.js (WGSL)
+                 │   ──► history.json, frames.bin                       checks-gpu.js ── mhd.js, mhd-device.js, gem.js, flare.js
+                 └── gem-report.js ──► report.html
+               flare-run.js ── flare.js ── mhd.js, units.js, thread.js (Λ); mhd-device.js ── browser.js ── mhd-gpu.js
+                 │   ──► history.json, frames.bin, state.bin (resumable)
+                 └── flare-report.js (encoder.js, font.js, png.js) ──► report.html, flare.mp4
+reports        page.js (shell) ← charts.js
+
+bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html (the WGSL kernels, in headless Chrome)
+```
+
+| File | Role | Exports |
+|---|---|---|
+| `constants.js` | G, c, σ, k, amu, Msun, Rsun, Lsun, TeffSun (IAU), Mm, day, year | |
+| `star.js` | the star from the profile of a 1D stellar model | `loadStar` |
+| `sphere.js` | maps on a latitude–longitude grid | `sphereGrid`, `separation` |
+| `colors.js` | the color of a black body; sRGB encoding | `blackbody`, `encode` |
+| `render.js` | views of the disk | `whiteLight` |
+| `font.js`, `png.js` | labels in the images; PNG writing | `write`, `png` |
+| `charts.js`, `page.js` | SVG charts with hover; the report page shell (light and dark) | `chart`, `format`, `logTicks`, `escape`; `page`, `figure`, `legend` |
+| `random.js` | seeded random numbers (xoshiro128**) | `random` |
+| `fft.js` | complex FFT of a power-of-two length | `fft` |
+| `surface.js` | flux transport on the sphere, the regions put in, the measures of the field | `surface` |
+| `emergence.js` | the cycles and the regions drawn from their statistics | `emergence` |
+| `spots.js` | sunspots of the regions, their decay, their brightness map | `spotting` |
+| `maps.js` | gray and diverging scales, synoptic maps, butterfly diagrams, scatter densities, copying images | `grayLevel`, `diverging`, `synoptic`, `butterfly`, `scatter`, `blit` |
+| `encoder.js` | raw frames into ffmpeg | `encoder` |
+| `photosphere.js` | the photosphere over the cycles: transport, emergence and spots from a dipole, as stage 1 runs it | `photosphere` |
+| `eigen.js` | eigenvalues and eigenvectors of a symmetric tridiagonal matrix (QL with implicit shifts) | `tridiagonalEigen` |
+| `corona.js` | the potential field between the photosphere and the source surface; a map onto its grid | `corona`, `remap` |
+| `fieldlines.js` | B at any point of the corona, field lines traced through it, footpoints by flux | `tracer`, `seeds` |
+| `corona-views.js` | field lines over the disk, the source-surface map and the tilt of its neutral line, the open field, the hot corona in EUV and X-rays | `projector`, `lineView`, `sourceMap`, `sheetTilt`, `openField`, `openMap`, `hotCorona`, `shade`, `palettes`, `percentile` |
+| `blur.js` | a fast Gaussian blur of a square image (three box blurs) | `blurrer` |
+| `star-report.js`, `spin.js`, `video.js` | the runs of stage 0 (`npm run star`, `spin`, `video`) | |
+| `surface-run.js`, `surface-report.js`, `checks.js` | stage 1: the run (`npm run surface`), its page, the checks of the solvers (`npm run checks`) | `surfaceReport` |
+| `corona-run.js`, `corona-report.js` | stage 2: the run (`npm run corona`) and its page | `coronaReport` |
+| `friction.js` | the magnetofrictional corona on the CPU: A on the edges, B and J, a step, the photospheric boundary, A of a potential field, the energy, the geometry for the GPU | `friction` |
+| `friction-gpu.html`, `friction-gpu.js` | the same scheme in WGSL, run through WebGPU in headless Chrome | |
+| `browser.js` | a local server and headless Chrome (a throwaway profile, under a watchdog that ends it with Node) passing tasks and answers to a page: JSON headers and Float32 arrays | `browser`, `decode`, `launchChrome` |
+| `twist.js` | the footpoints of new regions turned about the vertical | `twister` |
+| `shear.js` | the shear of the photospheric flows along the inversion lines (the gradient part of v × B_r r̂), helicity condensation (−∇(ζ B_r)), adding rates to the photospheric gradients | `shearing`, `condensing`, `add` |
+| `filaments.js` | the dips of field lines, filaments from them, their chirality; the filament channels over the inversion lines | `cellField`, `dips`, `filaments`, `chiralityCount`, `skew` |
+| `friction-views.js` | α = J·B / B², the twist of a line, lines colored by it, the Sun in Hα, the map of the filaments | `alphaCells`, `twistOf`, `byTwist`, `halpha`, `filamentMap` |
+| `friction-run.js`, `friction-report.js` | stage 3: the run (`npm run friction`) and its page | `frictionReport`, `eruptions` |
+| `friction-compare.js` | runs side by side by half-years and by phase of the cycle (`npm run compare`) | |
+| `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating, TRAC, closed ends; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
+| `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
+| `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
+| `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, uniform gravity, optically thin radiation and heating, anisotropic conduction, resistivity | `mhd` |
+| `units.js` | code units from a length, a density and a temperature | `units` |
+| `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
+| `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
+| `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
+| `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0` |
+| `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids and resistivities, and their page | `gemReport`, `writeReport`, `references` |
+| `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the anomalous resistivity; what a run measures (X and O points, the reconnected flux, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
+| `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
+| `prominence-run.js`, `prominence-worker.js` | stage 4: the run (`npm run prominence`), the lines in a pool of worker threads, each sampled in time | |
+| `prominence-report.js`, `prominence-views.js` | its page and video: condensations followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
+| `bench/mhd.js` | one 3D MHD box in JS: the yardstick and later the reference of the GPU kernels | `box` |
+| `bench/cpu.js`, `bench/gpu.js`, `bench/gpu.html` | the benchmarks (`npm run bench`, `bench:gpu`) | |
+
+## The star (`star.js`)
+
+`loadStar(profile, { alpha, rotation })` reads the profile of a 1D stellar model (`profile-*.json`: `age`, `summary`, `cell[]`
+from the center out, `face[]` the outer face of each cell) and returns:
+
+```
+{ age (yr), M, R, L (cgs), Teff, g,
+  envelope: { base (r/R), depth (cm), mass (share of M), hpBase (cm), rhoBase, TBase },
+  faces[]: { r (r/R), rho, T, hp (cm), share (of the flux in convection), v (cm/s) }   the convective faces, outward
+  local (r/R of the local turnover time), tauLocal, tauGlobal (s),
+  omega(latitude) → rad/s, period (days, of the equator), frame (rad/s of the maps),
+  rossby: { local, global } }
+```
+
+- The convective velocity comes from the convective flux: radiation carries F ∇/∇rad and convection the rest, and the MLT
+  velocity and flux (Kippenhahn, Weigert & Weiss 2012, eqs. 7.6–7.7) give v³ = α ∇ad F_conv / 4ρ. The density on a face is the
+  geometric mean of its two cells; the photosphere, whose face holds only the state of the last cell, is left out.
+- The local turnover time is α H_P / v half a mixing length above the base (Gilliland 1985; Kim & Demarque 1996), the global one
+  ∫ dr / v over the envelope, the gap from the base to the first convective face taken as 3/2 of its width over the velocity there
+  (v grows as the cube root of the height above the base).
+- The mixing length α is that of the profile's model: its solar calibration gave 1.936.
+- The rotation is Ω(λ) = A + B sin²λ + C sin⁴λ in µrad/s, sidereal; the Sun's are those of the magnetic features (Snodgrass
+  1983: 2.902, −0.464, −0.328). The maps turn with the frame of `rotation.frame` days (the Sun: Carrington's 25.38, sidereal).
+
+## Maps (`sphere.js`)
+
+A map is a typed array of nTheta × nPhi values at the centers of a uniform grid in colatitude θ (rows from the north pole) and
+longitude φ (columns from 0 to 2π, eastward with the rotation). `sample(map, θ, φ)` interpolates bilinearly, periodic in φ.
+The grid of the transport models of stage 1 will be chosen there (the polar cells of a uniform grid limit an explicit diffusion
+step 10⁴-fold).
+
+## Views (`render.js`)
+
+Orthographic projection from far away. The rotation axis leans by `inclination` from the line of sight (90°: the equator edge on,
+the north pole up; the Sun seen from the Earth: 83–97°). A pixel at (x, y) on the unit disk has z = √(1 − x² − y²) = μ, and
+
+```
+cos θ = y sin i + z cos i,       longitude from the central meridian = atan2(x, z sin i − y cos i)
+```
+
+and the star's longitude is that minus the angle the frame has turned. Features cross the disk from the left to the right. The
+geometry of the pixels is computed once for a view. The light of a pixel is the map value × the limb darkening of a grey
+Eddington atmosphere, (2 + 3μ)/5, × the share of the pixel on the disk (the edge is
+antialiased), in the color of a black body of T_eff: the Planck spectrum through the CIE 1931 color matching functions (the
+fits of Wyman, Sloan & Shirley 2013) into linear sRGB, then the sRGB encoding. At 5772 K this gives (255, 241, 234), a faintly
+warm white; 6500 K comes out white, as it should.
+
+## The surface (`surface.js`)
+
+`surface(star, settings)` returns `{ sphere, field, advance, addRegion, cap, dipole, flux, zonal, dt }`; `field` is the radial
+field in G on the grid of `sphere`, row by row from the north.
+
+- The θ part as a tridiagonal operator L of finite volumes: the diffusion through a face is η sin θ_face / R² Δθ, the advection
+  v sin θ_face / R with the field at the face the mean of its two cells, both over the row's ∫ sin θ dθ. The faces at the poles
+  have sin θ = 0, so nothing crosses them. Crank–Nicolson over half a step, (1 − τL) B' = (1 + τL) B with τ = Δt/4, solved for all
+  columns at once row by row (Thomas, its factors computed once).
+- The φ part per ring: the factor of mode m over a step is exp(−η m² Δt / R² sin²θ_ring − Δt/τ) · exp(−i m (Ω − Ω_frame) Δt); the
+  Nyquist mode is dropped. Two real rings share one complex FFT (one as the real part, the other as the imaginary part) and are
+  pulled apart and put back by the symmetry of real spectra.
+- `addRegion` puts two Gaussian patches of ±flux at the two polarities, each scaled to its flux on the grid, and returns their
+  middles. The leading polarity is the eastern one (longitude grows with the rotation) and the nearer to the equator.
+- The measures: `cap(edge)` the mean field poleward of a latitude, the boundary row counted by its share inside; `dipole()` the
+  axial dipole (3/4π) ∫ B cos θ dΩ with the exact ∫ cos θ sin θ dθ of each row; `flux()` the unsigned and the net flux; `zonal(out)`
+  the mean of each ring.
+
+## The corona (`corona.js`, `fieldlines.js`, `corona-views.js`)
+
+`corona({ grid: [nr, ns, np], source })` sets up the potential field between r = 1 and r = source (R) on cells uniform in
+ρ = ln r, s = cos θ (equal areas; rows from the north) and φ (a power of two). Φ sits at the cell centers with a ghost shell on
+each side; B = −∇Φ on the faces: B_r on the faces across r, `(nr + 1) × ns × np`; B_θ across θ, `nr × (ns + 1) × np`, zero on the
+two poles; B_φ across φ, `nr × ns × np`, face k at the west edge of cell k. With the exact face areas (r² Δs Δφ across r,
+sin θ Δφ (r₂² − r₁²)/2 across θ, Δθ (r₂² − r₁²)/2 across φ) the flux balance of a cell is the discrete Laplace equation
+
+```
+[e^(Δρ/2) (Φ_i+1 − Φ_i) − e^(−Δρ/2) (Φ_i − Φ_i−1)] / (Δρ sinh Δρ)
+  + [sin²θ_j+½ (Φ_j+1 − Φ_j) − sin²θ_j−½ (Φ_j − Φ_j−1)] / Δs² + Δθ_j / (sin θ_j Δs Δφ²) (Φ_k+1 − 2Φ_k + Φ_k−1) = 0
+```
+
+- Separation: an FFT in φ turns the last term into −μ_m Δθ_j / (sin θ_j Δs) Φ, μ_m = (2/Δφ)² sin²(mΔφ/2); for each m the s part
+  is a symmetric tridiagonal matrix whose eigenvectors, the discrete spherical harmonics, come from `eigen.js` once, in two halves
+  (even and odd about the equator); each eigenvalue −λ leaves the radial recurrence with constant coefficients above, solved by
+  powers A± (the roots of e^(Δρ/2) A² − (2 cosh(Δρ/2) + λ Δρ sinh Δρ) A + e^(−Δρ/2) = 0, the discrete r^l and r^−(l+1)).
+- Boundaries: B_r at the photospheric face is the given map (Φ₋₁ − Φ₀ = Δρ B_r), Φ = 0 at the source surface (Φ_nr = −Φ_nr−1).
+  The monopole is dropped. s cos θ is an exact discrete eigenvector with λ = 2, so a dipole tests the radial part alone.
+- `solve(br)` projects a photospheric map on the modes (20–80 ms on the full grid), `sourceSurface(out)` gives B_r on the
+  source surface from them (~0.1 s), `volume()` builds Φ and all of B (~1.1 s); `openFlux` sums |B_r| over the source surface.
+- `remap` takes the transported field (uniform in θ) onto the s rows, each row of the corona the area-weighted mean of the rows
+  of the map it overlaps, so no flux is lost.
+- `tracer(c)`: B at a point by trilinear interpolation of each component on its own staggered grid (clamped in r and s, periodic
+  in φ), turned into Cartesian components; `trace(θ, φ)` follows the line from just above the photosphere upward (along B where
+  B_r > 0) by RK4 in Cartesian coordinates, steps of 0.4 of the smallest cell side times r, until it ends on the photosphere
+  (closed) or the source surface (open). `seeds` draws footpoints with a probability ∝ |B_r| + floor, each carrying the flux it
+  stands for.
+- `corona-views.js`: the same orthographic projection as `render.js`, a point hidden when it projects onto the disk from behind;
+  line pictures by additive splatting; the hot corona as described in the readme (RTV loops), its images blurred by the width of
+  the tubes and shaded in a log scale common to all the snapshots of a run.
+
+## The corona with currents (`friction.js`, `friction-gpu.js`, `browser.js`, `twist.js`, `shear.js`, `filaments.js`)
+
+`friction(c, settings, R, { single })` runs on the grid of the corona `c`, in lengths of R, days and G (A in G R).
+
+- A on the edges: A_r on the edges along r, `nr × (ns + 1) × np` (at the corners of the angular grid); A_θ on the edges along θ,
+  `(nr + 1) × ns × np` (on each r face, at the west side of each cell); A_φ on the edges along φ, `(nr + 1) × (ns + 1) × np`, zero
+  on the poles. The first layer of A_θ and A_φ is the photospheric boundary; the top layer evolves like the rest.
+- `curlA()`: B on the faces (the face arrays of `corona`) by Stokes' theorem around each face, so ∇·B = 0 to round-off.
+- `curlB()`: J on the edges by differences in ln r and s, as the Laplacian of `corona` takes them, so that its potential field
+  carries no current to round-off; J_r on the polar edges from the circulation around the polar ring; J on the photospheric and
+  top edges copied from the edges next to them.
+- `advance(dt)`: forward Euler. Each edge takes B and J averaged from the faces and edges around it and moves by
+  ∂A/∂t = −D (B² J − (J·B) B) / max(B², ε²) − ηJ, plus v_out r̂ × B on A_θ and A_φ with B from the cell below (upwind; the ghost
+  above the top keeps r B_h). D = D₀ r^power. The polar filter: on each ring of edges poleward of `polar` the rates are put
+  through an FFT along φ and mode m multiplied by min(1, q / sin²(π m / n_φ)), q = (sin θ / sin θ_polar)², so that no mode diffuses
+  along φ faster than on a ring at `polar` and none is frozen; the rates, not A, so that round-off does not pile up.
+- `dtMax`: the stable step of that diffusion, 1 / [2 (D + η) Σ 1/Δx²] at the worst cell (Δx along φ no less than that at
+  `polar`, thanks to the filter), and Δr / v_out at the top.
+- `setBoundary(χ, twistT, twistP)`: the photospheric A from the stream function, A = ∇χ × r̂ in differences (so B_r = −∇²χ on the
+  photospheric faces), plus the gradients added by the twist and the shear. `fromField({ Bt, Bp }, χ)` builds A of a potential
+  field in the gauge A_r = 0, shell by shell upward. `energy()`; `device()` gives the geometry, its offsets and the constants for
+  the GPU.
+
+`friction-gpu.js` holds the same scheme in WGSL, a thread per edge or face: `boundary`, `curlAr/At/Ap`, `curlBr/Bt/Bp`,
+`stepAr/At/Ap` (the averaging, the cross products and the update fused, for the rings the filter leaves alone), `polarAr/At/Ap` (a
+workgroup of 256 threads per filtered ring: the rates in workgroup memory, a radix-2 FFT there and back with the fast modes
+slowed, then the update), `energy` (a sum per workgroup of 256 cells) and `wind` (B_θ² + B_φ² of the top layer of cells, summed
+every 8 steps). Node hands it a day at a time — the photospheric edges of A at the start and the end of the day, made from χ and
+the twist edges in double by `friction.js` (from χ in single precision, B_r on the narrow cells around the poles came out 1%
+wrong), interpolated across the day's steps on the GPU — and gets back the energy by workgroups, B_r on the source surface and the
+wind's sums of the day (`measure`), all of B (`B`) or A (`state`). `browser.js` serves the repository on a free local port, starts
+Chrome (`$CHROME`: on an NVIDIA card a wrapper in a window on a virtual display, running.md) headless with WebGPU on Vulkan and a
+throwaway profile, and passes messages both ways by long polling: a 4-byte length, a JSON header, the Float32Arrays back to back.
+Chrome runs under a watchdog shell (`launchChrome`, also used by bench/gpu.js) that ends it and removes the profile once the Node
+process is gone, however it ended, even by SIGKILL: before it, every interrupted run left a browser holding memory and the GPU. A
+Chrome that ends before it is closed fails the task in hand instead of leaving the caller waiting.
+
+- `twist.js`: a region, once born, turns each of its Gaussian poles about its middle at a steady rate for `days`, by adding
+  Θ ∇ψ to the photospheric A, ψ = sign Φ / 2πR² (1 − e^(−ρ²/2w²)) at the corners of a box of 4 widths; counterclockwise seen from
+  above (negative helicity) in the north for a share `rule` of the regions, clockwise in the south.
+- `shear.js`: v × B_r r̂ of the differential rotation (in the frame) and the meridional flow on the photospheric edges, B_r the
+  mean of the two cells beside an edge; its gradient part from ∇ᵀW∇ Φ = ∇ᵀW E on the corners (an FFT along φ, a tridiagonal
+  system along θ for each m; each pole a single corner, Φ fixed at the north pole for m = 0). The weights make ∇Φ orthogonal to
+  the rotated gradients of χ, so the two parts never count the same thing twice. `condensing`: −∇(ζ B_r) with ζ B_r on the corners
+  (B_r the mean of the four cells around, each pole the mean of its ring) and ζ = l²ω sin λ / 2; `add` puts a day's rate of
+  either into the twist edges.
+- `filaments.js`: the dips under `height`, cells where |B_r| ≤ `flat` |B| and B·∇B_r > 0 (B at the cell centers), with the
+  horizontal field at least `shear` degrees from the normal of the inversion line below (n along the gradient of the
+  photospheric B_r) and both photospheric polarities within `near` cells of the column; the chirality of each, sign r̂·(n × B);
+  the columns holding dips joined with their eight neighbors into filaments, each with the volume-weighted vote of its dips.
+  `skew`: at every boundary of two photospheric cells across which B_r changes sign, n from the jump across it and the rows or
+  columns around, B_h the mean of the two cells over the layers under `height`; where |r̂·(n × B_h)| ≥ tan(shear) |n·B_h| the
+  piece holds a channel of that chirality, weighted by its length times the jump of B_r; sums by hemisphere, for all pieces and
+  for those with a jump over `strong` G, and the share of the line length holding channels.
+- The run (`friction-run.js`): the photosphere up to `start`, its potential field and χ, A from them; then each day the regions
+  born (their twist starts), the new χ, the shear and the condensation of the day from its mean B_r, the day's steps on the GPU
+  (or the CPU); the energy and the open flux every day, those of the potential field every `reference` days, the power the wind
+  carries out through the top (v_out B_h² / 4π, the mean of the day's samples); every `frames` days B back from the GPU, α on the
+  cells, 1200 lines from a Fibonacci lattice traced with their twist, the dips and filaments, a frame of the video; snapshots
+  evenly spread; at the end `history.json`, `report.html` and `state.bin` (a line of JSON, then A_r, A_θ, A_φ in float32).
+
+## The plasma along field lines (`thread.js`, `threads.js`, `prominence-run.js`, `prominence-worker.js`)
+
+`thread(geometry, settings)` holds one tube: `geometry` = { ds (cm), area (the n + 1 faces), gravity (n cells, cm s⁻², along +s),
+heating (n cells, erg cm⁻³ s⁻¹, may change between steps) }, `settings` = { chromosphere (the floor T, K), courant, trac,
+conduction (κ₀, 0 for none), radiation (false: no losses and no heating) }. It keeps ρ, ρv and E per unit volume in cells;
+`set(n, T, v)` fills them, `step(dtMax)` advances by the sound speed's step: two stages of HLLC fluxes from limited linear states
+(ρ and v by minmod, p about the trapezoidal hydrostatic balance p_{i+1} − p_i = (ρ_i g_i + ρ_{i+1} g_{i+1}) ds / 2, which keeps a
+discrete equilibrium at rest to round-off), the area term p ∂A/∂s and gravity; then conduction (backward Euler, κ at the old
+temperatures, a tridiagonal solve) and radiation with heating (backward Euler in each cell by safeguarded Newton) over the same dt.
+TRAC's cutoff is found before each step. The ends are closed walls under the chromospheres. `hydrostatic(geometry, T, p0, at)`
+gives the densities of that discrete balance.
+
+`threads.js` reads a magnetofriction run (`readFriction`: the grid, A from state.bin, B), finds its dips and filaments
+(filaments.js), and picks the lines: for the largest filaments first, dip cells at random, the line through each followed both
+ways by RK4 down to the photosphere (`through`), kept when closed and of a length in range, with the depth of its deepest dip
+(`dipDepth`). `tube(line, …)` resamples it on cells, adds the chromospheres and the heating. `prominence-run.js` hands the tubes
+one at a time to a pool of workers (`prominence-worker.js`), which run each from a 1 MK hydrostatic start, sample it every
+`every` minutes and return the samples, the pictures and the final state.
+
+## The MHD core (`mhd.js`, `eos.js`)
+
+`mhd({ cells, extent, eos, boundary, courant, limiter })` holds ideal MHD on a uniform grid of 1–3 dimensions (a direction of one
+cell has no fluxes and its field component sits at cell centers), in units with p_B = B²/2. Cell arrays ρ, ρv, E and, in active
+directions, the field on the faces; two ghost cells per side, filled axis by axis (periodic, outflow, or a `wall`: the mirror
+image of the cells inside with the normal velocity and the normal field reversed, and no tangential E on the wall's edges — a
+closed, perfectly conducting wall along which the field lies). A step: the CFL limit from the fast speeds, then two SSP-RK2
+stages, each: ghosts, primitives (the cell field the mean of its faces, p from the equation of state), HLLD fluxes across the
+faces of every active direction between MC-limited linear states (the normal field from the face), the EMF on the edges from those
+fluxes upwinded by the mass flux (Gardiner & Stone 2005), then the cells by their fluxes and the faces by Stokes over the edges.
+The side of each EMF gradient is weighted as Athena++ weighs it, 1/2 + 1024 × the Courant number of the mass flux within [0, 1]:
+fully upwind for any real flow, an even mean where there is none. A hard choice by the sign of the flux would be made by round-off
+wherever the flux vanishes by symmetry, and broke the mirror symmetries of the GEM problem at 10⁻⁵ within ten steps; weighted,
+they hold to 10⁻¹¹. For the same reason the fast speed takes its discriminant as (a² − b²)² + 4a²b_t²/ρ, which has no cancellation
+where the sound and Alfvén speeds meet along the field. `set(state, potential)` starts it from functions of position, the face
+field as the curl of a vector potential so that ∇·B = 0 to round-off. The equation of state is all the core knows of the gas:
+`eos.js` gives p(ρ, e), e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as WGSL, so other gases plug in without touching the core.
+
+Gravity is uniform (`gravity`, code units); along it the pressure is rebuilt about the trapezoidal hydrostatic balance, as in
+thread.js, and the source uses the same ρ of the cell, so that a stratified atmosphere stays at rest to round-off (HLLD keeps
+the stationary contact between two such states exactly). A `hydrostatic` boundary is a closed wall with the atmosphere continued
+through the ghosts in that balance at the temperature (p/ρ) of the last active cell. `radiation` = { units, floor, heating }
+adds optically thin losses n²Λ(T) (thread.js's table) and a heating uniform or falling off exponentially along an axis, after
+the step, implicitly in each cell (backward Euler in T by bracketed Newton); the equation of state then also gives e(ρ, T).
+`units.js` turns a length, a density and a temperature of fully ionized hydrogen into the units of pressure, velocity, time,
+field (√(4πp₀), so that p_B = B²/2) and heating rate. The GPU core bakes gravity and the radiation's constants into its shader.
+`conduction` = { units, coefficient, stages, saturation } adds Spitzer conduction along the field: the heat flux across each face
+from the temperature difference along the face's normal and the transverse gradients at the face, each the limited (MC) mean of
+the limited gradients of the two cells beside it (Sharma & Hammett 2007), so heat never runs from cold to hot; the flux is
+saturated as q/(1 + |q|/q_sat) with q_sat = 0.4 n_e kT (2kT/πm_e)^½ (Cowie & McKee 1977). It is advanced after the step by an
+RKL2 super step (Meyer, Balsara & Aslam 2014) of a fixed number of stages s, and the step is kept within (s² + s − 2)/4 of the
+explicit diffusive limit — where the flux saturates, the limit of the limited flux, D/(1 + |q|/q_sat) with |q| from the gradient
+along the field by central differences, which is conservative (the flux's slope is D/(1 + |q|/q_sat)²). The stages carry the
+change of the energy since the start of the super step, D_j = Y_j − Y₀, not the
+energy itself: the recursion amplifies each rounding many times over, and at low β the total energy is mostly magnetic, so in
+single precision a recursion on it rounded away the thermal energy (with 128 stages a static corona at β = 0.02 cooled by a
+fifth in a thousand steps; `checks:gpu` now holds it). `resistivity` η (code units) acts after the step too: J = ∇×B on the
+edges from the faces, the faces moved by Stokes with E = ηJ, a field component at cell centers by −∇×(ηJ), the energy by
+−∇·(ηJ × B), the step kept within 0.45/(η Σ 1/h²). On the GPU these are kernels of their own (temperatures, fluxes, the rate,
+each RKL2 stage with its coefficients in a uniform of its own; currents, resistive fluxes, cells, faces) with scratch buffers bound
+at 8 and 10, and the diffusive limit found by a second atomic maximum. B0 splitting for very low β is left until a problem needs
+it: the atmosphere with β 0.003 at its top holds in single precision.
+
+`mhd-gpu.js` is the same scheme in WGSL, single precision, written for the grid it is given: only its active directions get
+kernels, and the boundaries, the limiter and the equation of state's WGSL are spliced in. The variables share five storage
+buffers (U: ρ, ρv, E, B; U0: U at the start of the step; W: v, p and the cell field; F: the fluxes of each direction; E: the edge
+EMFs) besides the parameters, the state of the step and the stage, so no kernel binds more than eight. A step is a copy U → U0
+and one compute pass: ghosts and primitives, the fastest signal over the cells by an atomic maximum of the bits of positive
+floats, the step itself (also on the GPU, clamped to the time asked for), then two stages of fluxes, edge EMFs, cells and faces.
+A run submits 25 steps at a time and reads back only the time; a run whose time stops moving fails instead of hanging, and any
+kernel bound wrongly fails at the start (a validation error scope), since WebGPU would otherwise drop the work without a word.
+`mhd-device.js` drives it from Node through browser.js, starting from the state of a JS core set up with `set` and pulling the
+result back into that core's arrays, so the JS core measures what the GPU computed.
+
+Added for the flares (stage 5e): a boundary may differ at the two ends of an axis (`[low, high]`); besides `hydrostatic` two more
+kinds continue the atmosphere in balance through the ghosts: `linetied`, a photosphere the plasma sticks to (all of the velocity
+mirrored and reversed) and the field is tied to (no tangential E on it, from the EMFs or the resistivity, so the field through it
+never changes), and `open`, the velocity carried out as outflow does. The resistivity is η per cell — a uniform part, a trigger
+η₀ (2(r/R)³ − 3(r/R)² + 1) within R of a point until a time, and from a time an anomalous part α (v_d/v_c − 1) up to a cap where the
+drift speed v_d = |J|/ρ (code units) passes v_c, weighted by a Gaussian in height (Yokoyama & Shibata 2001; Ruan, Xia & Keppens
+2020) — from |J| at cell centers; E = ηJ on each edge with the mean η of the cells around it; the step is kept within the explicit
+limit of the largest η of the step before (the GPU finds it by an atomic maximum). RKL2 takes the fewest stages that carry the
+step, up to `conduction.stages`: in JS each step, on the GPU each submission, from the ratio of the hydrodynamic step to the
+diffusive limit read back with the time (the stage coefficients that do not depend on the number of stages stay in uniforms; the
+weight 4/(s² + s − 2) comes from the parameters). A heating may come as a profile along an axis (a uniform buffer on the GPU).
+`conduction.trac` turns on TRAC (Johnston & Bradshaw 2019; Johnston et al. 2020) along every field line, as thread.js has it along
+its one: the cutoff T_c of a line is the hottest temperature at which the grid fails to put two cells across T/|b·∇T|, at most a
+fifth of the line's hottest and never below the losses' floor; below it κ stays κ(T_c) — at the faces, against the cutoffs of the
+two cells — and the losses and the heating are scaled by (T/T_c)^{5/2}. The lines: a column (1D) is one; in a plane (x, y) with z
+invariant they are the contours of A_z, which is summed up from the faces (along the bottom from B_y, then up each column from
+B_x) and binned in 4 max(n_x, n_y) bins fixed from the first state (two lines mirror to each other share a bin). The cutoffs come
+from the state after the hydrodynamic and resistive parts of a step and serve its conduction and radiation and the next step's
+limit. On the GPU one invocation per column of cells walks up it, sums A_z, and hands each run of cells in one bin to the bins by
+atomic maxima of float bits (`tracbottom`, `traccolumns`, `traccutoff`; `tracline` for a column); X gets two more slots, the
+cutoff and the bin of each cell.
+HLLD falls back to HLL where the wave speeds would put the contact outside the fan or the total pressure below zero (star states
+of negative density). A GPU run whose state goes non-finite or whose time stops returns a failure with the page still serving,
+so that Node can pull the state and see where it broke.
+
+## The GEM challenge (`gem.js`, `gem-run.js`, `gem-report.js`)
+
+`gem({ cells, resistivity })` sets up the problem of Birn et al. (2001) on the MHD core: a Harris sheet B_x = tanh(y/λ), λ = 0.5,
+of density sech²(y/λ) + 0.2 at a uniform temperature, in a box of 25.6 × 12.8 periodic along x between walls, perturbed by
+the flux function 0.1 cos(2πx/Lx) cos(πy/Ly) about the center; the face field from A_z, so ∇·B = 0 to round-off. Units B₀ =
+n₀ = 1: lengths in d_i, times in Ω_i⁻¹. `measure` gives the reconnected flux (half the integral of |B_y| along the midplane), A_z
+at the X line (the center) and the O line (the sides) from the low wall, where A_z stays zero since the wall has no tangential
+E, so that −E_z = ∂A_z/∂t there; J_z on the edges of the X and O lines, where the flow vanishes by symmetry and E_z is ηJ_z but
+for the scheme's own reconnection; the mass, the energies and the largest B_y on the walls. `gem-run.js` runs the grids of
+`gem.cells` and then the resistivities of `gem.scan` on the GPU, measuring every `every` and keeping J_z and A_z of the finest
+grid at the `frames`; `gem-report.js` draws Ψ(t) against the resistive runs of two other codes (the points of their figures),
+the electric field at the X line against η|J_X|, the energies, the scan, and |J_z| with the field lines.
+
+## Runs
+
+Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.html` for `star`, `config.json` and
+`frames/00000.png…` for `spin`, then `video.mp4` from `npm run video -- <run>`; for `surface`, `config.json`, `history.json`,
+`report.html`, `cycle.mp4`, `rotation.mp4`; for `corona`, `config.json`, `history.json`, `report.html`, `corona.mp4`, `spin.mp4`;
+for `friction`, `config.json`, `history.json`, `report.html`, `friction.mp4`, `state.bin`; for `prominence`, `config.json`,
+`history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
+`frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`,
+`report.html`, `flare.mp4` (and `failure.json` if the state goes non-finite). A surface run steps a day at a time: it advances the
+field, draws the regions emerging in that day and puts them in with their spots, records the measures (binned into months), every
+9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
+which go straight into ffmpeg without files.
+
+## The benchmarks (`bench/`)
+
+`mhd.js` is a 3D ideal MHD box on the CPU: an Orszag–Tang vortex with a third dimension, primitive variables reconstructed
+linearly under the MC limiter, HLL fluxes, SSP-RK2, two ghost cells, variables by component. `gpu.html` holds the same scheme in
+WGSL: a pass converting to primitive variables and a pass updating the cells, where a thread per cell computes the fluxes of both
+its faces in every direction and stores none, with periodic indices instead of ghosts. `gpu.js` serves the page on a free local
+port, starts headless Chrome with WebGPU on (a throwaway profile), and prints the page's answer; `--json` gives the whole of it,
+with the density at four probe cells, which matched the CPU kernel run with the same fixed step to six digits.

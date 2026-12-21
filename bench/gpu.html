@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>WebGPU MHD benchmark</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 24px 16px; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>WebGPU MHD benchmark</h1>
+<pre id="out">running…</pre>
+<script type="module">
+// The same yardstick as bench/mhd.js on the GPU through WebGPU, in single precision: PLM (MC) + HLL + SSP-RK2 on a periodic box.
+// A thread per cell computes the fluxes through both of its faces in each direction (each face twice, by its two cells) and
+// stores no flux, so a step is two passes of primitives and two of updates. The page reports to /result when it is served by
+// bench/gpu.js; ?size=64&steps=30 set the box and the timed steps
+
+const shaderHead = `
+struct Params { size: i32, stage: u32, dt: f32, idx: f32 }
+@group(0) @binding(0) var<uniform> P: Params;
+const gam = 1.6666667;
+const gm1 = 0.6666667;
+`;
+
+const primitivesCode = shaderHead + `
+@group(0) @binding(1) var<storage, read> U: array<f32>;
+@group(0) @binding(2) var<storage, read_write> W: array<f32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n3 = u32(P.size * P.size * P.size);
+    let c = id.x;
+    if (c >= n3) { return; }
+    let rho = U[c];
+    let vx = U[n3 + c] / rho;
+    let vy = U[2u * n3 + c] / rho;
+    let vz = U[3u * n3 + c] / rho;
+    let bx = U[5u * n3 + c];
+    let by = U[6u * n3 + c];
+    let bz = U[7u * n3 + c];
+    W[c] = rho;
+    W[n3 + c] = vx;
+    W[2u * n3 + c] = vy;
+    W[3u * n3 + c] = vz;
+    W[4u * n3 + c] = gm1 * (U[4u * n3 + c] - 0.5 * rho * (vx * vx + vy * vy + vz * vz) - 0.5 * (bx * bx + by * by + bz * bz));
+    W[5u * n3 + c] = bx;
+    W[6u * n3 + c] = by;
+    W[7u * n3 + c] = bz;
+}`;
+
+const updateCode = shaderHead + `
+@group(0) @binding(1) var<storage, read> W: array<f32>;
+@group(0) @binding(2) var<storage, read> Uin: array<f32>;
+@group(0) @binding(3) var<storage, read_write> Uio: array<f32>;
+
+fn mc(a: f32, b: f32) -> f32 {
+    if (a * b <= 0.0) { return 0.0; }
+    let m = min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b));
+    return select(-m, m, a > 0.0);
+}
+
+// the HLL flux across direction d through the face between cells c1 and c2, with c0 and c3 the next cells out
+fn flux(d: i32, c0: i32, c1: i32, c2: i32, c3: i32) -> array<f32, 8> {
+    let n3 = P.size * P.size * P.size;
+    let t1 = (d + 1) % 3;
+    let t2 = (d + 2) % 3;
+    var comp = array<i32, 8>(0, 1 + d, 1 + t1, 1 + t2, 4, 5 + d, 5 + t1, 5 + t2);
+    var qL: array<f32, 8>;
+    var qR: array<f32, 8>;
+    for (var v = 0; v < 8; v++) {
+        let o = comp[v] * n3;
+        let w0 = W[o + c0];
+        let w1 = W[o + c1];
+        let w2 = W[o + c2];
+        let w3 = W[o + c3];
+        qL[v] = w1 + 0.5 * mc(w1 - w0, w2 - w1);
+        qR[v] = w2 - 0.5 * mc(w2 - w1, w3 - w2);
+    }
+    let bn = 0.5 * (qL[5] + qR[5]);
+    let bn2 = bn * bn;
+    var fl: array<f32, 8>;
+    var fr: array<f32, 8>;
+    var ul: array<f32, 8>;
+    var ur: array<f32, 8>;
+    var cf: array<f32, 2>;
+    for (var side = 0; side < 2; side++) {
+        var q = qL;
+        if (side == 1) { q = qR; }
+        let r = q[0]; let vn = q[1]; let vt1 = q[2]; let vt2 = q[3]; let p = q[4]; let bt1 = q[6]; let bt2 = q[7];
+        let b2 = bn2 + bt1 * bt1 + bt2 * bt2;
+        let pt = p + 0.5 * b2;
+        let e = p / gm1 + 0.5 * r * (vn * vn + vt1 * vt1 + vt2 * vt2) + 0.5 * b2;
+        let a2 = gam * p / r;
+        let sum = a2 + b2 / r;
+        cf[side] = sqrt(0.5 * (sum + sqrt(max(sum * sum - 4.0 * a2 * bn2 / r, 0.0))));
+        let m = r * vn;
+        let f = array<f32, 8>(m, m * vn + pt - bn2, m * vt1 - bn * bt1, m * vt2 - bn * bt2,
+            (e + pt) * vn - bn * (vn * bn + vt1 * bt1 + vt2 * bt2), 0.0, vn * bt1 - vt1 * bn, vn * bt2 - vt2 * bn);
+        let u = array<f32, 8>(r, m, r * vt1, r * vt2, e, 0.0, bt1, bt2);
+        if (side == 0) { fl = f; ul = u; } else { fr = f; ur = u; }
+    }
+    let SL = min(qL[1] - cf[0], qR[1] - cf[1]);
+    let SR = max(qL[1] + cf[0], qR[1] + cf[1]);
+    var out: array<f32, 8>;
+    for (var v = 0; v < 8; v++) {
+        var value = (SR * fl[v] - SL * fr[v] + SL * SR * (ur[v] - ul[v])) / (SR - SL);
+        if (SL >= 0.0) { value = fl[v]; }
+        if (SR <= 0.0) { value = fr[v]; }
+        out[comp[v]] = value;
+    }
+    return out;
+}
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    let N = P.size;
+    let n3 = N * N * N;
+    let c = i32(id.x);
+    if (c >= n3) { return; }
+    let i = c % N;
+    let j = (c / N) % N;
+    let k = c / (N * N);
+    var du = array<f32, 8>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for (var d = 0; d < 3; d++) {
+        var cells: array<i32, 5>;
+        for (var o = -2; o <= 2; o++) {
+            var ii = i;
+            var jj = j;
+            var kk = k;
+            if (d == 0) { ii = (i + o + N) % N; } else if (d == 1) { jj = (j + o + N) % N; } else { kk = (k + o + N) % N; }
+            cells[o + 2] = ii + N * (jj + N * kk);
+        }
+        let left = flux(d, cells[0], cells[1], cells[2], cells[3]);
+        let right = flux(d, cells[1], cells[2], cells[3], cells[4]);
+        for (var v = 0; v < 8; v++) { du[v] -= (right[v] - left[v]) * P.idx; }
+    }
+    for (var v = 0; v < 8; v++) {
+        let o = v * n3 + c;
+        if (P.stage == 0u) { Uio[o] = Uin[o] + P.dt * du[v]; } else { Uio[o] = 0.5 * (Uio[o] + Uin[o] + P.dt * du[v]); }
+    }
+}`;
+
+const out = document.getElementById('out');
+const report = async result => {
+    out.textContent = JSON.stringify(result, null, 2);
+    try { await fetch('/result', { method: 'POST', body: JSON.stringify(result) }); } catch { /* opened as a file */ }
+};
+
+const run = async () => {
+    const query = new URLSearchParams(location.search), size = Number(query.get('size') ?? 64), steps = Number(query.get('steps') ?? 30);
+    if (!navigator.gpu) return report({ error: 'no navigator.gpu: WebGPU is off in this browser' });
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    if (!adapter) return report({ error: 'no WebGPU adapter' });
+    const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize } });
+    const errors = [];
+    device.addEventListener('uncapturederror', event => errors.push(event.error.message));
+
+    // the 3D Orszag–Tang vortex of bench/mhd.js, and a time step from its fastest signal, kept for all steps
+    const n3 = size ** 3, U = new Float32Array(8 * n3), dx = 1 / size, B0 = 1 / Math.sqrt(4 * Math.PI), tp = 2 * Math.PI;
+    let fastest = 0;
+    for (let k = 0; k < size; k++) for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+        const x = (i + 0.5) * dx, y = (j + 0.5) * dx, z = (k + 0.5) * dx, c = i + size * (j + size * k);
+        const rho = 25 / (36 * Math.PI), p = 5 / (12 * Math.PI), wave = 1 + 0.2 * Math.sin(tp * z);
+        const v = [-Math.sin(tp * y) * wave, Math.sin(tp * x) * wave, 0.2 * Math.sin(tp * z)];
+        const b = [-B0 * Math.sin(tp * y), B0 * Math.sin(2 * tp * x), 0.1 * B0 * Math.sin(tp * (x + y))];
+        U[c] = rho;
+        for (let a = 0; a < 3; a++) { U[(1 + a) * n3 + c] = rho * v[a]; U[(5 + a) * n3 + c] = b[a]; }
+        U[4 * n3 + c] = p / (2 / 3) + 0.5 * rho * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) + 0.5 * (b[0] ** 2 + b[1] ** 2 + b[2] ** 2);
+        fastest = Math.max(fastest, Math.max(...v.map(Math.abs)) + Math.sqrt((5 / 3 * p + b[0] ** 2 + b[1] ** 2 + b[2] ** 2) / rho));
+    }
+    const dt = 0.2 * dx / fastest;
+
+    const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
+    const A = device.createBuffer({ size: U.byteLength, usage }), Bb = device.createBuffer({ size: U.byteLength, usage }), W = device.createBuffer({ size: U.byteLength, usage });
+    device.queue.writeBuffer(A, 0, U);
+    const params = stage => {
+        const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }), data = new DataView(new ArrayBuffer(16));
+        data.setInt32(0, size, true); data.setUint32(4, stage, true); data.setFloat32(8, dt, true); data.setFloat32(12, 1 / dx, true);
+        device.queue.writeBuffer(buffer, 0, data.buffer);
+        return buffer;
+    };
+    const first = params(0), second = params(1);
+    const pipeline = code => device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } });
+    const prim = pipeline(primitivesCode), update = pipeline(updateCode);
+    const group = (pipe, buffers) => device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: buffers.map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    const passes = [[prim, group(prim, [first, A, W])], [update, group(update, [first, W, A, Bb])], [prim, group(prim, [first, Bb, W])], [update, group(update, [second, W, Bb, A])]];
+    const groups = Math.ceil(n3 / 64);
+
+    const advance = async count => {
+        const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
+        for (let s = 0; s < count; s++) for (const [pipe, bind] of passes) {
+            pass.setPipeline(pipe);
+            pass.setBindGroup(0, bind);
+            pass.dispatchWorkgroups(groups);
+        }
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+        await device.queue.onSubmittedWorkDone();
+    };
+
+    await advance(2); // compiles and warms up
+    const t0 = performance.now();
+    await advance(steps);
+    const seconds = (performance.now() - t0) / 1e3;
+
+    // back to the host: the mass is kept, and nothing blew up
+    const read = device.createBuffer({ size: 4 * n3, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(A, 0, read, 0, 4 * n3);
+    device.queue.submit([encoder.finish()]);
+    await read.mapAsync(GPUMapMode.READ);
+    const rho = new Float32Array(read.getMappedRange());
+    let mass = 0, mass0 = 0, finite = true, change = 0;
+    for (let c = 0; c < n3; c++) { mass += rho[c]; mass0 += U[c]; finite &&= Number.isFinite(rho[c]); change += Math.abs(rho[c] - U[c]); }
+    const probes = [0, n3 >> 2, n3 >> 1, 3 * n3 >> 2].map(c => rho[c]);
+
+    const info = adapter.info ?? {};
+    report({
+        adapter: [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' / '), size, steps,
+        nsPerCellStep: Math.round(seconds / (steps * n3) * 1e9), millionCellStepsPerSecond: +(steps * n3 / seconds / 1e6).toFixed(2),
+        massDrift: (mass - mass0) / mass0, finite, errors, dt, change: change / mass0, probes
+    });
+};
+
+run().catch(error => report({ error: String(error?.stack ?? error) }));
+</script>
+</body>
+</html>

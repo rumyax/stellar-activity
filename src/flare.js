@@ -1,0 +1,161 @@
+import { k, mp } from './constants.js';
+import { ideal } from './eos.js';
+import { mhd } from './mhd.js';
+import { chis, tops, alphas } from './thread.js';
+import { units } from './units.js';
+
+// The standard flare in 2.5D (stage 5e), set up as Ruan, Xia & Keppens (2020) set theirs up, after Yokoyama & Shibata (2001): a
+// vertical current sheet B_y = B₀ tanh(x/w) with a guide field B_z = B₀/cosh(x/w), so that |B| = B₀ everywhere and no force acts,
+// rooted in a chromosphere and standing through a stratified corona whose temperature grows with height as a constant conductive
+// flux F_c down to the transition region makes it, T = (3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}. Reconnection is triggered by a
+// blob of resistivity at the height of the X point and then carried on by an anomalous resistivity that the current switches on.
+// Gravity, Spitzer conduction along the field (saturated, with TRAC), optically thin losses and a steady heating that holds the
+// corona: in each row whose starting temperature is at least `heating.from`, the losses less what conduction brings into it,
+// never below zero; none in the transition region and the chromosphere, which the conductive flux from above and the floor of
+// the losses hold. (A heating that balanced their rows too, ~10³ times the coronal rate, stayed behind in them as soon as the
+// transition region moved and boiled the low corona off within ~100 s, flare or not.) The starting atmosphere is relaxed first
+// as a column of the same cells under the same physics (`relax` seconds), so that the flare starts from the discrete balance of
+// the core, the transition region spread by TRAC as it will be. Unlike Ruan et al., no electron beams: they found the
+// evaporation driven by conduction all the same; the chromosphere isothermal instead of VAL-C, gravity uniform instead of
+// falling off as 1/r², and the losses of Klimchuk, Patsourakos & Cargill (2008) instead of Colgan et al. (2008).
+//
+// Units: 10 Mm, 10⁹ cm⁻³ and 1 MK, fully ionized hydrogen, as theirs: velocity 128.5 km/s, time 77.8 s, field 1.86 G, η 1.285·10¹⁶
+// cm² s⁻¹. Coordinates of the core run from 0: x = 0 is the left side, the sheet stands at the middle
+
+const Mm = 1e8;
+const losses = T => { let q = 0; while (T > tops[q]) q++; return chis[q] * T ** alphas[q]; };
+
+// cfg (config.json `flare`): { cells: [nx, ny], width, height (Mm), field (G), sheet (Mm), chromosphere: { temperature (K), top
+// (Mm), smoothing (Mm) }, corona: { flux (erg cm⁻² s⁻¹), base (K), density (cm⁻³), at (Mm) }, conduction: { coefficient,
+// saturation, stages, trac }, gravity (cm s⁻²), heating: { from (K) }, relax (s), top: { above (K), scale (Mm) }, trigger: { eta,
+// height, radius (Mm), until (s) }, anomalous: { coefficient, threshold, max, scale (Mm) } } → { m, u, eos, T(y), n(y) after the
+// relaxation, the heating }; with relax: false the atmosphere as computed (a run carried on from its state needs no relaxing)
+export const flare = (cfg, { relax = true } = {}) => {
+    const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature });
+    const [nx, ny] = cfg.cells, width = cfg.width * Mm / u.length, height = cfg.height * Mm / u.length, hy = height / ny;
+    const { temperature: Tch, top, smoothing } = cfg.chromosphere, { flux, base, density, at } = cfg.corona, kappa = cfg.conduction.coefficient;
+
+    // the temperature of the atmosphere (K) at height y (code units): the corona of constant conductive flux over an isothermal
+    // chromosphere, joined smoothly across the transition region
+    const coronal = yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + base ** 3.5) ** (2 / 7);
+    const temperature = y => { const yMm = y * u.length / Mm; return Tch + (coronal(yMm) - Tch) * 0.5 * (1 + Math.tanh((yMm - top) / smoothing)); };
+
+    // the pressure of each row in the discrete hydrostatic balance of the core, p_{j+1} − p_j = (ρ_j + ρ_{j+1}) g h/2, from the
+    // density asked for at the height `at`
+    const g = -cfg.gravity * u.length / u.velocity ** 2, theta = Array.from({ length: ny }, (_, j) => temperature((j + 0.5) * hy) / u.temperature);
+    const p = new Float64Array(ny), anchor = Math.min(ny - 1, Math.max(0, Math.floor(at * Mm / u.length / hy)));
+    p[anchor] = density / u.n0 * theta[anchor];
+    for (let j = anchor; j + 1 < ny; j++) p[j + 1] = p[j] * (1 + g * hy / (2 * theta[j])) / (1 - g * hy / (2 * theta[j + 1]));
+    for (let j = anchor; j > 0; j--) p[j - 1] = p[j] * (1 - g * hy / (2 * theta[j])) / (1 + g * hy / (2 * theta[j - 1]));
+    let rho = Float64Array.from(p, (v, j) => v / theta[j]), pressure = p;
+
+    // the heating that holds the corona: n²Λ(T) less the heat conduction brings into the row along the vertical field, in the rows
+    // at `heating.from` and above
+    const coronaFrom = cfg.heating?.from ?? base, T = theta.map(v => v * u.temperature);
+    const q = i => i < 0 || i + 1 >= ny ? 0 : -kappa * ((T[i] + T[i + 1]) / 2) ** 2.5 * (T[i + 1] - T[i]) / (hy * u.length);
+    const heating = Array.from({ length: ny }, (_, j) => T[j] < coronaFrom ? 0 : Math.max(0, (rho[j] * u.n0) ** 2 * losses(T[j]) + (q(j) - q(j - 1)) / (hy * u.length)));
+
+    const B0 = cfg.field / u.field, w = cfg.sheet * Mm / u.length, x0 = width / 2, tr = cfg.trigger, an = cfg.anomalous;
+    const radiation = axis => ({ units: u, floor: Tch, heating: { profile: heating, axis } });
+    const conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
+    // the open top, where it is hotter than top.above, lets the ghosts' temperature fall off over top.scale (Ruan et al. 2020: −T/20 Mm
+    // above 5 MK), so that the jet's heat leaves instead of piling up against it
+    const open = cfg.top ? { above: cfg.top.above / u.temperature, scale: cfg.top.scale * Mm / u.length } : null;
+
+    // the relaxation: a column of the same rows, the field along it, the same physics
+    if (relax && cfg.relax > 0) {
+        const column = mhd({ cells: [ny], extent: [height], eos, boundary: [['linetied', 'open']], gravity: [g, 0, 0], courant: cfg.courant ?? 0.4, radiation: radiation(0), conduction, open });
+        column.set(x => { const j = Math.min(ny - 1, Math.floor(x / hy)); return { rho: rho[j], p: p[j], bx: B0 }; });
+        while (column.time < cfg.relax / u.time - 1e-12) column.step(cfg.relax / u.time - column.time);
+        rho = Float64Array.from({ length: ny }, (_, j) => column.value(column.rho, j));
+        pressure = Float64Array.from({ length: ny }, (_, j) => column.value(column.pr, j));
+    }
+
+    const m = mhd({
+        cells: [nx, ny], extent: [width, height], eos, boundary: ['outflow', ['linetied', 'open'], 'periodic'],
+        gravity: [0, g, 0], courant: cfg.courant ?? 0.4, open,
+        radiation: radiation(1), conduction,
+        resistivity: {
+            trigger: { eta: tr.eta, center: [x0, tr.height * Mm / u.length], radius: tr.radius * Mm / u.length, until: tr.until / u.time },
+            anomalous: { coefficient: an.coefficient, threshold: an.threshold, max: an.max, from: tr.until / u.time, height: { axis: 1, center: tr.height * Mm / u.length, scale: an.scale * Mm / u.length } },
+        },
+    });
+    m.set((x, y) => { const j = Math.min(ny - 1, Math.floor(y / hy)); return { rho: rho[j], p: pressure[j], bz: B0 / Math.cosh((x - x0) / w) }; },
+        (x, y) => [0, 0, -B0 * w * Math.log(Math.cosh((x - x0) / w))]);
+    return { m, u, eos, temperature: Array.from(rho, (r, j) => eos.temperature(r, pressure[j])), density: Array.from(rho, v => v * u.n0), heating };
+};
+
+// GOES's two channels, 1–8 Å and 0.5–4 Å (keV), and the thermal free-free emission of fully ionized hydrogen into a band, erg cm⁻³
+// s⁻¹: the spectrum 6.8·10⁻³⁸ n_e n_i T^{−1/2} e^{−hν/kT} ḡ per Hz (Rybicki & Lightman 1979, 5.14b) integrated over the band,
+// 1.42·10⁻²⁷ ḡ √T n² (e^{−ε₁/kT} − e^{−ε₂/kT}), with a Gaunt factor ḡ = 1.2. Lines and recombination left out, so the fluxes are
+// lower bounds of what GOES would see (as the continuum-only syntheses of Ruan et al. 2020 and Druett et al. 2024)
+export const goesBands = { long: [1.55, 12.4], short: [3.1, 24.8] };
+const keV = 8.617333e-8; // kT in keV per K
+export const freeFree = (n, T, [e1, e2]) => 1.42e-27 * 1.2 * Math.sqrt(T) * n * n * (Math.exp(-e1 / (keV * T)) - Math.exp(-e2 / (keV * T)));
+// the temperature an isothermal plasma needs to give the ratio short/long of the two channels
+export const goesTemperature = ratio => {
+    let lo = 1e5, hi = 1e9;
+    for (let it = 0; it < 80; it++) { const mid = Math.sqrt(lo * hi), r = freeFree(1, mid, goesBands.short) / freeFree(1, mid, goesBands.long); if (r < ratio) lo = mid; else hi = mid; }
+    return Math.sqrt(lo * hi);
+};
+export const goesClass = flux => { const letters = [['X', 1e-4], ['M', 1e-5], ['C', 1e-6], ['B', 1e-7], ['A', 1e-8]], [letter, base] = letters.find(([, v]) => flux >= v) ?? ['A', 1e-8]; return `${letter}${(flux / base).toFixed(1)}`; };
+
+// what the run follows, from the state of the core: the X and O points along the sheet (extrema of A_z up the column x = x₀ at
+// the face between the two middle columns, A_z zero at the photosphere, where no E_z moves it), the reconnected flux (A_z at the
+// principal X point; Mx per cm along z), the plasmoids (the O points); the hottest plasma below the top 5 Mm (where the jets pile
+// up against the boundary); the fastest outflows along the sheet
+// (within 1 Mm of it); the evaporation: the mass-weighted speed of the plasma over 2 MK rising at more than 50 km/s between 3 and
+// 15 Mm, away from the sheet, and the fastest of it; the density of the plasma over 5 MK below the lowest X point (the flare
+// loops); GOES's two channels per cm of depth (erg s⁻¹ cm⁻¹, from every cell) with the temperature their ratio gives, the
+// emission measure of the plasma over 5 MK and the whole distribution of the emission measure over temperature, DEM (cm⁻³ per cm
+// of depth in bins of log₁₀ T, demBins), from which any instrument's response gives its flux later; the energies (erg per cm of
+// depth)
+export const demBins = { lo: 4, width: 0.05, count: 80 }; // log₁₀ T from 4 to 8, the ends gathering what lies beyond
+export const measure = (m, u, time = m.time * u.time) => {
+    const [nx, ny] = m.n, [hx, hy] = m.h, [gx, gy] = m.g, mid = gx + nx / 2, cell = (i, j) => m.at(gx + i, gy + j, 0), L = u.length;
+    const T = c => m.eos.temperature(m.rho[c], m.pr[c]);
+    // A_z up the middle face (code units) and its extrema, the shallow ones (a contrast under a thousandth of the deepest) merged
+    // away. With B₀ > 0 the field crosses x₀ leftward in the loops below an X point and rightward above it, so X points are minima
+    // of A_z and O points (the plasmoids) maxima
+    const az = new Float64Array(ny + 1);
+    for (let j = 0; j < ny; j++) az[j + 1] = az[j] + m.B[0][m.at(mid, gy + j, 0)] * hy;
+    let extrema = [];
+    // (the chromosphere and the transition region, below 5 Mm, ripple A_z without reconnecting anything: skipped)
+    for (let j = 1; j < ny; j++) if ((az[j] - az[j - 1]) * (az[j + 1] - az[j]) < 0 && j * hy * L / Mm > 5) extrema.push({ y: j * hy * L / Mm, a: az[j], max: az[j] > az[j - 1] });
+    const tol = 1e-3 * Math.max(1e-30, ...extrema.map(e => Math.abs(e.a)));
+    for (let merged = true; merged;) {
+        merged = false;
+        for (let q = 0; q + 1 < extrema.length; q++) if (Math.abs(extrema[q + 1].a - extrema[q].a) < tol) { extrema.splice(q, 2); merged = true; break; }
+    }
+    // the reconnected flux: A_z at the principal X point, the deepest minimum (all the flux that has passed an X point lies below it;
+    // a lower X point under a plasmoid bounds only the loops)
+    const xPoints = extrema.filter(e => !e.max), oPoints = extrema.filter(e => e.max), lowest = xPoints[0];
+    const principal = xPoints.reduce((best, e) => !best || e.a < best.a ? e : best, null), flux = principal ? -principal.a * u.field * L : 0;
+    let Tmax = 0, hottest = [0, 0], up = 0, down = 0, evaporation = 0, rising = 0, risingMass = 0, hotMass = 0, hotVolume = 0, long = 0, short = 0, em = 0;
+    const yX = lowest ? lowest.y : 0, dem = new Float64Array(demBins.count), ceiling = ny * hy * L / Mm - 5;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const c = cell(i, j), t = T(c), n = m.rho[c] * u.n0, x = (i + 0.5 - nx / 2) * hx * L / Mm, y = (j + 0.5) * hy * L / Mm, vy = m.vel[1][c] * u.velocity / 1e5;
+        if (t > Tmax && y < ceiling) { Tmax = t; hottest = [x, y]; }
+        if (Math.abs(x) < 1) { up = Math.max(up, vy); down = Math.min(down, vy); }
+        else if (y > 3 && y < 15 && t > 2e6 && vy > 50) { evaporation = Math.max(evaporation, vy); rising += n * vy; risingMass += n; }
+        if (t > 5e6 && y < yX) { hotMass += n; hotVolume++; }
+        const dV = hx * hy * L * L;
+        long += freeFree(n, t, goesBands.long) * dV; short += freeFree(n, t, goesBands.short) * dV;
+        if (t > 5e6) em += n * n * dV;
+        dem[Math.min(demBins.count - 1, Math.max(0, Math.floor((Math.log10(t) - demBins.lo) / demBins.width)))] += n * n * dV;
+    }
+    const energy = f => m.total(f) * u.pressure * L * L;
+    // the resistivity the GPU would set now (the anomalous part where the current asks for it): its largest value and the area
+    const etaTop = m.resistivityAt(time / u.time);
+    let resistive = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (m.eta[cell(i, j)] > 0) resistive++;
+    return {
+        time, flux, principal: principal ? principal.y : null, xPoints: xPoints.map(e => e.y), oPoints: oPoints.map(e => e.y), plasmoids: oPoints.length,
+        loopFlux: lowest ? -lowest.a * u.field * L : 0,
+        Tmax, hottest, up, down, evaporation, rising: risingMass ? rising / risingMass : 0, loopDensity: hotVolume ? hotMass / hotVolume : 0, long, short, goesT: long > 0 ? goesTemperature(short / long) : 0, em,
+        dem: Array.from(dem, v => +v.toPrecision(5)),
+        magnetic: energy(c => 0.5 * (m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2)), kinetic: energy(c => 0.5 * m.rho[c] * (m.vel[0][c] ** 2 + m.vel[1][c] ** 2 + m.vel[2][c] ** 2)),
+        thermal: energy(c => m.eos.energy(m.rho[c], m.pr[c])),
+        eta: etaTop * u.length * u.velocity, resistiveArea: resistive * hx * hy * L * L / (Mm * Mm), // cm² s⁻¹; Mm²
+    };
+};

@@ -1,0 +1,485 @@
+import { G, Msun, Rsun, day, k, mp, year } from './constants.js';
+import { corona } from './corona.js';
+import { dips } from './filaments.js';
+import { friction } from './friction.js';
+import { condensing, shearing } from './shear.js';
+import { surface } from './surface.js';
+import { hydrostatic, thread } from './thread.js';
+import { ideal } from './eos.js';
+import { gem, measure } from './gem.js';
+import { mhd } from './mhd.js';
+import { units } from './units.js';
+
+// Checks of the solvers: `npm run checks`. The surface transport (stage 1): diffusion alone must damp a spherical harmonic Y_l^m as
+// exp(−l(l+1) η t / R²), whatever m, the poles included; a uniform rotation must turn a pattern exactly; the flow and the
+// regions must keep the net flux at zero; and the answer must converge as the grid and the step shrink
+const still = { R: Rsun, omega: () => 2.8e-6, frame: 2.8e-6 };
+const quiet = { step: 1, diffusion: 250, flow: { speed: 0, cutoff: 75 } };
+
+// the amplitude of a pattern in the field, by projection weighted with the cell areas
+const amplitude = (model, pattern) => {
+    const { sphere: { nTheta, nPhi, theta, phi, area }, field } = model;
+    let dot = 0, norm = 0;
+    for (let j = 0; j < nTheta; j++) for (let i = 0; i < nPhi; i++) {
+        const p = pattern(theta[j], phi[i]);
+        dot += field[j * nPhi + i] * p * area[j];
+        norm += p * p * area[j];
+    }
+    return dot / norm;
+};
+
+const fill = (model, pattern) => {
+    const { sphere: { nTheta, nPhi, theta, phi }, field } = model;
+    for (let j = 0; j < nTheta; j++) for (let i = 0; i < nPhi; i++) field[j * nPhi + i] = pattern(theta[j], phi[i]);
+};
+
+const harmonics = [
+    ['Y₁⁰ cos θ', 1, (th, ph) => Math.cos(th)],
+    ['Y₁¹ sin θ cos φ', 1, (th, ph) => Math.sin(th) * Math.cos(ph)],
+    ['Y₃² sin²θ cos θ cos 2φ', 3, (th, ph) => Math.sin(th) ** 2 * Math.cos(th) * Math.cos(2 * ph)],
+    ['Y₈⁵ sin⁵θ (15 cos³θ − 3 cos θ) cos 5φ', 8, (th, ph) => Math.sin(th) ** 5 * (15 * Math.cos(th) ** 3 - 3 * Math.cos(th)) * Math.cos(5 * ph)]
+];
+
+console.log('Diffusion of spherical harmonics over 2 years, 256 × 512 cells, a step of 1 day, η = 250 km²/s:');
+for (const [name, l, pattern] of harmonics) {
+    const model = surface(still, { ...quiet, grid: [256, 512] });
+    fill(model, pattern);
+    const start = amplitude(model, pattern);
+    for (let n = 0; n < 2 * 365; n++) model.advance();
+    const ratio = amplitude(model, pattern) / start, exact = Math.exp(-l * (l + 1) * 250e10 * 2 * 365 * day / Rsun ** 2);
+    console.log(`  ${name.padEnd(38)} ${ratio.toFixed(6)} against ${exact.toFixed(6)} (error ${((ratio / exact - 1) * 100).toFixed(3)}%)`);
+}
+
+console.log('A uniform rotation of 1 µrad/s against the frame, no diffusion, 10 days:');
+{
+    const model = surface({ R: Rsun, omega: () => 3.8e-6, frame: 2.8e-6 }, { ...quiet, diffusion: 1e-9, grid: [64, 256] });
+    fill(model, (th, ph) => Math.sin(th) * Math.cos(ph));
+    for (let n = 0; n < 10; n++) model.advance();
+    const turned = 1e-6 * 10 * day, c = amplitude(model, (th, ph) => Math.sin(th) * Math.cos(ph)), s = amplitude(model, (th, ph) => Math.sin(th) * Math.sin(ph));
+    console.log(`  turned by ${(Math.atan2(s, c) * 180 / Math.PI).toFixed(6)}° against ${(turned * 180 / Math.PI).toFixed(6)}°, amplitude ${Math.hypot(c, s).toFixed(9)}`);
+}
+
+// a tilted region at 20° in the flow of Jiang et al. (2014): its axial dipole after 2 years on three grids and two steps
+const region = { latitude: 20 * Math.PI / 180, longitude: 1, flux: 1e22, separation: 5 * Math.PI / 180, width: 1.5 * Math.PI / 180, tilt: 6 * Math.PI / 180, leading: 1 };
+const sun = { R: Rsun, omega: latitude => 1e-6 * (2.902 - 0.464 * Math.sin(latitude) ** 2 - 0.328 * Math.sin(latitude) ** 4), frame: 2 * Math.PI / (25.38 * day) };
+const transport = { diffusion: 250, flow: { speed: 11, cutoff: 75 } };
+console.log('A region of 10²² Mx at 20°, tilted 6°, with the differential rotation and the flow, after 2 years:');
+for (const [grid, step] of [[[128, 256], 1], [[256, 512], 1], [[512, 1024], 1], [[256, 512], 0.25]]) {
+    const model = surface(sun, { ...transport, grid, step });
+    model.addRegion(region);
+    const steps = Math.round(2 * year / day / step);
+    for (let n = 0; n < steps; n++) model.advance();
+    const { unsigned, net } = model.flux();
+    console.log(`  ${grid.join(' × ')}, step ${step} d: dipole ${model.dipole().toExponential(5)} G, north cap ${model.cap(Math.PI / 3).toExponential(4)} G, ` +
+        `unsigned ${unsigned.toExponential(3)} Mx, net/unsigned ${(net / unsigned).toExponential(1)}`);
+}
+
+// The potential corona (stage 2): a dipole and some higher harmonics on the photosphere against the exact PFSS solution, whose
+// B_r at the source surface ρ is (2l + 1) ρ^−(l+2) / ((l + 1) + l ρ^−(2l+1)) of that at the photosphere; the photospheric B_r must
+// come back exactly, and the divergence of every cell vanish
+const pfss = (l, rho) => (2 * l + 1) * rho ** -(l + 2) / ((l + 1) + l * rho ** -(2 * l + 1));
+console.log('The potential field of a dipole, source surface at 2.5 R, B_r there over B_r below (exact 0.093023):');
+for (const grid of [[24, 64, 128], [48, 64, 128], [96, 64, 128]]) {
+    const c = corona({ grid, source: 2.5 }), br = new Float64Array(c.layer);
+    for (let j = 0; j < c.ns; j++) br.fill(c.sCell[j], j * c.np, (j + 1) * c.np); // the cell mean of cos θ is the middle s
+    c.solve(br);
+    const { Br, Bt, Bp } = c.volume(), top = c.sourceSurface(new Float64Array(c.layer));
+    let back = 0, ratio = 0, worst = 0, scale = 0;
+    for (let n = 0; n < c.layer; n++) back = Math.max(back, Math.abs(Br[n] - br[n]));
+    for (let j = 0; j < c.ns; j++) ratio += top[j * c.np] / c.sCell[j] / c.ns;
+    for (let i = 0; i < c.nr; i++) {
+        const H = (c.rFace[i + 1] ** 2 - c.rFace[i] ** 2) / 2;
+        for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) {
+            const n = j * c.np + k, out = Br[(i + 1) * c.layer + n] * c.rFace[i + 1] ** 2 * c.ds * c.dp - Br[i * c.layer + n] * c.rFace[i] ** 2 * c.ds * c.dp
+                + (Bt[(i * (c.ns + 1) + j + 1) * c.np + k] * Math.sqrt(c.sin2Face[j + 1]) - Bt[(i * (c.ns + 1) + j) * c.np + k] * Math.sqrt(c.sin2Face[j])) * c.dp * H
+                + (Bp[i * c.layer + j * c.np + (k + 1) % c.np] - Bp[i * c.layer + n]) * c.dTheta[j] * H;
+            worst = Math.max(worst, Math.abs(out));
+            scale = Math.max(scale, Math.abs(Br[i * c.layer + n]) * c.rFace[i] ** 2 * c.ds * c.dp);
+        }
+    }
+    console.log(`  ${grid.join(' × ')}: ${ratio.toFixed(6)} (error ${((ratio / pfss(1, 2.5) - 1) * 100).toFixed(4)}%), photospheric B_r back to ${back.toExponential(1)}, divergence ${(worst / scale).toExponential(1)} of a face's flux (single precision)`);
+}
+console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the source surface over the exact:');
+{
+    const c = corona({ grid: [48, 160, 512], source: 2.5 });
+    for (const [l, m, f] of [[2, 1, (s, p) => s * Math.sqrt(1 - s * s) * Math.cos(p)], [3, 2, (s, p) => (1 - s * s) * s * Math.cos(2 * p)], [6, 4, (s, p) => (1 - s * s) ** 2 * (11 * s * s - 1) * Math.cos(4 * p)]]) {
+        const br = new Float64Array(c.layer);
+        for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) br[j * c.np + k] = f(c.sCell[j], (k + 0.5) * c.dp);
+        c.solve(br);
+        const top = c.sourceSurface(new Float64Array(c.layer));
+        let dot = 0, norm = 0;
+        for (let n = 0; n < c.layer; n++) { dot += top[n] * br[n]; norm += br[n] * br[n]; }
+        console.log(`  l = ${l}, m = ${m}: ${(dot / norm / pfss(l, 2.5)).toFixed(5)}`);
+    }
+}
+
+// The corona with currents (stage 3), on a small grid: a dipole and a bipole of ±100 G at 20° N. Built from its potential field,
+// the vector potential must give back B to the single precision of that field and no divergence; held still without outflow it
+// must stay put; then the footpoints of the bipole turned counterclockwise seen from above (a full turn over 6 days) must make
+// dextral dips over it (negative helicity), and clockwise sinistral ones (positive helicity)
+{
+    const c = corona({ grid: [16, 48, 128], source: 2.5 }), lat = 0.35, w = 0.08, br = new Float64Array(c.layer);
+    const centers = [[Math.PI / 2 - lat, 1.0, 100], [Math.PI / 2 - lat, 1.3, -100]];
+    const dist = (t1, p1, t2, p2) => Math.acos(Math.min(1, Math.cos(t1) * Math.cos(t2) + Math.sin(t1) * Math.sin(t2) * Math.cos(p1 - p2)));
+    for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) {
+        const th = Math.acos(c.sCell[j]), p = (k + 0.5) * c.dp;
+        br[j * c.np + k] = 5 * c.sCell[j] + centers.reduce((s, [t0, p0, b]) => s + b * Math.exp(-0.5 * (dist(th, p, t0, p0) / w) ** 2), 0);
+    }
+    c.solve(br);
+    const pot = c.volume(), chi = c.stream(new Float64Array(c.layer)), settings = { relaxation: { surface: 2e14, power: 2 }, polar: 45, resistivity: 1e12, outflow: { speed: 0, width: 0.1 }, softening: 1e-3 };
+    const mf = friction(c, settings, Rsun);
+    mf.fromField(pot, chi);
+    let back = 0, divergence = 0, scale = 0;
+    for (let n = 0; n < mf.Br.length; n++) back = Math.max(back, Math.abs(mf.Br[n] - pot.Br[n]));
+    for (let i = 0; i < c.nr; i++) for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) {
+        const { Br, Bt, Bp, H, L, F } = mf, n = i * L + j * c.np + k;
+        const out = (Br[n + L] * c.rFace[i + 1] ** 2 - Br[n] * c.rFace[i] ** 2) * c.ds * c.dp + (Bt[i * F + (j + 1) * c.np + k] * mf.sinFace[j + 1] - Bt[i * F + j * c.np + k] * mf.sinFace[j]) * c.dp * H[i]
+            + (Bp[i * L + j * c.np + (k + 1) % c.np] - Bp[n]) * c.dTheta[j] * H[i];
+        divergence = Math.max(divergence, Math.abs(out));
+        scale = Math.max(scale, Math.abs(Br[n]) * c.rFace[i] ** 2 * c.ds * c.dp);
+    }
+    const E0 = mf.energy(), dt = 0.5 * mf.dtMax;
+    for (let n = 0; n < 200; n++) mf.advance(dt);
+    mf.curlA();
+    let moved = 0;
+    for (let n = 0; n < mf.Br.length; n++) moved = Math.max(moved, Math.abs(mf.Br[n] - pot.Br[n]));
+    console.log('Magnetofriction, 16 × 48 × 128 cells, a dipole and a bipole of ±100 G:');
+    console.log(`  B from the vector potential of the potential field: within ${back.toExponential(1)} G; divergence ${(divergence / scale).toExponential(1)} of a face's flux`);
+    console.log(`  held for ${(200 * dt).toFixed(1)} days without outflow: energy ${(mf.energy() / E0 - 1).toExponential(1)} relative, B moved by ${moved.toExponential(1)} G`);
+    const psi = new Float64Array((c.ns + 1) * c.np);
+    for (let j = 0; j <= c.ns; j++) for (let k = 0; k < c.np; k++) {
+        const th = Math.acos(c.sFace[j]), p = k * c.dp;
+        psi[j * c.np + k] = centers.reduce((s, [t0, p0, b]) => s + b * w * w * (1 - Math.exp(-0.5 * (dist(th, p, t0, p0) / w) ** 2)), 0);
+    }
+    for (const turn of [1, -1]) {
+        const m = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun), T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * c.np), steps = Math.round(6 / dt);
+        m.fromField(pot, chi);
+        for (let n = 0; n < steps + Math.round(4 / dt); n++) {
+            if (n < steps) {
+                const angle = turn * 2 * Math.PI / steps;
+                for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) T[j * c.np + k] += angle * (psi[(j + 1) * c.np + k] - psi[j * c.np + k]) / c.dTheta[j];
+                for (let j = 1; j < c.ns; j++) for (let k = 0; k < c.np; k++) P[j * c.np + k] += angle * (psi[j * c.np + (k + 1) % c.np] - psi[j * c.np + k]) / (m.sinFace[j] * c.dp);
+            }
+            m.setBoundary(chi, T, P);
+            m.advance(dt);
+        }
+        m.curlA();
+        const over = dips(m, c, { height: 1.3, flat: 0.2 }).filter(d => Math.abs(d.latitude - lat) < 0.2 && Math.abs((d.k + 0.5) * c.dp - 1.15) < 0.35);
+        console.log(`  a full turn ${turn > 0 ? 'counterclockwise' : 'clockwise'}: ${over.filter(d => d.chirality > 0).length} dextral and ${over.filter(d => d.chirality < 0).length} sinistral dips over the bipole, free energy ${((m.energy() / E0 - 1) * 100).toFixed(0)}%`);
+    }
+
+    // the shear of the flows: its gradient part must change no B_r (the circulation around each photospheric cell, against that of
+    // the whole electric field of the flows), and for an axisymmetric field it must be all of v_φ B_r (no B_r changes at all)
+    const sun = { omega: lat => 1e-6 * (2.902 - 0.464 * Math.sin(lat) ** 2 - 0.328 * Math.sin(lat) ** 4), frame: 2 * Math.PI / (25.38 * day) };
+    const shear = shearing(c, sun, { speed: 11, cutoff: 75 }, Rsun), { ns, np, ds, dp, dTheta, sCell, sinCell } = c, sinFace = mf.sinFace;
+    const circulation = (T, P) => {
+        let most = 0;
+        for (let j = 0; j < ns; j++) for (let k = 0; k < np; k++)
+            most = Math.max(most, Math.abs((T[j * np + k] - T[j * np + (k + 1) % np]) * dTheta[j] + (P[(j + 1) * np + k] * sinFace[j + 1] - P[j * np + k] * sinFace[j]) * dp) / (ds * dp));
+        return most;
+    };
+    const whole = field => { // v × B_r r̂ on the photospheric edges, as shear.js takes it
+        const T = new Float64Array(ns * np), P = new Float64Array((ns + 1) * np);
+        for (let j = 0; j < ns; j++) for (let k = 0; k < np; k++) T[j * np + k] = (sun.omega(Math.asin(sCell[j])) - sun.frame) * day * sinCell[j] * (field[j * np + (k + np - 1) % np] + field[j * np + k]) / 2;
+        for (let j = 1; j < ns; j++) for (let k = 0; k < np; k++) {
+            const th = Math.acos(c.sFace[j]), lat = Math.PI / 2 - th, v = Math.abs(lat) < 75 * Math.PI / 180 ? -1100 * Math.sin(Math.PI * lat / (75 * Math.PI / 180)) : 0;
+            P[j * np + k] = -v * day / Rsun * (field[(j - 1) * np + k] + field[j * np + k]) / 2;
+        }
+        return { T, P };
+    };
+    const part = shear.rate(br), all = whole(br), axial = Float64Array.from({ length: c.layer }, (_, q) => 5 * sCell[Math.floor(q / np)]), alone = shear.rate(axial);
+    let off = 0, size = 0;
+    const { T: aT } = whole(axial);
+    for (let n = 0; n < aT.length; n++) { off = Math.max(off, Math.abs(alone.T[n] - aT[n])); size = Math.max(size, Math.abs(aT[n])); }
+    console.log(`  the shear of the flows: its part along the inversion lines changes B_r by ${(circulation(part.T, part.P) / circulation(all.T, all.P)).toExponential(1)} of what the flows do; for the axisymmetric field it is v_φ B_r to ${(off / size).toExponential(1)}`);
+
+    // helicity condensation: no change of B_r; counterclockwise vorticity in the north (strong here, to twist the bipole within
+    // days) must make dextral dips over it, as a counterclockwise turn of its footpoints does
+    const twirl = condensing(c, { vorticity: 3e-4, cell: 20 }, Rsun).rate(br), m = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun);
+    const T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * np);
+    m.fromField(pot, chi);
+    for (let n = 0; n < Math.round(8 / dt); n++) {
+        if (n < Math.round(6 / dt)) for (let q = 0; q < T.length; q++) T[q] += dt * twirl.T[q];
+        if (n < Math.round(6 / dt)) for (let q = 0; q < P.length; q++) P[q] += dt * twirl.P[q];
+        m.setBoundary(chi, T, P);
+        m.advance(dt);
+    }
+    m.curlA();
+    const over = dips(m, c, { height: 1.3, flat: 0.2 }).filter(d => Math.abs(d.latitude - lat) < 0.2 && Math.abs((d.k + 0.5) * c.dp - 1.15) < 0.35);
+    console.log(`  helicity condensation: changes B_r by ${(circulation(twirl.T, twirl.P) / circulation(all.T, all.P)).toExponential(1)} of what the flows do; counterclockwise for 6 days: ${over.filter(d => d.chirality > 0).length} dextral and ${over.filter(d => d.chirality < 0).length} sinistral dips over the bipole`);
+
+    // the polar filter: a ripple of mode m = 20 put into A_φ on the rings next to the poles at every height must relax away (a
+    // filter that froze the modes it slows would keep it)
+    const polar = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun), m20 = k => Math.cos(20 * (k + 0.5) * c.dp);
+    polar.fromField(pot, chi);
+    for (let i = 1; i <= c.nr; i++) for (const j of [1, ns - 1]) for (let k = 0; k < np; k++) polar.Ap[i * (ns + 1) * np + j * np + k] += 0.01 * m20(k);
+    const ripple = () => { // the m = 20 part of B_r in the two cell rows next to each pole, all heights, G
+        polar.curlA();
+        let sum = 0;
+        for (let i = 0; i <= c.nr; i++) for (const j of [0, ns - 1]) { let a = 0; for (let k = 0; k < np; k++) a += polar.Br[i * c.layer + j * np + k] * m20(k); sum += Math.abs(2 * a / np); }
+        return sum / (2 * (c.nr + 1));
+    };
+    const before = ripple(), hold = 0.8 * polar.dtMax;
+    for (let n = 0; n < Math.round(2 / hold); n++) { polar.setBoundary(chi); polar.advance(hold); }
+    console.log(`  the polar filter: a ripple of m = 20 on the rings next to the poles, ${before.toExponential(1)} G of B_r, is ${ripple().toExponential(1)} G after 2 days`);
+}
+
+// The plasma along a field line (stage 4), on tubes of constant cross-section standing on 10 Mm of chromosphere at 2·10⁴ K: a
+// corona of 1 MK over its chromospheres in hydrostatic balance must stay at rest; a loop under uniform heating must settle near
+// where the scaling laws of Rosner, Tucker & Vaiana (1978) put it, alike with TRAC on cells of 250 and 125 km and too thin
+// without it; heated at its feet as by Luna, Karpen & DeVore (2012), a dipped line must condense and keep its thread in the dip
+{
+    console.log('The plasma along a field line (stage 4):');
+    const g0 = G * Msun / Rsun ** 2, depth = 1e9;
+    const tube = (L, ds, height, heat) => { // height(x) of the corona above the feet, x along it from 0 to L
+        const n = Math.round((L + 2 * depth) / ds), s = Float64Array.from({ length: n }, (_, i) => -depth + (i + 0.5) * ds);
+        const h = x => x < 0 ? x : x > L ? L - x : height(x);
+        return { ds, s, L, n, area: new Float64Array(n + 1).fill(1), gravity: Float64Array.from(s, x => -g0 / (1 + h(x) / Rsun) ** 2 * (h(x + ds / 2) - h(x - ds / 2)) / ds), heating: Float64Array.from(s, heat) };
+    };
+    const arch = L => x => L / Math.PI * Math.sin(Math.PI * x / L);
+    const start = (geo, top, p0) => { // a hydrostatic state with the corona up to `top` K and the pressure p0 in the middle
+        const T = Float64Array.from(geo.s, x => x < 0 || x > geo.L ? 2e4 : 2e4 + (top - 2e4) * Math.sin(Math.PI * x / geo.L) ** 0.3);
+        return [hydrostatic(geo, T, p0, Math.floor(geo.n / 2)), T];
+    };
+    const run = (t, hours, each = () => {}) => { let time = 0; while (time < hours * 3600) { each(time); time += t.step(hours * 3600 - time); } t.primitives(); };
+
+    const rest = tube(1e10, 2.5e7, arch(1e10), () => 0), [density, T] = start(rest, 1e6, 0.3), still = thread(rest, { conduction: 0, radiation: false });
+    still.set(density, T);
+    run(still, 1);
+    const fastest = Math.max(...Array.from(still.velocity, Math.abs)), moved = Math.max(...Array.from(still.rho, (r, i) => Math.abs(r / (density[i] * mp) - 1)));
+    console.log(`  a chromosphere under a 1 MK corona, 100 Mm, held for an hour: |v| ≤ ${fastest.toExponential(1)} cm/s, the density moved by ${moved.toExponential(1)}`);
+
+    const loops = [[2.5e7, true], [1.25e7, true], [2.5e7, false]].map(([ds, trac]) => {
+        const geo = tube(1e10, ds, arch(1e10), () => 1e-3), [n0, T0] = start(geo, 2.5e6, 1.2), t = thread(geo, { trac });
+        t.set(n0, T0);
+        run(t, 2);
+        const top = Math.floor(geo.n / 2);
+        return { ds, trac, T: Math.max(...t.T), n: t.rho[top] / mp, p: t.pressure[top] };
+    });
+    const rtv = { p: (1e-3 * 5e9 ** (5 / 6) / 9.8e4) ** (6 / 7) };
+    console.log(`  a loop of 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ after 2 hours: ${loops.map(l => `${l.trac ? 'TRAC' : 'no TRAC'} on ${l.ds / 1e5} km: ${(l.T / 1e6).toFixed(2)} MK, n ${(l.n / 1e9).toFixed(3)}·10⁹ cm⁻³`).join('; ')}; ` +
+        `the scaling laws: p ${rtv.p.toFixed(2)} against ${loops[0].p.toFixed(2)} dyn/cm², ${(1400 * (loops[0].p * 5e9) ** (1 / 3) / 1e6).toFixed(2)} MK at that pressure`);
+
+    const L = 2.5e10, legs = 4e9, top = 3e9, sag = 5e8;
+    const dipped = x => x < legs ? top * Math.sin(Math.PI / 2 * x / legs) : x > L - legs ? top * Math.sin(Math.PI / 2 * (L - x) / legs) : top - sag * (1 + Math.cos(Math.PI * (x - L / 2) / (L / 2 - legs))) / 2;
+    const target = x => { const y = Math.min(Math.max(x, 0), L); return 1.5e-5 + 1e-2 * Math.exp(-y / 1e9) + 7.5e-3 * Math.exp(-(L - y) / 1e9); };
+    const geo = tube(L, 2.5e7, dipped, () => 1.5e-5), [n0, T0] = start(geo, 1e6, 0.05), t = thread(geo);
+    t.set(n0, T0);
+    let first = null;
+    run(t, 5, time => {
+        for (let i = 0; i < geo.n; i++) geo.heating[i] = 1.5e-5 + Math.min(time / 1000, 1) * (target(geo.s[i]) - 1.5e-5);
+        if (first === null && t.T.some((v, i) => v < 3.5e4 && geo.s[i] > 1e9 && geo.s[i] < L - 1e9)) first = time / 3600;
+    });
+    const cool = Array.from(t.T, (v, i) => v < 3.5e4 && geo.s[i] > 1e9 && geo.s[i] < L - 1e9 ? i : -1).filter(i => i >= 0);
+    const middle = cool.length ? (geo.s[cool[0]] + geo.s[cool.at(-1)]) / 2 : NaN, mass = cool.reduce((m, i) => m + t.rho[i] * geo.ds, 0);
+    console.log(`  a line of 250 Mm with a dip of 5 Mm, heated at its feet: the first condensation after ${first?.toFixed(2)} h; after 5 h a thread of ` +
+        `${(cool.length * geo.ds / 1e8).toFixed(1)} Mm and ${(mass * 1e4).toFixed(2)}·10⁻⁴ g/cm², its middle ${((middle - L / 2) / 1e8).toFixed(1)} Mm from the bottom of the dip`);
+}
+
+// The MHD core (stage 5) on the standard tests: the shock tube of Brio & Wu (1988); circularly polarized Alfvén waves across the
+// grid at 30° and along (1, 1, 1) in 3D, which must come back after a period with an error falling as h²; the field loop of
+// Gardiner & Stone (2005) carried twice across the box; the Orszag–Tang vortex, conserving mass, momentum and energy and keeping
+// its point symmetry; ∇·B at round-off throughout; and an equation of state whose internal energy carries a constant per unit
+// mass, which must change nothing, so that the core reaches the gas only through its equation of state
+{
+    console.log('The MHD core (stage 5):');
+    const until = (m, t) => { while (m.time < t - 1e-12) m.step(t - m.time); return m; };
+    const tube = eos => { const m = mhd({ cells: [400], extent: [1], eos, boundary: ['outflow'] }); m.set(x => x < 0.5 ? { rho: 1, p: 1, bx: 0.75, by: 1 } : { rho: 0.125, p: 0.1, bx: 0.75, by: -1 }); return until(m, 0.1); };
+    const bw = tube(ideal({ gamma: 2 })), plateau = x => bw.value(bw.rho, Math.floor(400 * x));
+    const shifted = ideal({ gamma: 2 }), offset = { ...shifted, pressure: (r, e) => shifted.pressure(r, e - 7.3 * r), energy: (r, p) => shifted.energy(r, p) + 7.3 * r };
+    const bo = tube(offset);
+    let moved = 0;
+    for (let i = 0; i < 400; i++) moved = Math.max(moved, Math.abs(bw.value(bw.rho, i) - bo.value(bo.rho, i)), Math.abs(bw.value(bw.pr, i) - bo.value(bo.pr, i)));
+    console.log(`  Brio–Wu, 400 cells, t = 0.1: ρ ${[0.45, 0.55, 0.6, 0.7].map(x => plateau(x).toFixed(3)).join(', ')} at x = 0.45, 0.55, 0.6, 0.7 (on 1600 cells 0.676, 0.690, 0.235, 0.117); ` +
+        `with the energy shifted by 7.3 per unit mass ρ and p move by ${moved.toExponential(1)}`);
+    const alpha = Math.PI / 6, ca = Math.cos(alpha), sa = Math.sin(alpha), k = 2 * Math.PI, amp = 0.1, waves = [];
+    for (const ny of [8, 16, 32]) {
+        const m = mhd({ cells: [2 * ny, ny], extent: [1 / ca, 1 / sa] }), par = (x, y) => x * ca + y * sa;
+        m.set((x, y) => { const bp = amp * Math.sin(k * par(x, y)), b3 = amp * Math.cos(k * par(x, y)); return { rho: 1, p: 0.1, vx: -bp * sa, vy: bp * ca, vz: b3, bx: ca - bp * sa, by: sa + bp * ca, bz: b3 }; },
+            (x, y) => [0, 0, y * ca - x * sa + amp / k * Math.cos(k * par(x, y))]);
+        const before = Float64Array.from(m.cb[2]);
+        until(m, 1);
+        let err = 0;
+        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + 2, j + 2, 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
+        waves.push([err, m.divergence()]);
+    }
+    const kh = [1, 1, 1].map(v => v / Math.sqrt(3)), e1 = [1, -1, 0].map(v => v / Math.sqrt(2)), e2 = [1, 1, -2].map(v => v / Math.sqrt(6)), K = Math.PI * Math.sqrt(3), cubes = [];
+    for (const N of [12, 24]) {
+        const m = mhd({ cells: [N, N, N], extent: [2, 2, 2] }), phase = (x, y, z) => Math.PI * (x + y + z);
+        m.set((x, y, z) => { const f = phase(x, y, z), w = [0, 1, 2].map(q => amp * (Math.sin(f) * e1[q] + Math.cos(f) * e2[q])); return { rho: 1, p: 0.1, vx: w[0], vy: w[1], vz: w[2], bx: kh[0] + w[0], by: kh[1] + w[1], bz: kh[2] + w[2] }; },
+            (x, y, z) => { const f = phase(x, y, z), r = [x, y, z], cross = [kh[1] * r[2] - kh[2] * r[1], kh[2] * r[0] - kh[0] * r[2], kh[0] * r[1] - kh[1] * r[0]]; return [0, 1, 2].map(q => 0.5 * cross[q] + amp / K * (Math.sin(f) * e1[q] + Math.cos(f) * e2[q])); });
+        const before = [0, 1, 2].map(q => Float64Array.from(m.cb[q]));
+        until(m, 2 / Math.sqrt(3));
+        let err = 0;
+        for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + 2, j + 2, z + 2); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
+        cubes.push([err, m.divergence()]);
+    }
+    console.log(`  Alfvén waves after a period: at 30° on 16×8, 32×16, 64×32 the L1 error of B_z ${waves.map(w => w[0].toExponential(2)).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q][0] / w[0]).toFixed(2)).join(', ')}); ` +
+        `along (1, 1, 1) on 12³ and 24³ ${cubes.map(w => w[0].toExponential(2)).join(', ')} (order ${Math.log2(cubes[0][0] / cubes[1][0]).toFixed(2)}); ∇·B ≤ ${Math.max(...waves.map(w => w[1]), ...cubes.map(w => w[1])).toExponential(1)}`);
+    const loop = mhd({ cells: [64, 32], extent: [2, 1] });
+    loop.set(() => ({ rho: 1, p: 1, vx: 2, vy: 1 }), (x, y) => { const r = Math.hypot(x - 1, y - 0.5); return [0, 0, r < 0.3 ? 1e-3 * (0.3 - r) : 0]; });
+    const magnetic = () => loop.total(c => 0.5 * (loop.cb[0][c] ** 2 + loop.cb[1][c] ** 2)), m0 = magnetic();
+    until(loop, 2);
+    const N = 64, ot = mhd({ cells: [N, N], extent: [1, 1] }), B0 = 1 / Math.sqrt(4 * Math.PI), tp = 2 * Math.PI;
+    ot.set((x, y) => ({ rho: 25 / (36 * Math.PI), p: 5 / (12 * Math.PI), vx: -Math.sin(tp * y), vy: Math.sin(tp * x) }), (x, y) => [0, 0, B0 * (Math.cos(tp * y) / tp + Math.cos(2 * tp * x) / (2 * tp))]);
+    const sums = () => [ot.total(c => ot.rho[c]), ot.total(c => ot.mom[0][c]), ot.total(c => ot.mom[1][c]), ot.total(c => ot.en[c])], s0 = sums();
+    until(ot, 0.5);
+    const s1 = sums();
+    let asym = 0;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) asym = Math.max(asym, Math.abs(ot.value(ot.rho, i, j) - ot.value(ot.rho, N - 1 - i, N - 1 - j)));
+    console.log(`  the field loop on 64×32 after t = 2: ${(100 * magnetic() / m0).toFixed(1)}% of its magnetic energy, ∇·B ${loop.divergence().toExponential(1)}; Orszag–Tang on 64² at t = 0.5: ` +
+        `mass ${(s1[0] / s0[0] - 1).toExponential(1)}, momentum ${Math.max(Math.abs(s1[1] - s0[1]), Math.abs(s1[2] - s0[2])).toExponential(1)}, energy ${(s1[3] / s0[3] - 1).toExponential(1)}, point symmetry of ρ to ${asym.toExponential(1)}, ∇·B ${ot.divergence().toExponential(1)}`);
+}
+
+// gravity (stage 5): an isothermal atmosphere of 8 scale heights under a horizontal field, β 0.003 at its top, set in the discrete
+// hydrostatic balance between closed walls, must stay at rest
+{
+    const nx = 16, ny = 64, gy = -1, hy = 8 / ny, k = gy * hy / 2, rows = [1];
+    for (let j = 1; j < ny; j++) rows.push(rows[j - 1] * (1 + k) / (1 - k));
+    const m = mhd({ cells: [nx, ny], extent: [2, 8], boundary: ['periodic', 'hydrostatic', 'periodic'], gravity: [0, gy, 0] }), row = y => rows[Math.min(ny - 1, Math.floor(y / hy))];
+    m.set((x, y) => ({ rho: row(y), p: row(y), bx: 0.5 }));
+    while (m.time < 5 - 1e-12) m.step(5 - m.time);
+    let fastest = 0, moved = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { fastest = Math.max(fastest, Math.hypot(m.value(m.vel[0], i, j), m.value(m.vel[1], i, j))); moved = Math.max(moved, Math.abs(m.value(m.rho, i, j) / rows[j] - 1)); }
+    console.log(`  an atmosphere of 8 scale heights under a horizontal field in hydrostatic balance after 5 sound times: |v| ≤ ${fastest.toExponential(1)}, the density moved by ${moved.toExponential(1)}`);
+}
+
+// radiation (stage 5): a uniform gas of 10⁹ cm⁻³ cooling from 3 MK must follow the exact law of its piece of Λ = χT^(−3/2),
+// T^(5/2) = T₀^(5/2) − (5/2) n χ t / 3k; one heated by exactly its losses at 2 MK must stay there
+{
+    const u = units(), eos = ideal({ T0: u.temperature }), n = 1e9, chi = 3.53e-13, exact = t => (3e6 ** 2.5 - 2.5 * n * chi * t / (3 * k)) ** (1 / 2.5), result = [];
+    for (const [start, rate] of [[3e6, 0], [2e6, n * n * chi * 2e6 ** -1.5]]) {
+        const m = mhd({ cells: [8, 8], extent: [1, 1], eos, radiation: { units: u, heating: { rate } } }), until = (rate ? 3000 : 600) / u.time;
+        m.set(() => ({ rho: 1, p: start / u.temperature }));
+        while (m.time < until - 1e-12) m.step(until - m.time);
+        result.push(eos.temperature(m.value(m.rho, 3, 3), m.value(m.pr, 3, 3)));
+    }
+    console.log(`  radiation: from 3 MK after 600 s ${(result[0] / 1e6).toFixed(5)} MK, exactly ${(exact(600) / 1e6).toFixed(5)}; heated by its losses at 2 MK, after 3000 s ${(result[1] / 1e6).toFixed(5)} MK`);
+}
+
+// conduction (stage 5): a small sine of T along a field at 45° must decay as e^(−D k² t), D = κ₀T^(5/2)/c_v, and one across the
+// field must not decay; the full steps, hydrodynamics too (the sound has no time to matter)
+{
+    const u = units(), eos = ideal({ T0: u.temperature }), out = [];
+    for (const N of [32, 64]) for (const across of [false, true]) {
+        const m = mhd({ cells: [N, N], extent: [1, 1], eos, conduction: { units: u, stages: 9, saturation: false } });
+        const mode = (x, y) => Math.sin(2 * Math.PI * (across ? x - y : x + y));
+        m.set((x, y) => ({ rho: 1, p: 1 + 1e-3 * mode(x, y) }), (x, y) => [0, 0, (y - x) / Math.SQRT2]);
+        const rate = m.heat.kappa / 1.5 * 8 * Math.PI ** 2, until = 0.7 / rate;
+        while (m.time < until - 1e-15) m.step(until - m.time);
+        let a = 0;
+        for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) a += 2 * (m.value(m.pr, i, j) - 1) * mode((i + 0.5) / N, (j + 0.5) / N) / (N * N * 1e-3);
+        out.push(across ? a : a / Math.exp(-0.7));
+    }
+    console.log(`  conduction along a field at 45°: a mode along it decays as it should to ${((out[0] - 1) * 100).toFixed(2)}% on 32², ${((out[2] - 1) * 100).toFixed(2)}% on 64²; one across it keeps ${out[1].toFixed(4)} and ${out[3].toFixed(4)} of itself`);
+}
+
+// resistivity (stage 5): the force-free field B = (0, −sin 2πx, cos 2πx) must decay as e^(−ηk²t) with no flow, its energy turning to
+// heat with the total kept, ∇·B zero
+{
+    const out = [];
+    for (const N of [16, 64]) {
+        const m = mhd({ cells: [N, 4], extent: [1, 4 / N], resistivity: 0.01 }), k2 = 4 * Math.PI ** 2;
+        m.set(x => ({ rho: 1, p: 1, bz: Math.cos(2 * Math.PI * x) }), x => [0, 0, -Math.cos(2 * Math.PI * x) / (2 * Math.PI)]);
+        const e0 = m.total(c => m.en[c]), until = 1 / (0.01 * k2);
+        while (m.time < until - 1e-12) m.step(until - m.time);
+        let a = 0;
+        for (let i = 0; i < N; i++) a -= 2 * m.value(m.cb[1], i, 1) * Math.sin(2 * Math.PI * (i + 0.5) / N) / N;
+        out.push([a / Math.exp(-1) - 1, m.total(c => m.en[c]) / e0 - 1, m.divergence()]);
+    }
+    console.log(`  resistivity: a force-free field after one e-folding time off by ${out.map(o => `${(100 * o[0]).toFixed(3)}%`).join(' and ')} on 16 and 64 cells, the total energy kept to ${Math.max(...out.map(o => Math.abs(o[1]))).toExponential(1)}, ∇·B ${Math.max(...out.map(o => o[2])).toExponential(1)}`);
+}
+
+// the GEM challenge (stage 5d) on 64 × 32 to t = 10: the box closed by conducting walls must keep its mass and energy to round-off
+// and let no field through the walls; the mirror symmetries of the problem about the X line and the midplane must hold to near
+// round-off (the EMFs are upwinded without a choice made by the sign of round-off); the reconnected flux, after a dip (the current
+// at the O line diffuses faster at first), must rise. The resistive runs of two other codes give about 0.22 at t = 10
+{
+    const m = gem({ cells: [64, 32] }), first = measure(m);
+    while (m.time < 10 - 1e-12) m.step(10 - m.time);
+    const last = measure(m);
+    let mirror = 0;
+    for (let j = 0; j < 32; j++) for (let i = 0; i < 64; i++) mirror = Math.max(mirror, Math.abs(m.value(m.rho, i, j) - m.value(m.rho, 63 - i, j)), Math.abs(m.value(m.rho, i, j) - m.value(m.rho, i, 31 - j)));
+    console.log(`  GEM on 64 × 32 to t = 10: mass kept to ${(last.mass / first.mass - 1).toExponential(1)}, energy to ${(last.energy / first.energy - 1).toExponential(1)}, the field across the walls ` +
+        `${last.wall.toExponential(1)}, the mirror symmetries of ρ to ${mirror.toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}; the reconnected flux ${first.flux.toFixed(3)} → ${last.flux.toFixed(3)}`);
+}
+
+// resistivity that varies (stage 5e): B = (0, −sin 2πx, cos 2πx) in a heavy, hot plasma that barely moves, η = 0.002 plus a trigger
+// of 0.01 within 0.1 of x = 0.5, must follow ∂B/∂t = ∂_x(η ∂_x B) (solved on 800 points) as h², with the energy kept to round-off;
+// and an isothermal atmosphere of 8 scale heights under a potential arcade, tied to a photosphere below (no velocity, no tangential
+// E) and open above, must stay at rest, and when kicked keep the field through the photosphere
+{
+    const cubic = r => r < 1 ? 2 * r ** 3 - 3 * r * r + 1 : 0, etaOf = x => 0.002 + 0.01 * cubic(Math.abs(x - 0.5) / 0.1), until = 2, M = 800, hM = 1 / M;
+    const ref = [Float64Array.from({ length: M }, (_, i) => -Math.sin(2 * Math.PI * (i + 0.5) * hM)), Float64Array.from({ length: M }, (_, i) => Math.cos(2 * Math.PI * (i + 0.5) * hM))];
+    const etaFace = Float64Array.from({ length: M }, (_, i) => etaOf(i * hM)), flux = new Float64Array(M);
+    for (let t = 0; t < until - 1e-12;) {
+        const dt = Math.min(0.2 * hM * hM / 0.012, until - t);
+        for (const b of ref) { for (let i = 0; i < M; i++) flux[i] = etaFace[i] * (b[i] - b[(i - 1 + M) % M]) / hM; for (let i = 0; i < M; i++) b[i] += dt * (flux[(i + 1) % M] - flux[i]) / hM; }
+        t += dt;
+    }
+    const sample = (b, x) => { const f = x / hM - 0.5, i = Math.floor(f), w = f - i; return b[(i + M) % M] * (1 - w) + b[(i + 1) % M] * w; };
+    const errors = [];
+    let kept = 0;
+    for (const N of [32, 64, 128]) {
+        const m = mhd({ cells: [N], extent: [1], resistivity: { uniform: 0.002, trigger: { eta: 0.01, center: [0.5], radius: 0.1, until: Infinity } } });
+        m.set(x => ({ rho: 1e6, p: 1e3, by: -Math.sin(2 * Math.PI * x), bz: Math.cos(2 * Math.PI * x) }));
+        const e0 = m.total(c => m.en[c]);
+        while (m.time < until - 1e-12) m.step(until - m.time);
+        let err = 0;
+        for (let i = 0; i < N; i++) err = Math.max(err, Math.abs(m.value(m.cb[1], i) - sample(ref[0], (i + 0.5) / N)), Math.abs(m.value(m.cb[2], i) - sample(ref[1], (i + 0.5) / N)));
+        errors.push(err);
+        kept = Math.max(kept, Math.abs(m.total(c => m.en[c]) / e0 - 1));
+    }
+    // under a uniform vertical field the atmosphere must stay at rest; a potential arcade, A_z = B₀ cos(kx) e^(−ky)/k, kicked near the
+    // photosphere, moves, but the field through the photosphere must not
+    const nx = 32, ny = 64, gy = -1, hy = 8 / ny, rows = [1], k = 2 * Math.PI;
+    for (let j = 1; j < ny; j++) rows.push(rows[j - 1] * (1 + gy * hy / 2) / (1 - gy * hy / 2));
+    const arcade = (kick, vertical = false) => {
+        const m = mhd({ cells: [nx, ny], extent: [1, 8], boundary: ['periodic', ['linetied', 'open'], 'periodic'], gravity: [0, gy, 0], resistivity: { trigger: { eta: 0.002, center: [0.5, 0.3], radius: 0.4, until: Infinity } } });
+        m.set((x, y) => { const r = rows[Math.min(ny - 1, Math.floor(y / hy))]; return { rho: r, p: r, vx: kick * Math.sin(k * x) * Math.exp(-4 * y) }; }, (x, y) => [0, 0, vertical ? -0.5 * x : 0.5 * Math.cos(k * x) * Math.exp(-k * y) / k]);
+        const before = Float64Array.from({ length: nx }, (_, i) => m.B[1][m.at(i + 2, 2, 0)]);
+        while (m.time < 5 - 1e-12) m.step(5 - m.time);
+        let fastest = 0, moved = 0;
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) fastest = Math.max(fastest, Math.hypot(m.value(m.vel[0], i, j), m.value(m.vel[1], i, j)));
+        for (let i = 0; i < nx; i++) moved = Math.max(moved, Math.abs(m.B[1][m.at(i + 2, 2, 0)] - before[i]));
+        return { fastest, moved };
+    };
+    const still = arcade(0, true), kicked = arcade(0.1);
+    console.log(`  resistivity varying in space: errors ${errors.map(e => e.toExponential(2)).join(', ')} on 32, 64, 128 cells (orders ${errors.slice(1).map((e, q) => Math.log2(errors[q] / e).toFixed(2)).join(', ')}), ` +
+        `energy kept to ${kept.toExponential(1)}; an atmosphere under a vertical field, tied to a photosphere and open above, after 5 sound times: |v| ≤ ${still.fastest.toExponential(1)}; ` +
+        `a potential arcade over it kicked at its foot (0.1 of the sound speed): the field through the photosphere moved by ${kicked.moved.toExponential(1)}`);
+}
+
+// the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against
+// steps four times shorter; and the flare's starting atmosphere as a column of 512 cells, which must hold with TRAC and the heating
+// of the corona alone (a heating that balanced the transition region's rows too boiled it off within ~100 s)
+{
+    const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature });
+    const layer = () => {
+        const m = mhd({ cells: [400], extent: [1], eos: ceos, boundary: ['outflow'], conduction: { units: cu, coefficient: 8e-7, stages: 128, saturation: true } });
+        m.set(x => { const w = 0.5 * (1 + Math.tanh((x - 0.5) / 0.005)), T = 20 * (1 - w) + 0.01 * w; return { rho: 20 / T, p: 20, bx: 30 / cu.field }; });
+        return m;
+    };
+    const end = 0.5 / cu.time, aware = layer(), short = layer();
+    let steps = 0;
+    while (aware.time < end - 1e-12) { aware.step(end - aware.time); steps++; }
+    while (short.time < end - 1e-12) short.step(Math.min(end - short.time, end / steps / 4));
+    let apart = 0;
+    for (let i = 0; i < 400; i++) apart = Math.max(apart, Math.abs(Math.log10(aware.value(aware.pr, i) / aware.value(aware.rho, i) / (short.value(short.pr, i) / short.value(short.rho, i)))));
+
+    const { flare } = await import('./flare.js');
+    const fcfg = JSON.parse((await import('node:fs')).readFileSync('config.json', 'utf8')).flare;
+    const atmosphere = flare({ ...fcfg, cells: [2, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
+    const column = mhd({ cells: [ny], extent: [fy * 1e8 / atmosphere.u.length], eos: atmosphere.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * atmosphere.u.length / atmosphere.u.velocity ** 2, 0, 0],
+        radiation: { units: atmosphere.u, floor: fcfg.chromosphere.temperature, heating: { profile: atmosphere.heating, axis: 0 } },
+        conduction: { units: atmosphere.u, coefficient: fcfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
+    column.set(x => { const j = Math.min(ny - 1, Math.floor(x / (fy * 1e8 / atmosphere.u.length / ny))); return { rho: atmosphere.density[j] / atmosphere.u.n0, p: atmosphere.density[j] / atmosphere.u.n0 * atmosphere.temperature[j] / atmosphere.u.temperature, bx: B }; });
+    const Tat = (m, y) => m.eos.temperature(m.value(m.rho, Math.floor(y / fy * ny)), m.value(m.pr, Math.floor(y / fy * ny)));
+    const before = [3, 5, 10].map(y => Tat(column, y));
+    while (column.time < 100 / atmosphere.u.time - 1e-12) column.step(100 / atmosphere.u.time - column.time);
+    const drift = Math.max(...[3, 5, 10].map((y, q) => Math.abs(Tat(column, y) / before[q] - 1)));
+    let tc = 0;
+    for (let j = 0; j < ny; j++) tc = Math.max(tc, column.value(column.cutoff, j));
+    console.log(`  saturated conduction into a cold layer: steps aware of saturation within ${apart.toExponential(1)} dex of steps four times shorter (${steps} steps); ` +
+        `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK`);
+}

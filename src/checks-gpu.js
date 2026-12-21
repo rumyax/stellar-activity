@@ -1,0 +1,190 @@
+import { readFileSync } from 'node:fs';
+import { ideal } from './eos.js';
+import { flare, measure as flareMeasure } from './flare.js';
+import { gem, measure } from './gem.js';
+import { mhd } from './mhd.js';
+import { mhdDevice } from './mhd-device.js';
+import { k, mp } from './constants.js';
+import { units } from './units.js';
+
+// The MHD core on the GPU against the JS core (`npm run checks:gpu`, Chrome with WebGPU): the same problems from the same states,
+// the GPU in single precision. Brio–Wu (1D), the Orszag–Tang vortex (2D), the field loop (2D) and a circularly polarized Alfvén
+// wave along (1, 1, 1) on 16³, 32³ and 64³ (3D), which must converge as h² on the GPU too
+
+const until = (m, t) => { const t0 = performance.now(); while (m.time < t - 1e-12) m.step(t - m.time); return (performance.now() - t0) / 1e3; };
+const difference = (a, b, array) => { // the largest |a − b| over the active cells, over the largest |a|
+    let worst = 0, top = 0;
+    for (let k = 0; k < a.n[2]; k++) for (let j = 0; j < a.n[1]; j++) for (let i = 0; i < a.n[0]; i++) {
+        const x = a.value(a[array], i, j, k), y = b.value(b[array], i, j, k);
+        worst = Math.max(worst, Math.abs(x - y));
+        top = Math.max(top, Math.abs(x));
+    }
+    return worst / top;
+};
+const pair = async (make, t) => {
+    const cpu = make(), gpu = make(), device = await mhdDevice(gpu), run = await device.run(t);
+    await device.pull();
+    await device.close();
+    return { cpu, gpu, run, cpuSeconds: until(cpu, t), adapter: device.adapter };
+};
+
+const brio = await pair(() => {
+    const m = mhd({ cells: [400], extent: [1], eos: ideal({ gamma: 2 }), boundary: ['outflow'] });
+    m.set(x => x < 0.5 ? { rho: 1, p: 1, bx: 0.75, by: 1 } : { rho: 0.125, p: 0.1, bx: 0.75, by: -1 });
+    return m;
+}, 0.1);
+console.log(`The MHD core on the GPU (${brio.adapter}) against the JS core:`);
+console.log(`  Brio–Wu, 400 cells, t = 0.1: ρ within ${difference(brio.cpu, brio.gpu, 'rho').toExponential(1)}, p within ${difference(brio.cpu, brio.gpu, 'pr').toExponential(1)}`);
+
+const B0 = 1 / Math.sqrt(4 * Math.PI), tp = 2 * Math.PI;
+const ot = await pair(() => {
+    const m = mhd({ cells: [128, 128], extent: [1, 1] });
+    m.set((x, y) => ({ rho: 25 / (36 * Math.PI), p: 5 / (12 * Math.PI), vx: -Math.sin(tp * y), vy: Math.sin(tp * x) }), (x, y) => [0, 0, B0 * (Math.cos(tp * y) / tp + Math.cos(2 * tp * x) / (2 * tp))]);
+    return m;
+}, 0.5);
+console.log(`  Orszag–Tang, 128², t = 0.5: ρ within ${difference(ot.cpu, ot.gpu, 'rho').toExponential(1)}, p within ${difference(ot.cpu, ot.gpu, 'pr').toExponential(1)}, ∇·B ${ot.gpu.divergence().toExponential(1)}; ` +
+    `${ot.run.seconds.toFixed(2)} s against ${ot.cpuSeconds.toFixed(1)} s in JS`);
+
+const loop = await pair(() => {
+    const m = mhd({ cells: [128, 64], extent: [2, 1] });
+    m.set(() => ({ rho: 1, p: 1, vx: 2, vy: 1 }), (x, y) => { const r = Math.hypot(x - 1, y - 0.5); return [0, 0, r < 0.3 ? 1e-3 * (0.3 - r) : 0]; });
+    return m;
+}, 2);
+const magnetic = m => m.total(c => 0.5 * (m.cb[0][c] ** 2 + m.cb[1][c] ** 2));
+console.log(`  the field loop, 128×64, t = 2: magnetic energy ${magnetic(loop.gpu).toExponential(4)} against ${magnetic(loop.cpu).toExponential(4)}, ∇·B ${loop.gpu.divergence().toExponential(1)}`);
+
+const kh = [1, 1, 1].map(v => v / Math.sqrt(3)), e1 = [1, -1, 0].map(v => v / Math.sqrt(2)), e2 = [1, 1, -2].map(v => v / Math.sqrt(6)), amp = 0.1, K = Math.PI * Math.sqrt(3), waves = [];
+for (const N of [16, 32, 64]) {
+    const m = mhd({ cells: [N, N, N], extent: [2, 2, 2] }), phase = (x, y, z) => Math.PI * (x + y + z);
+    m.set((x, y, z) => { const f = phase(x, y, z), w = [0, 1, 2].map(q => amp * (Math.sin(f) * e1[q] + Math.cos(f) * e2[q])); return { rho: 1, p: 0.1, vx: w[0], vy: w[1], vz: w[2], bx: kh[0] + w[0], by: kh[1] + w[1], bz: kh[2] + w[2] }; },
+        (x, y, z) => { const f = phase(x, y, z), r = [x, y, z], cross = [kh[1] * r[2] - kh[2] * r[1], kh[2] * r[0] - kh[0] * r[2], kh[0] * r[1] - kh[1] * r[0]]; return [0, 1, 2].map(q => 0.5 * cross[q] + amp / K * (Math.sin(f) * e1[q] + Math.cos(f) * e2[q])); });
+    const before = [0, 1, 2].map(q => Float64Array.from(m.cb[q])), device = await mhdDevice(m), run = await device.run(2 / Math.sqrt(3));
+    await device.pull();
+    await device.close();
+    let err = 0;
+    for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + 2, j + 2, z + 2); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
+    waves.push({ N, err, div: m.divergence(), ns: run.seconds / run.steps / N ** 3 * 1e9 });
+}
+console.log(`  the Alfvén wave along (1, 1, 1) after a period: L1 errors ${waves.map(w => `${w.err.toExponential(2)} on ${w.N}³`).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q].err / w.err).toFixed(2)).join(', ')}), ` +
+    `∇·B ≤ ${Math.max(...waves.map(w => w.div)).toExponential(1)}; ${waves.at(-1).ns.toFixed(0)} ns a cell-step on 64³`);
+
+const nx = 16, ny = 64, gy = -1, hy = 8 / ny, rows = [1];
+for (let j = 1; j < ny; j++) rows.push(rows[j - 1] * (1 + gy * hy / 2) / (1 - gy * hy / 2));
+const stratified = mhd({ cells: [nx, ny], extent: [2, 8], boundary: ['periodic', 'hydrostatic', 'periodic'], gravity: [0, gy, 0] }), row = y => rows[Math.min(ny - 1, Math.floor(y / hy))];
+stratified.set((x, y) => ({ rho: row(y), p: row(y), bx: 0.5 }));
+const held = await mhdDevice(stratified);
+await held.run(5);
+await held.pull();
+await held.close();
+let fastest = 0, moved = 0;
+for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { fastest = Math.max(fastest, Math.hypot(stratified.value(stratified.vel[0], i, j), stratified.value(stratified.vel[1], i, j))); moved = Math.max(moved, Math.abs(stratified.value(stratified.rho, i, j) / rows[j] - 1)); }
+console.log(`  an atmosphere of 8 scale heights in hydrostatic balance after 5 sound times: |v| ≤ ${fastest.toExponential(1)}, the density moved by ${moved.toExponential(1)}`);
+
+const u = units(), eos = ideal({ T0: u.temperature }), chi = 3.53e-13, exact = t => (3e6 ** 2.5 - 2.5 * 1e9 * chi * t / (3 * k)) ** (1 / 2.5), temperatures = [];
+for (const [start, rate] of [[3e6, 0], [2e6, 1e18 * chi * 2e6 ** -1.5]]) {
+    const m = mhd({ cells: [8, 8], extent: [1, 1], eos, radiation: { units: u, heating: { rate } } });
+    m.set(() => ({ rho: 1, p: start / u.temperature }));
+    const device = await mhdDevice(m);
+    await device.run((rate ? 3000 : 600) / u.time);
+    await device.pull();
+    await device.close();
+    temperatures.push(eos.temperature(m.value(m.rho, 3, 3), m.value(m.pr, 3, 3)));
+}
+console.log(`  radiation: from 3 MK after 600 s ${(temperatures[0] / 1e6).toFixed(5)} MK, exactly ${(exact(600) / 1e6).toFixed(5)}; heated by its losses at 2 MK, after 3000 s ${(temperatures[1] / 1e6).toFixed(5)} MK`);
+
+const along = [];
+for (const across of [false, true]) {
+    const m = mhd({ cells: [32, 32], extent: [1, 1], eos, conduction: { units: u, stages: 9, saturation: false } });
+    const mode = (x, y) => Math.sin(2 * Math.PI * (across ? x - y : x + y));
+    m.set((x, y) => ({ rho: 1, p: 1 + 1e-3 * mode(x, y) }), (x, y) => [0, 0, (y - x) / Math.SQRT2]);
+    const device = await mhdDevice(m);
+    await device.run(0.7 / (m.heat.kappa / 1.5 * 8 * Math.PI ** 2));
+    await device.pull();
+    await device.close();
+    let a = 0;
+    for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) a += 2 * (m.value(m.pr, i, j) - 1) * mode((i + 0.5) / 32, (j + 0.5) / 32) / (1024 * 1e-3);
+    along.push(across ? a : a / Math.exp(-0.7));
+}
+console.log(`  conduction along a field at 45° on 32²: a mode along it decays as it should to ${((along[0] - 1) * 100).toFixed(2)}%, one across it keeps ${along[1].toFixed(4)} of itself`);
+
+// a static corona of β = 0.02 (2.5 MK, 10⁹ cm⁻³, a vertical 36 G) beside a static band at 30 MK that drives RKL2 to 128 stages:
+// nothing may change. Rounding in the stages of the total energy, here fifty times the thermal, once took it down by a fifth
+{
+    const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), h = 0.0488e8 / cu.length;
+    const m = mhd({ cells: [128, 32], extent: [128 * h, 32 * h], eos: ideal({ T0: cu.temperature }), conduction: { units: cu, coefficient: 8e-7, stages: 128, saturation: false } });
+    const hot = x => x > 96 * h && x < 112 * h;
+    m.set(x => hot(x) ? { rho: 2.5 / 30, p: 2.5 } : { rho: 1, p: 2.5 }, x => [0, 0, -36 / cu.field * x]);
+    const device = await mhdDevice(m), run = await device.run(0.004);
+    await device.pull();
+    await device.close();
+    let drift = 0;
+    for (let j = 0; j < 32; j++) for (let i = 4; i < 88; i++) drift = Math.max(drift, Math.abs(m.value(m.pr, i, j) / 2.5 - 1));
+    console.log(`  a static corona at β = 0.02 beside a 30 MK band, ${run.steps} steps of ${run.stages.toFixed(0)} RKL2 stages: the temperature kept to ${drift.toExponential(1)}`);
+}
+
+const ohmic = mhd({ cells: [32, 4], extent: [1, 0.125], resistivity: 0.01 });
+ohmic.set(x => ({ rho: 1, p: 1, bz: Math.cos(2 * Math.PI * x) }), x => [0, 0, -Math.cos(2 * Math.PI * x) / (2 * Math.PI)]);
+const before = ohmic.total(c => ohmic.en[c]), decay = await mhdDevice(ohmic);
+await decay.run(1 / (0.01 * 4 * Math.PI ** 2));
+await decay.pull();
+await decay.close();
+let amplitude = 0;
+for (let i = 0; i < 32; i++) amplitude -= 2 * ohmic.value(ohmic.cb[1], i, 1) * Math.sin(2 * Math.PI * (i + 0.5) / 32) / 32;
+console.log(`  resistivity: a force-free field after one e-folding time off by ${(100 * (amplitude / Math.exp(-1) - 1)).toFixed(3)}% on 32 cells, the total energy kept to ${(ohmic.total(c => ohmic.en[c]) / before - 1).toExponential(1)}`);
+
+const reconnection = await pair(() => gem({ cells: [128, 64] }), 5), start = measure(gem({ cells: [128, 64] })), [a, b] = [reconnection.cpu, reconnection.gpu].map(measure);
+console.log(`  GEM, 128×64, t = 5: the reconnected flux ${b.flux.toFixed(5)} against ${a.flux.toFixed(5)}, J_z at the X line ${b.jX.toFixed(4)} against ${a.jX.toFixed(4)}; ` +
+    `on the GPU the mass kept to ${(b.mass / start.mass - 1).toExponential(1)}, the energy to ${(b.energy / start.energy - 1).toExponential(1)}, the field across the walls ${b.wall.toExponential(1)}`);
+
+const varying = await pair(() => {
+    const m = mhd({ cells: [64], extent: [1], resistivity: { uniform: 0.002, trigger: { eta: 0.01, center: [0.5], radius: 0.1, until: Infinity } } });
+    m.set(x => ({ rho: 1e6, p: 1e3, by: -Math.sin(2 * Math.PI * x), bz: Math.cos(2 * Math.PI * x) }));
+    return m;
+}, 2);
+let apart = 0;
+for (let i = 0; i < 64; i++) for (const q of [1, 2]) apart = Math.max(apart, Math.abs(varying.cpu.value(varying.cpu.cb[q], i) - varying.gpu.value(varying.gpu.cb[q], i)));
+console.log(`  resistivity varying in space, 64 cells, t = 2: B within ${apart.toExponential(1)} of JS`);
+
+// the flare of stage 5e in a small box for 3 s, all its physics at once: gravity, a photosphere below and an open top, the trigger
+// and the anomalous resistivity, conduction along the field in adaptive RKL2 stages, radiation and the heating that holds the
+// atmosphere
+const cfg = JSON.parse(readFileSync('config.json', 'utf8')).flare, box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, trigger: { ...cfg.trigger, height: 40 } };
+const fu = flare(box).u, small = await pair(() => flare(box).m, 3 / fu.time), [fa, fb] = [small.cpu, small.gpu].map(m => flareMeasure(m, fu));
+let hotter = 0, faster = 0;
+for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
+    hotter = Math.max(hotter, Math.abs(small.cpu.value(small.cpu.pr, i, j) / small.cpu.value(small.cpu.rho, i, j) - small.gpu.value(small.gpu.pr, i, j) / small.gpu.value(small.gpu.rho, i, j)));
+    faster = Math.max(faster, Math.abs(small.cpu.value(small.cpu.vel[0], i, j) - small.gpu.value(small.gpu.vel[0], i, j)), Math.abs(small.cpu.value(small.cpu.vel[1], i, j) - small.gpu.value(small.gpu.vel[1], i, j)));
+}
+console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tmax / 1e6).toFixed(3)} MK against ${(fa.Tmax / 1e6).toFixed(3)}, reconnected flux ${fb.flux.toExponential(3)} against ${fa.flux.toExponential(3)} Mx/cm, ` +
+    `T within ${(hotter * fu.temperature / 1e6).toFixed(4)} MK and v within ${(faster * fu.velocity / 1e5).toFixed(2)} km/s of JS; ${small.run.seconds.toFixed(1)} s against ${small.cpuSeconds.toFixed(0)} s in JS`);
+
+// TRAC along a column (the flare above runs it in a plane): the flare's atmosphere on 256 cells for 20 s, saturated conduction
+{
+    const atm = flare({ ...cfg, cells: [2, 256] }, { relax: false }), au = atm.u, rows = 256, height = cfg.height * 1e8 / au.length;
+    const col = await pair(() => {
+        const m = mhd({ cells: [rows], extent: [height], eos: atm.eos, boundary: [['linetied', 'open']], gravity: [-cfg.gravity * au.length / au.velocity ** 2, 0, 0],
+            radiation: { units: au, floor: cfg.chromosphere.temperature, heating: { profile: atm.heating, axis: 0 } },
+            conduction: { units: au, coefficient: cfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
+        m.set(x => { const j = Math.min(rows - 1, Math.floor(x / (height / rows))); return { rho: atm.density[j] / au.n0, p: atm.density[j] / au.n0 * atm.temperature[j] / au.temperature, bx: cfg.field / au.field }; });
+        return m;
+    }, 20 / au.time);
+    let apart = 0;
+    for (let j = 0; j < rows; j++) apart = Math.max(apart, Math.abs(Math.log10(col.cpu.value(col.cpu.pr, j) / col.cpu.value(col.cpu.rho, j) / (col.gpu.value(col.gpu.pr, j) / col.gpu.value(col.gpu.rho, j)))));
+    console.log(`  TRAC along a column, the flare's atmosphere on 256 cells for 20 s: T within ${apart.toExponential(1)} dex of JS`);
+
+    // the same column with its top quarter at 10 MK: the open end hotter than 5 MK lets the temperature of its ghosts fall off over
+    // 20 Mm (Ruan et al. 2020), so heat leaves through it
+    const hot = open => {
+        const m = mhd({ cells: [rows], extent: [height], eos: atm.eos, boundary: [['linetied', 'open']], gravity: [-cfg.gravity * au.length / au.velocity ** 2, 0, 0],
+            radiation: { units: au, floor: cfg.chromosphere.temperature, heating: { profile: atm.heating, axis: 0 } },
+            conduction: { units: au, coefficient: cfg.conduction.coefficient, stages: 128, saturation: true, trac: true }, open });
+        m.set(x => { const j = Math.min(rows - 1, Math.floor(x / (height / rows))), p = atm.density[j] / au.n0 * atm.temperature[j] / au.temperature; return { rho: p / (j > 0.75 * rows ? 10 : atm.temperature[j] / au.temperature), p, bx: cfg.field / au.field }; });
+        return m;
+    };
+    const out = { above: 5e6 / au.temperature, scale: 20e8 / au.length }, top = await pair(() => hot(out), 10 / au.time), shut = hot(null);
+    until(shut, 10 / au.time);
+    const Ttop = m => m.eos.temperature(m.value(m.rho, rows - 1), m.value(m.pr, rows - 1)) / 1e6;
+    let off = 0;
+    for (let j = 0; j < rows; j++) off = Math.max(off, Math.abs(Math.log10(top.cpu.value(top.cpu.pr, j) / top.cpu.value(top.cpu.rho, j) / (top.gpu.value(top.gpu.pr, j) / top.gpu.value(top.gpu.rho, j)))));
+    console.log(`  an open top at 10 MK after 10 s: ${Ttop(top.gpu).toFixed(2)} MK letting heat out (JS ${Ttop(top.cpu).toFixed(2)}), ${Ttop(shut).toFixed(2)} MK without; GPU within ${off.toExponential(1)} dex of JS`);
+}
