@@ -69,8 +69,10 @@ about as they would under a full load of our own:
   that computes every face twice; it agrees with the CPU kernel to six digits after 22 steps. It is idle while the CPU runs other
   simulations. So the MHD core of stage 5 is written for the GPU first, with the JS kernel as its reference.
 - A production scheme (HLLD + CT + sources) costs 1.5–2 times this kernel; thermal conduction and radiation 2–4 times more.
-- On eight threads JS would make ~1.5 million cell-steps/s of production MHD (not measured yet: the machine is never free).
-- Memory binds before time: 1–2 GB is free while the other runs go, enough for ~128³ boxes (the GPU shares the main memory).
+- On eight threads JS would make ~1.5 million cell-steps/s of production MHD (not measured yet: the development machine has had no
+  free cores).
+- Memory binds before time: 1–2 GB stays free on the development machine next to its other work, enough for ~128³ boxes (the GPU
+  shares the main memory).
 
 | Platform | Price | cell-steps/s, production MHD | 3D grid in memory | 10¹² cell-steps |
 |---|---|---|---|---|
@@ -175,8 +177,9 @@ Each stage ends with a report checked against observations or the literature.
    every field line in both cores (the contours of A_z in a plane), a heating of the corona only (none in the transition
    region and the chromosphere) on an atmosphere relaxed as a column, which holds 150 s on 2048 cells, saturated conduction as
    a variant with a step aware of it, the hot open top of Ruan et al., and the emission measure over temperature kept at every
-   output. Rerun on 2048² (2.3 h, $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC), C6.6 at 150 s (C3.5), the hottest
-   plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f)–(g) the prominence, the eruption.
+   output. Rerun on 2048² (2.3 h, $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC and with the earlier heating), C6.6 at
+   150 s (C3.5), the hottest plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f)–(g) the prominence, the
+   eruption.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

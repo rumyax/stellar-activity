@@ -32,11 +32,11 @@ memory, while other simulations held seven of the cores.
 
 Any file of the shape of `config.json` can be passed: `npm run spin -- other.json`.
 
-## The machine is shared
+## On a small machine
 
-The development machine often runs another simulation at the same time. Keep runs short and on few threads unless the machine is
-free (`top`), and remember that memory is tight: with the other runs ~0.6–2 GB stay free. The integrated GPU is idle while the CPU
-works, which makes it the natural place for the heavy kernels; it takes its memory from the same 7.5 GB.
+The defaults are sized for the development machine, a laptop with 8 slow cores and 7.5 GB that often runs other simulations at the
+same time: runs keep to few threads, and memory is tight (~0.6–2 GB free next to the other work). The integrated GPU is idle while
+the CPU works, which makes it the natural place for the heavy kernels; it takes its memory from the same 7.5 GB.
 
 ## The benchmarks
 
@@ -52,7 +52,7 @@ clock and the memory of the chip allow. Not measured yet with all cores, because
 | | per cell-step | million cell-steps/s |
 |---|---|---|
 | JS, one thread, float64 (float32 the same) | 2.9 µs | 0.35 |
-| C, gcc -O3 -march=native, one thread (scratch port, not in the repository) | 2.1 µs; 1.4 µs with -ffast-math | 0.48; 0.71 |
+| C, gcc -O3 -march=native, one thread (a quick port for this comparison, not in the repository) | 2.1 µs; 1.4 µs with -ffast-math | 0.48; 0.71 |
 | integrated GPU, WebGPU, float32 | 57 ns | 17.5 |
 | rented RTX 4090, WebGPU, float32 (128³) | 0.5 ns | 2000 |
 

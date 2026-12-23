@@ -598,7 +598,7 @@ channels, from the thermal free-free emission of the box taken 100 Mm deep along
 black to 50 MK in white) and the density (right, from 3·10⁸ cm⁻³ in dark blue to 3·10¹¹ in yellow), the field lines in white.
 Plasmoids ride the sheet above; below, the reconnected loops fill with plasma evaporated from the chromosphere.*
 
-| | 2048² (49 km) | 512² (195 km) | 2048² without TRAC | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
+| | 2048² (49 km) | 512² (195 km) | 2048² without TRAC, earlier heating | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
 |---|---|---|---|---|---|
 | Hottest plasma below the X point | 30.6 MK | 35.1 MK | 32.7 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 36 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³, L = 63 Mm |
 | Temperature of the GOES ratio | 17.5 MK at most, 15.9 at 150 s | 17.9 and 16.1 MK | 17.9 and 14.6 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
@@ -627,8 +627,10 @@ Plasmoids ride the sheet above; below, the reconnected loops fill with plasma ev
   the corona only and TRAC spreads the transition region (a column of 2048 cells then holds 150 s); and with saturated
   conduction the upward jet piled 70 MK of plasma against the open top until it let the heat out as Ruan et al.'s does.
   (256 RKL2 stages a step broke down under the evaporation while the background still drifted; 128 hold.)
-- TRAC brings more of the chromosphere up into the loops, as unresolved transition regions are known to hold back (Bradshaw &
-  Cargill 2013): on 2048² the loops get 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reaches C6.6 at 150 s instead of C3.5.
+- With TRAC more of the chromosphere comes up into the loops, as unresolved transition regions are known to hold it back (Bradshaw
+  & Cargill 2013): on 2048² the loops get 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reaches C6.6 at 150 s instead of C3.5.
+  The run without TRAC also had the earlier heating, in every row, the transition region's too, scaled by (n/n₀)², from an
+  unrelaxed start, so part of the difference may be the heating's.
 - Saturated conduction (a variant, `conduction.saturation`) keeps the reconnected plasma much hotter, up to 60 MK below the X
   point and 23 MK in the GOES ratio by 100 s on 512², lifts the X point (90 Mm against 62) and takes three times the steps:
   between 20 and 60 MK the electrons' mean free path exceeds the sheet, so the truth lies between the two.

@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
-// the frames of a run into a video with ffmpeg, on two threads to leave the machine to other runs
+// the frames of a run into a video with ffmpeg, on two threads so that it takes little from other work
 const usage = 'npm run video -- <runs/...> [--fps 30] [--output video.mp4]';
 
 const { values, positionals: [run] } = parseArgs({

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 
-// Raw RGB frames into an H.264 video through the standard input of ffmpeg, on one thread to leave the machine to other runs.
+// Raw RGB frames into an H.264 video through the standard input of ffmpeg, on one thread so that it takes little from the simulation.
 // frame(buffer) resolves once the buffer is handed over, so it may be reused; close() waits for ffmpeg to finish
 export const encoder = (output, width, height, fps) => {
     const ffmpeg = spawn('ffmpeg', [
