@@ -1,20 +1,26 @@
 import { browser } from './browser.js';
 
 // The MHD core on the GPU from Node (stage 5): mhd-gpu.js in a page of headless Chrome (browser.js). It starts from the state of
-// an mhd.js core already set up — its grid, boundaries, limiter, equation of state and arrays — runs on to a time, and hands the
-// state back into that core's arrays, so that the JS core serves to set up, measure and check what the GPU computes
-export const mhdDevice = async (m, { start = 0 } = {}) => {
+// an mhd.js core already set up — its grid, boundaries, limiter, equation of state and arrays — at its time (or `start`), runs on
+// to a time, and hands the state back into that core's arrays, so that the JS core serves to set up, measure and check what the
+// GPU computes
+export const mhdDevice = async (m, { start = m.time } = {}) => {
     const page = await browser('src/mhd-gpu.html');
+    const r = m.radiation, u = r?.units, heating = r?.heating ?? {}, maps = r && (heating.map || heating.added || r.losses);
     const config = { start, n: m.n, g: m.g, N: m.N, s: m.s, h: m.h, active: m.active, size: m.size, boundary: m.boundary, courant: m.courant, limiter: m.limiter, floor: m.floor, gravity: m.gravity, open: m.open,
-        // radiation in code units: the losses' coefficient n₀²/rate (dt aside) and the heating rate over the rate unit
-        radiation: m.radiation && { cooling: m.radiation.units.n0 ** 2 / m.radiation.units.rate, floor: m.radiation.floor ?? 2e4,
-            heating: { ...m.radiation.heating, rate: (m.radiation.heating?.rate ?? 0) / m.radiation.units.rate,
-                profile: m.radiation.heating?.profile && Array.from(m.radiation.heating.profile, v => v / m.radiation.units.rate) } },
+        // radiation in code units: the losses' coefficient n_e n_H/ρ² over the rate unit (dt aside) and the heating rate over the rate
+        // unit; heating maps, the added one's time and the share of the losses go as three arrays after the state (`maps`)
+        radiation: r && { cooling: (u.ne ?? 1) * u.n0 ** 2 / u.rate, floor: r.floor ?? 2e4,
+            heating: { rate: (heating.rate ?? 0) / u.rate, scale: heating.scale, axis: heating.axis, profile: heating.profile && Array.from(heating.profile, v => v / u.rate) },
+            maps: maps ? { from: heating.added ? heating.added.from : null } : null },
         // conduction; TRAC with the bins of A_z the JS core fixed (from this state, if it has not yet), or one bin for a column
         conduction: m.conduction && { kappa: m.heat.kappa, T0: m.heat.T0, saturation: m.heat.saturation, csat: m.heat.csat, stages: m.conduction.stages,
             trac: m.trac && { fraction: m.trac.fraction, floor: m.trac.floor, ...(m.active[0] && m.active[1] ? (m.tracBins ?? (m.tracCutoff(), m.tracBins)) : { lo: 0, width: 1, count: 1 }) } },
         resistivity: m.ohm };
-    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [m.rho, ...m.mom, m.en, ...m.B].map(a => Float32Array.from(a)));
+    const state = [m.rho, ...m.mom, m.en, ...m.B].map(a => Float32Array.from(a));
+    const extra = maps ? [Float32Array.from(heating.map ?? new Float64Array(m.size), v => v / u.rate), Float32Array.from(heating.added?.map ?? new Float64Array(m.size), v => v / u.rate),
+        Float32Array.from(r.losses ?? new Float64Array(m.size).fill(1))] : [];
+    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state, ...extra]);
     let time = start;
     return {
         adapter: header.adapter,

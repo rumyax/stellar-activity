@@ -10,8 +10,9 @@ import { k as boltzmann } from './constants.js';
 // (closed and perfectly conducting, the field along it), or hydrostatic (closed, with the atmosphere continued in balance under
 // gravity). Uniform gravity, with the pressure reconstructed about the local hydrostatic balance along it so that a stratified
 // atmosphere stays at rest to round-off.
-// Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, fully ionized hydrogen) and heating in physical
-// units (units.js), implicitly in each cell after the step, the temperature kept above a floor. Spitzer conduction along the field
+// Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, n_e n_H Λ(T) of fully ionized hydrogen with or
+// without helium) and heating in physical units (units.js), implicitly in each cell after the step, the temperature kept above
+// a floor. Spitzer conduction along the field
 // with its flux saturated (Cowie & McKee 1977), the transverse gradients limited as Sharma & Hammett (2007) do so that heat never
 // flows from cold to hot, advanced by RKL2 super steps (Meyer, Balsara & Aslam 2014) of a fixed number of stages, the step then
 // also kept within what they can carry. Ohmic resistivity η after the step: E = ηJ on the edges (J = ∇×B from the faces) moving
@@ -24,7 +25,7 @@ import { k as boltzmann } from './constants.js';
 
 const ghosts = 2;
 
-export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], courant = 0.4, limiter = 'mc', floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], radiation = null, conduction = null, resistivity = 0, open = null }) => {
+export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], courant = 0.4, limiter = 'mc', floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], radiation = null, conduction = null, resistivity = 0, open = null, start = 0 }) => {
     const n = [cells[0], cells[1] ?? 1, cells[2] ?? 1], L = [extent[0], extent[1] ?? 1, extent[2] ?? 1];
     const active = n.map(v => v > 1), g = active.map(a => a ? ghosts : 0), N = n.map((v, d) => v + 2 * g[d]), h = n.map((v, d) => L[d] / v);
     const s = [1, N[0] + 1, (N[0] + 1) * (N[1] + 1)], size = s[2] * (N[2] + 1);
@@ -37,7 +38,7 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const rho0 = field(), mom0 = triple(), en0 = field(), B0 = triple();
     const F = [0, 1, 2].map(d => active[d] ? { rho: field(), m: triple(), en: field(), b: triple() } : null);
     const E = triple(), Ec = triple(); // EMFs on the edges along each direction, and −v × B at cell centers
-    let time = 0;
+    let time = start; // (code units)
 
     // loops over index ranges [lo, hi) per axis
     const each = ([i0, i1], [j0, j1], [k0, k1], f) => { for (let k = k0; k < k1; k++) for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) f(at(i, j, k)); };
@@ -351,17 +352,21 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
         primitives();
     };
 
-    // optically thin radiation and heating over dt in each active cell, implicitly: e(T) − e₀ = dt (H − n²Λ(T)) by Newton's method
-    // kept within [floor, the temperature the heating alone would give]. radiation: { units, floor (K), heating: { rate (erg cm⁻³
-    // s⁻¹), scale (code lengths, 0 for none), axis } or { profile, axis } }: H = rate e^(−x_axis / scale), or profile[i] (erg cm⁻³
-    // s⁻¹) in the i-th active cell along the axis; below a TRAC cutoff losses and heating both scaled by (T/T_c)^{5/2}
+    // optically thin radiation and heating over dt in each active cell, implicitly: e(T) − e₀ = dt (H − f n_e n_H Λ(T)) by Newton's
+    // method kept within [floor, the temperature the heating alone would give]. radiation: { units, floor (K), heating, losses }:
+    // heating { rate (erg cm⁻³ s⁻¹), scale (code lengths, 0 for none), axis }, H = rate e^(−x_axis / scale); or { profile, axis },
+    // profile[i] (erg cm⁻³ s⁻¹) in the i-th active cell along the axis; or { map }, map[c] in cell c — and with any of them
+    // `added`: { map, from (code time) }, a map more from that time on; losses: the share f of the losses left in each cell (map[c],
+    // else 1). Below a TRAC cutoff losses and heating both scaled by (T/T_c)^{5/2}
     const radiate = dt => {
-        const { units: u, floor: Tfloor = 2e4, heating: { rate = 0, scale = 0, axis = 1, profile = null } = {} } = radiation;
+        const { units: u, floor: Tfloor = 2e4, heating: { rate = 0, scale = 0, axis = 1, profile = null, map = null, added = null } = {}, losses = null } = radiation;
+        const extra = added && time + dt >= added.from ? added.map : null, ne = u.ne ?? 1; // (the time at the end of the step, as on the GPU)
         each(...inner, c => {
             const r = rho[c], n = r * u.n0, kinetic = 0.5 * (mom[0][c] ** 2 + mom[1][c] ** 2 + mom[2][c] ** 2) / r;
             const magnetic = 0.5 * (cb[0][c] ** 2 + cb[1][c] ** 2 + cb[2][c] ** 2), e0 = en[c] - kinetic - magnetic;
             const index = [c % s[1], Math.floor(c / s[1]) % (N[1] + 1), Math.floor(c / s[2])][axis] - g[axis], x = (index + 0.5) * h[axis];
-            const heat = (profile ? profile[index] : scale > 0 ? rate * Math.exp(-x / scale) : rate) / u.rate * dt, cool = n * n / u.rate * dt; // in code units over dt
+            const heat = ((map ? map[c] : profile ? profile[index] : scale > 0 ? rate * Math.exp(-x / scale) : rate) + (extra ? extra[c] : 0)) / u.rate * dt;
+            const cool = ne * n * n * (losses ? losses[c] : 1) / u.rate * dt; // in code units over dt
             const Tc = trac ? cutoff[c] * trac.T0 : 0; // TRAC: H − n²Λ scaled by (T/T_c)^{5/2} below the cutoff
             const f = T => {
                 let q = 0;
@@ -391,8 +396,8 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const heat = conduction && (() => {
         const u = conduction.units, kappa0 = conduction.coefficient ?? 1e-6;
         return { T0: u.temperature, kappa: kappa0 * u.temperature ** 3.5 / (u.length * u.pressure * u.velocity), saturation: conduction.saturation !== false,
-            csat: 0.4 * u.n0 * boltzmann * u.temperature * Math.sqrt(2 * boltzmann * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity), // q_sat = csat ρ T'^(3/2)
-            saturated: (r, T) => 0.4 * r * u.n0 * boltzmann * T * u.temperature * Math.sqrt(2 * boltzmann * T * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity) };
+            csat: 0.4 * (u.ne ?? 1) * u.n0 * boltzmann * u.temperature * Math.sqrt(2 * boltzmann * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity), // q_sat = csat ρ T'^(3/2)
+            saturated: (r, T) => 0.4 * r * (u.ne ?? 1) * u.n0 * boltzmann * T * u.temperature * Math.sqrt(2 * boltzmann * T * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity) };
     })();
     const temperature = field(), rate0 = field(), rate = field(), Y0 = field(), Y1 = field(), Y2 = field();
 

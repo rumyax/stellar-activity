@@ -24,11 +24,15 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                  │   ── worker threads: prominence-worker.js ── thread.js ──► history.json, pictures.bin, final.bin
                  └── prominence-report.js, prominence-views.js ──► report.html, prominence.mp4
                gem-run.js ── gem.js ── mhd.js (eos.js); mhd-device.js ── browser.js ── mhd-gpu.html, mhd-gpu.js (WGSL)
-                 │   ──► history.json, frames.bin                       checks-gpu.js ── mhd.js, mhd-device.js, gem.js, flare.js
+                 │   ──► history.json, frames.bin                       checks-gpu.js ── mhd.js, mhd-device.js, gem.js, flare.js,
+                 │                                                                     prominence2d.js
                  └── gem-report.js ──► report.html
                flare-run.js ── flare.js ── mhd.js, units.js, thread.js (Λ); mhd-device.js ── browser.js ── mhd-gpu.js
                  │   ──► history.json, frames.bin, state.bin (resumable)
                  └── flare-report.js (encoder.js, font.js, png.js) ──► report.html, flare.mp4
+               prominence2d-run.js ── prominence2d.js ── mhd.js, units.js; mhd-device.js ── browser.js ── mhd-gpu.js
+                 │   ──► history.json, frames.bin, state.bin (resumable)
+                 └── prominence2d-report.js (encoder.js, font.js, png.js) ──► report.html, prominence2d.mp4
 reports        page.js (shell) ← charts.js
 
 bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html (the WGSL kernels, in headless Chrome)
@@ -72,7 +76,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
 | `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, uniform gravity, optically thin radiation and heating, anisotropic conduction, resistivity | `mhd` |
-| `units.js` | code units from a length, a density and a temperature | `units` |
+| `units.js` | code units from a length, a density, a temperature and the helium per hydrogen nucleus | `units` |
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
 | `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
@@ -80,6 +84,8 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids and resistivities, and their page | `gemReport`, `writeReport`, `references` |
 | `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the anomalous resistivity; what a run measures (X and O points, the reconnected flux, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
 | `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
+| `prominence2d.js` | the prominence in 2.5D set up on the MHD core after Xia, Chen & Keppens (2012): the sheared arcade of Low (1977), the atmosphere with helium, the heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure` |
+| `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
 | `prominence-run.js`, `prominence-worker.js` | stage 4: the run (`npm run prominence`), the lines in a pool of worker threads, each sampled in time | |
 | `prominence-report.js`, `prominence-views.js` | its page and video: condensations followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
 | `bench/mhd.js` | one 3D MHD box in JS: the yardstick and later the reference of the GPU kernels | `box` |
@@ -284,7 +290,7 @@ Gravity is uniform (`gravity`, code units); along it the pressure is rebuilt abo
 thread.js, and the source uses the same ρ of the cell, so that a stratified atmosphere stays at rest to round-off (HLLD keeps
 the stationary contact between two such states exactly). A `hydrostatic` boundary is a closed wall with the atmosphere continued
 through the ghosts in that balance at the temperature (p/ρ) of the last active cell. `radiation` = { units, floor, heating }
-adds optically thin losses n²Λ(T) (thread.js's table) and a heating uniform or falling off exponentially along an axis, after
+adds optically thin losses n_e n_H Λ(T) (thread.js's table) and a heating uniform or falling off exponentially along an axis, after
 the step, implicitly in each cell (backward Euler in T by bracketed Newton); the equation of state then also gives e(ρ, T).
 `units.js` turns a length, a density and a temperature of fully ionized hydrogen into the units of pressure, velocity, time,
 field (√(4πp₀), so that p_B = B²/2) and heating rate. The GPU core bakes gravity and the radiation's constants into its shader.
@@ -341,6 +347,14 @@ HLLD falls back to HLL where the wave speeds would put the contact outside the f
 of negative density). A GPU run whose state goes non-finite or whose time stops returns a failure with the page still serving,
 so that Node can pull the state and see where it broke.
 
+Added for the prominence (stage 5f): the core's clock may start at any time (`start`, so a run can relax before its t = 0); a
+heating may come as a map over the cells, with `added`, a second map from a time on (`from`), and `losses`, the share of the
+losses left in each cell — on the GPU the three arrays travel after the state and share one storage buffer, the time of the added
+map baked into the shader and compared with the step's end, as JS does; `units({ helium })` counts the helium in the density, the
+pressure and the electrons, so the losses are n_e n_H Λ and the saturated flux uses n_e; `linetied` serves on any axis (with no
+gravity along it the ghosts keep the edge's pressure). A GPU run's target counts as reached to a millionth of max(|t|, 1):
+relative to the target alone, a negative time could never arrive.
+
 ## The GEM challenge (`gem.js`, `gem-run.js`, `gem-report.js`)
 
 `gem({ cells, resistivity })` sets up the problem of Birn et al. (2001) on the MHD core: a Harris sheet B_x = tanh(y/λ), λ = 0.5,
@@ -362,7 +376,8 @@ Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.htm
 for `friction`, `config.json`, `history.json`, `report.html`, `friction.mp4`, `state.bin`; for `prominence`, `config.json`,
 `history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
 `frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`,
-`report.html`, `flare.mp4` (and `failure.json` if the state goes non-finite). A surface run steps a day at a time: it advances the
+`report.html`, `flare.mp4` (and `failure.json` if the state goes non-finite); for `prominence2d` the same with
+`prominence2d.mp4`. A surface run steps a day at a time: it advances the
 field, draws the regions emerging in that day and puts them in with their spots, records the measures (binned into months), every
 9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
 which go straight into ffmpeg without files.

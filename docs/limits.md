@@ -49,7 +49,7 @@ worth it).
 
 | Limit | Realism | Effort | Scaling | Can wait? | Status |
 |---|---|---|---|---|---|
-| Each field line on its own, the field fixed: threads neither bend the field nor push one another; nothing erupts | medium-high for the dynamics of prominences | high (multi-D MHD) | — | yes | by design (5f, 5g) |
+| Each field line on its own, the field fixed: threads neither bend the field nor push one another; nothing erupts | medium-high for the dynamics of prominences | high (multi-D MHD) | — | yes | by design; lifted in 2.5D by 5f (the condensed mass bends the field into dips and tilts the sheet), in 3D by 5g |
 | One heating for every line (Luna et al. 2012), not tied to its field | medium | low-medium (heating scaled by the field or the footpoint flux) | none | yes | open |
 | Cool plasma optically thin, fully ionized, at a floor of 2·10⁴ K (real prominences ~8000 K, partly ionized, thick in H and Ca) | medium | medium-high: the same pluggable equation of state and optically thick losses as for the flare's chromosphere | a table lookup per cell | yes: shared with stage 5 | open |
 | The lines are a sample of the filaments, so masses are ranges | low | low (more lines on a CPU pod) | linear in lines | yes | open |
@@ -84,6 +84,20 @@ worth it).
 | The open top: the jets' hot plasma piles up against it (to 70 MK with saturated conduction) | low for the loops and GOES; it set the step and the hottest plasma | done as Ruan et al.: above 5 MK the ghosts' temperature falls off over 20 Mm, and the hottest plasma is measured below 95 Mm | none | — | done (5e+); peaks of ~40 MK at the top still pass by |
 | The threshold of the anomalous resistivity depends on the grid (it switches on at 49 km only) | the parameterization any MHD flare model has; the bulk flare agrees within 10–20% between 195 and 49 km | nothing to build | — | — | accepted |
 | The sheet put in by hand and set off by a blob of resistivity | by design of the chain | the coupling to the global corona is stage 6 | — | — | by design |
+
+## Stage 5f: the prominence in 2.5D
+
+| Limit | Realism | Effort | Scaling | Can wait? | Status |
+|---|---|---|---|---|---|
+| 2.5D: the prominence is a sheet along the neutral line, its field lines all in the plane | high for its fine structure and dynamics: Rayleigh–Taylor plumes and bubbles, threads side by side, counter-streaming and the flux rope of inverse-polarity prominences are 3D | the core is 3D already; a 3D arcade of 384 × 256 × 128 on a 4090 costs hours | cost only | yes: 5g and a 3D prominence later | by design |
+| The cool plasma at the floor of the losses (10⁴ K), optically thin, fully ionized | medium-high: prominences are 6000–9000 K, partly ionized and thick in Hα, Lyα and Ca II, so their losses, heat capacity and the slip of neutrals across the field (ambipolar diffusion) differ; the floor holds the condensations at 10⁴ K | medium-high, as for stage 4 and the flare's chromosphere: Saha's equation of state, losses in thick lines, ambipolar diffusion as a stiff term | a table lookup per cell; ambipolar diffusion needs its own time steps | yes: shared with stages 4 and 5e | open |
+| A heating put in as Xia et al. put theirs: c₀B² everywhere, the losses compensated over the neutral line below 6 Mm, the feet heated steadily from t = 0, all fixed by the starting field | medium: coronal heating is unknown and likely intermittent; prominences in randomly heated arcades condense more often and in pieces | low-medium: maps from the evolving field, random or impulsive heating | none | yes | open |
+| The heating at the feet never stops: no drainage, no prominence left on its own dips | medium: Xia et al. switched it off to see the prominence drain and keep its dipped part | low: a run with `foot` switched off at a time (one more added map) | cost only | yes | open |
+| The onset and the growth hang on TRAC (the loops condense at 72 min with it, 113 without) and are not checked against a resolved transition region | medium for the timing and the mass, not for the process | low-medium: one field line of the arcade in 1D with thread.js on cells of ~1 km, with and without TRAC, against the 2.5D run | none | yes, before any claim on timing | open |
+| The losses over the neutral line compensated as they are at every moment (the transition region there stays at 2–3 Mm; Xia et al.'s rose to 7 Mm) | low-medium: the low loops over the line and where the sheet ends below | low: a variant compensating the starting losses | none | yes | open |
+| Uniform gravity (Xia et al.: ∝ 1/r²) | low: the prominence 7% heavier at 25 Mm | low, half a day (g per row) | none | yes | open |
+| Losses of Klimchuk, Patsourakos & Cargill (2008), not Colgan et al. (2008) | low-medium: the onset of thermal instability depends on Λ(T) | low (a table) | none | yes | open |
+| A closed box, line-tied on all four sides | low for the prominence over the neutral line; the outer field lines end on the sides and the top | low (cells) | cost only | yes | accepted |
 
 ## Across stages
 

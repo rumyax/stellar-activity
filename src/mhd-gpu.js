@@ -180,6 +180,7 @@ struct Stage { keep: f32, a: f32, b: f32, c: f32 }
 ${resistive(resistivity) ? '@group(0) @binding(10) var<storage, read_write> J: array<f32>;' : ''}
 ${radiation?.heating?.profile ? `struct Heating { v: array<vec4<f32>, ${Math.ceil(radiation.heating.profile.length / 4)}> }
 @group(0) @binding(12) var<uniform> HP: Heating;` : ''}
+${radiation?.maps ? '@group(0) @binding(13) var<storage, read> HM: array<f32>; // heating maps: the first, the one added from a time; the share of the losses' : ''}
 ${conduction ? `struct Rkl { mu: f32, nu: f32, muPrime: f32, oneMinusB: f32, first: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(8) var<storage, read_write> X: array<f32>;
 @group(0) @binding(9) var<uniform> R: Rkl;` : ''}
@@ -568,9 +569,11 @@ fn traccutoff(@builtin(global_invocation_id) id: vec3<u32>) {
 };
 
 // optically thin losses (Klimchuk, Patsourakos & Cargill 2008) and heating over the step in each active cell, implicitly by Newton's
-// method within [floor, the heating alone]: radiation { cooling: n₀² dt-free coefficient over the rate unit, heating: { rate (code
-// units), scale, axis } or { profile, axis } (the profile in the uniform HP), floor (K) }
-const radiate = ({ cooling, heating: { rate = 0, scale = 0, axis = 1, profile = null } = {}, floor }, active, S, g, h, tracT0 = 0) => `
+// method within [floor, the heating alone]: radiation { cooling: n_e n_H/ρ² dt-free coefficient over the rate unit, heating: { rate
+// (code units), scale, axis } or { profile, axis } (the profile in the uniform HP), floor (K), maps: { from } or none } — with maps
+// the heating is HM[c], plus HM[size + c] once the time (at the end of the step) reaches `from`, and the losses are HM[2 size + c]
+// of themselves
+const radiate = ({ cooling, heating: { rate = 0, scale = 0, axis = 1, profile = null } = {}, floor, maps = null }, active, S, g, h, tracT0 = 0) => `
 fn lambda(T: f32) -> vec2<f32> { // Λ (erg cm³ s⁻¹) and its logarithmic slope
     if (T <= 93325.43) { return vec2<f32>(1.09e-31 * T * T, 2.0); }
     if (T <= 467735.1) { return vec2<f32>(8.87e-17 / T, -1.0); }
@@ -594,7 +597,8 @@ fn radiate(@builtin(global_invocation_id) id: vec3<u32>) {
     let magnetic = 0.5 * (${[0, 1, 2].map(e => active[e] ? `sq(0.5 * (U[${5 + e} * s + c] + U[${5 + e} * s + c + ${S[e]}]))` : `sq(U[${5 + e} * s + c])`).join(' + ')});
     let e0 = U[4 * s + c] - kinetic - magnetic;
     let i = ${axis === 0 ? 'c % P.sy' : axis === 1 ? '(c / P.sy) % (P.Ny + 1)' : 'c / P.sz'} - ${g[axis]}; let x = (f32(i) + 0.5) * ${h[axis]};
-    let heat = ${profile ? 'HP.v[i / 4][i % 4]' : scale > 0 ? `${f(rate)} * exp(-x / ${f(scale)})` : f(rate)} * dt; let cool = ${f(cooling)} * r * r * dt;
+    let heat = ${maps ? `(HM[c]${maps.from !== null ? ` + select(0.0, HM[s + c], T.time >= ${f(maps.from)})` : ''})` : profile ? 'HP.v[i / 4][i % 4]' : scale > 0 ? `${f(rate)} * exp(-x / ${f(scale)})` : f(rate)} * dt;
+    let cool = ${f(cooling)} * r * r * dt${maps ? ' * HM[2 * s + c]' : ''};
     let Tc = ${tracT0 ? `X[6 * s + c] * ${f(tracT0)}` : '0.0'};
     var lo = ${f(floor)}; var hi = max(eosTemperature(r, eosPressure(r, e0)), lo) * (1.0 + heat / max(e0, 1e-30)) + lo;
     var t = clamp(eosTemperature(r, eosPressure(r, e0)), lo, hi);
@@ -633,7 +637,8 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     ints.set([...n, ...g, ...N, s[1], s[2], size]);
     floats.set([...h, courant, floor.rho, floor.p, 0, config.conduction?.stages ?? 0]);
     device.queue.writeBuffer(buffers[0], 0, params);
-    arrays.forEach((a, q) => device.queue.writeBuffer(buffers[1], 4 * q * size, a));
+    arrays.slice(0, 8).forEach((a, q) => device.queue.writeBuffer(buffers[1], 4 * q * size, a));
+    if (config.radiation?.maps) { buffers[13] = make(3 * size); arrays.slice(8, 11).forEach((a, q) => device.queue.writeBuffer(buffers[13], 4 * q * size, a)); }
     // the state: no step yet; η of the start (its uniform part and the trigger) bounds the first step
     const ohm = typeof config.resistivity === 'number' ? { uniform: config.resistivity } : config.resistivity ?? {};
     device.queue.writeBuffer(buffers[6], 0, new Float32Array([0, config.start ?? 0, 0, 0, (ohm.uniform ?? 0) + (ohm.trigger?.eta ?? 0), 0, 0, 0]));
@@ -662,7 +667,7 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
         if (active[a] && active[b]) kernels[`emf${e}`] = [[0, 1, 3, 4, 5, 6], [0, 1, 2].reduce((m, q) => m * (q === a || q === b ? n[q] + 1 : n[q]), 1), 64];
     }
     kernels.cells = [[0, 1, 2, 4, 6, 7], n[0] * n[1] * n[2], 64];
-    if (config.radiation) kernels.radiate = [[0, 1, 6, ...(trac ? [8] : []), ...(config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
+    if (config.radiation) kernels.radiate = [[0, 1, 6, ...(trac ? [8] : []), ...(config.radiation.maps ? [13] : config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
     if (resistive(config.resistivity)) {
         buffers[10] = make(4 * size);
         kernels.eta = [[0, ...(ohm.anomalous ? [1] : []), 6, 10], [0, 1, 2].reduce((m, q) => m * (active[q] ? n[q] + 2 : 1), 1), 64]; // the state only for the current
@@ -776,6 +781,7 @@ const run = async ({ header: { until, batch = 25 } }) => {
     floats[6] = until;
     const [last, start, , , , ratio0] = await read(buffers[6], 6);
     let steps = 0, time = start, count = last > 0 ? Math.max(1, Math.min(batch, Math.ceil((until - time) / last) + 1)) : batch;
+    const near = until - 1e-6 * Math.max(Math.abs(until), 1); // reached, to the rounding of a float32 time (which may be negative)
     let stages = ratio0 > 0 ? stagesFor(ratio0) : most, stageSteps = 0;
     const started = performance.now();
     for (;;) {
@@ -790,9 +796,9 @@ const run = async ({ header: { until, batch = 25 } }) => {
         // a run that stops moving, or whose state went non-finite (NaN compares false with everything), must not hang its caller; it
         // fails with the page still serving, so that the state can be pulled and looked into
         if (bad || !Number.isFinite(now) || !Number.isFinite(dt)) return { header: { ok: false, failed: `the state went non-finite within ${count} steps after the time ${time}`, time } };
-        if (!(now > time) && now < until * (1 - 1e-6)) return { header: { ok: false, failed: `the time stopped at ${now} (dt ${dt}) after ${steps} steps`, time } };
+        if (!(now > time) && now < near) return { header: { ok: false, failed: `the time stopped at ${now} (dt ${dt}) after ${steps} steps`, time } };
         time = now;
-        if (time >= until * (1 - 1e-6)) break;
+        if (time >= near) break;
         count = Math.max(1, Math.min(batch, Math.ceil((until - time) / dt) + 1));
         if (most) stages = stagesFor(ratio);
     }

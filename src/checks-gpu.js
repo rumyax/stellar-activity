@@ -4,6 +4,7 @@ import { flare, measure as flareMeasure } from './flare.js';
 import { gem, measure } from './gem.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
+import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
 import { k, mp } from './constants.js';
 import { units } from './units.js';
 
@@ -187,4 +188,18 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
     let off = 0;
     for (let j = 0; j < rows; j++) off = Math.max(off, Math.abs(Math.log10(top.cpu.value(top.cpu.pr, j) / top.cpu.value(top.cpu.rho, j) / (top.gpu.value(top.gpu.pr, j) / top.gpu.value(top.gpu.rho, j)))));
     console.log(`  an open top at 10 MK after 10 s: ${Ttop(top.gpu).toFixed(2)} MK letting heat out (JS ${Ttop(top.cpu).toFixed(2)}), ${Ttop(shut).toFixed(2)} MK without; GPU within ${off.toExponential(1)} dex of JS`);
+}
+
+// the prominence of stage 5f in a small box (96 × 128 over 30 × 20 Mm) from 10 s before the heating at the feet starts to 10 s after
+// it: the heating maps and the one added at t = 0, the share of the losses, helium, boundaries tied on all four sides, TRAC
+{
+    const pcfg = JSON.parse(readFileSync('config.json', 'utf8')).prominence2d, pbox = { ...pcfg, cells: [96, 128], width: 30, height: 20, relax: 10 };
+    const pu = prominence2d(pbox).u, prom = await pair(() => prominence2d(pbox).m, 10 / pu.time), [pa, pb] = [prom.cpu, prom.gpu].map(m => prominenceMeasure(m, pu, pbox, 10));
+    let apart = 0, faster = 0;
+    for (let j = 0; j < 128; j++) for (let i = 0; i < 96; i++) {
+        apart = Math.max(apart, Math.abs(Math.log10(prom.cpu.value(prom.cpu.pr, i, j) / prom.cpu.value(prom.cpu.rho, i, j) / (prom.gpu.value(prom.gpu.pr, i, j) / prom.gpu.value(prom.gpu.rho, i, j)))));
+        faster = Math.max(faster, Math.hypot(prom.cpu.value(prom.cpu.vel[0], i, j) - prom.gpu.value(prom.gpu.vel[0], i, j), prom.cpu.value(prom.cpu.vel[1], i, j) - prom.gpu.value(prom.gpu.vel[1], i, j)));
+    }
+    console.log(`  a small prominence box, 96×128 over 30 × 20 Mm, from −10 s to 10 s: the hottest ${(pb.Tmax / 1e6).toFixed(4)} MK against ${(pa.Tmax / 1e6).toFixed(4)}, ` +
+        `T within ${apart.toExponential(1)} dex and v within ${(faster * pu.velocity / 1e5).toFixed(3)} km/s of JS; ${prom.run.seconds.toFixed(1)} s against ${prom.cpuSeconds.toFixed(0)} s in JS`);
 }

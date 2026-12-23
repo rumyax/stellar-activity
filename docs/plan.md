@@ -178,8 +178,13 @@ Each stage ends with a report checked against observations or the literature.
    region and the chromosphere) on an atmosphere relaxed as a column, which holds 150 s on 2048 cells, saturated conduction as
    a variant with a step aware of it, the hot open top of Ruan et al., and the emission measure over temperature kept at every
    output. Rerun on 2048² (2.3 h, $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC and with the earlier heating), C6.6 at
-   150 s (C3.5), the hottest plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f)–(g) the prominence, the
-   eruption.
+   150 s (C3.5), the hottest plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f) the prominence in 2.5D
+   after Xia, Chen & Keppens (2012) (done 2026-12-23): a sheared arcade of Low (1977) relaxed under a heating ∝ B², then heated at
+   the feet; the core got heating maps with a second map from a time on, a share of the losses per cell, helium in its units, and
+   boundaries tied on all four sides. On 1536 × 1024 cells (39 km; two runs side by side on a rented RTX 4090, ~2 h each, $2.05
+   with a 768 × 512 run) the loops condense at 72 min (Xia et al.: 84) into a vertical sheet whose weight bends the field into
+   dips (1.6 Mm), 5–27 Mm tall at 143 min with 1.15·10⁵ g cm⁻¹; without TRAC they condense at 113 min and take up mass half as
+   fast, Xia et al. (without TRAC) between the two; with TRAC the grids of 156 to 39 km agree within ~10%; (g) the eruption.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

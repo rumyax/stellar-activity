@@ -1,0 +1,160 @@
+import { mp } from './constants.js';
+import { ideal } from './eos.js';
+import { mhd } from './mhd.js';
+import { units } from './units.js';
+
+// A prominence formed in 2.5D by evaporation and condensation (stage 5f), set up as Xia, Chen & Keppens (2012) set theirs up: a
+// sheared arcade over a photospheric neutral line, the nonlinear force-free field of Low (1977),
+//   B_x = 2B₀(ky + c)/f, B_y = −2B₀kx/f, B_z = 2B₀a/f, f = a² + k²x² + (ky + c)², a = 2μ/(1 + μ²), c = (1 − μ²)/(1 + μ²),
+// whose field lines in the plane are arcs of circles about a point c/k under the photosphere (A_z = (B₀/k) ln f), its shear μ
+// largest over the neutral line and falling off with height; rooted in an isothermal chromosphere under a corona whose
+// temperature a constant conductive flux shapes, T = (3.5 F_c (y − y_tr)/κ₀ + T_ch^{7/2})^{2/7}, in hydrostatic balance with
+// 10:1 hydrogen and helium. Heated by c₀B² (a coronal heating ∝ B², after Mandrini, Démoulin & Klimchuk 2000) and, over the
+// neutral line below 6 Mm, where the horizontal field cuts the transition region off from the corona's heat, by a share
+// w = ½ cos(πB_y/2B₀) (1 − tanh((y − y_h)/y_d)) of its own losses (here the losses left are 1 − w of themselves); relaxed under
+// that for `relax` seconds; then, from t = 0, heated at the feet as well, C₁ (B_y/B₀)² up to y_c and C₁ (B_y/B₀)² e^{−(y−y_c)²/λ}
+// above, which evaporates the chromosphere into the loops until their tops condense. The heating maps are fixed by the starting
+// field. Unlike Xia et al.: gravity uniform instead of falling off as 1/r², the losses of Klimchuk, Patsourakos & Cargill (2008)
+// instead of Colgan et al. (2008), TRAC along the field lines, the whole arcade instead of its half with a mirror, and λ = 30 Mm²
+// (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a, which reach 10 Mm, show).
+//
+// Units: 10 Mm, 10⁹ hydrogen nuclei per cm³ and 1 MK with the helium. Coordinates of the core run from 0: x = 0 is the left side,
+// the neutral line stands at the middle; the time of the core starts at −relax
+
+const Mm = 1e8;
+
+// cfg (config.json `prominence2d`): { cells: [nx, ny], width, height (Mm), field: { strength B₀ (G), shear μ, concentration k
+// (Mm⁻¹) }, chromosphere: { temperature (K), top (Mm), smoothing (Mm) }, corona: { flux F_c (erg cm⁻² s⁻¹), density (hydrogen,
+// cm⁻³) at a height `at` (Mm) }, helium (nuclei per hydrogen nucleus), conduction: { coefficient, saturation, stages, trac },
+// gravity (cm s⁻²), heating: { background c₀ (erg cm⁻³ s⁻¹ G⁻²), compensation: { below y_h, width y_d } (Mm), foot: { rate C₁
+// (erg cm⁻³ s⁻¹), top y_c (Mm), scale λ (Mm²) } }, relax (s), prominence: { density (cm⁻³), above, floor (Mm) } } → { m, u,
+// eos, the field (G) of a point, the maps }
+export const prominence2d = cfg => {
+    const helium = cfg.helium ?? 0, u = units({ length: 1e9, density: 1e9 * (1 + 4 * helium) * mp, temperature: 1e6, helium }), eos = ideal({ T0: u.temperature });
+    const [nx, ny] = cfg.cells, width = cfg.width * Mm / u.length, height = cfg.height * Mm / u.length, [hx, hy] = [width / nx, height / ny];
+    const { temperature: Tch, top, smoothing } = cfg.chromosphere, { flux, density, at } = cfg.corona, kappa = cfg.conduction.coefficient;
+
+    // the field of Low (1977) in G at (X, Y) in Mm from the foot of the neutral line, and its flux function (G Mm)
+    const { strength: B0, shear: mu, concentration: kk } = cfg.field, a = 2 * mu / (1 + mu * mu), c = (1 - mu * mu) / (1 + mu * mu);
+    const fOf = (X, Y) => a * a + (kk * X) ** 2 + (kk * Y + c) ** 2;
+    const field = (X, Y) => { const f = fOf(X, Y); return [2 * B0 * (kk * Y + c) / f, -2 * B0 * kk * X / f, 2 * B0 * a / f]; };
+    const flux0 = (X, Y) => B0 / kk * Math.log(fOf(X, Y));
+
+    // the temperature (K) at a height (Mm): the corona of constant conductive flux over the isothermal chromosphere, joined smoothly
+    const coronal = yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + Tch ** 3.5) ** (2 / 7);
+    const temperature = yMm => Tch + (coronal(yMm) - Tch) * 0.5 * (1 + Math.tanh((yMm - top) / smoothing));
+
+    // the pressure of each row in the discrete hydrostatic balance of the core, p_{j+1} − p_j = (ρ_j + ρ_{j+1}) g h/2, from the
+    // density asked for at the height `at`
+    const g = -cfg.gravity * u.length / u.velocity ** 2, theta = Array.from({ length: ny }, (_, j) => temperature((j + 0.5) * hy * u.length / Mm) / u.temperature);
+    const p = new Float64Array(ny), anchor = Math.min(ny - 1, Math.max(0, Math.floor(at * Mm / u.length / hy)));
+    p[anchor] = density / u.n0 * theta[anchor];
+    for (let j = anchor; j + 1 < ny; j++) p[j + 1] = p[j] * (1 + g * hy / (2 * theta[j])) / (1 - g * hy / (2 * theta[j + 1]));
+    for (let j = anchor; j > 0; j--) p[j - 1] = p[j] * (1 - g * hy / (2 * theta[j])) / (1 + g * hy / (2 * theta[j - 1]));
+    const rho = Float64Array.from(p, (v, j) => v / theta[j]);
+
+    const conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
+    const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? 0.4,
+        radiation: { units: u, floor: Tch }, conduction, start: -(cfg.relax ?? 0) / u.time });
+    const X = x => (x - width / 2) * u.length / Mm, Y = y => y * u.length / Mm;
+    m.set((x, y) => { const j = Math.min(ny - 1, Math.floor(y / hy)), [, , bz] = field(X(x), Y(y)); return { rho: rho[j], p: p[j], bz: bz / u.field }; },
+        (x, y) => [0, 0, flux0(X(x), Y(y)) * Mm / (u.field * u.length)]);
+
+    // the heating maps (erg cm⁻³ s⁻¹) and the share of the losses left, from the starting field at the cell centers
+    const { background, compensation, foot } = cfg.heating, base = new Float64Array(m.size), feet = new Float64Array(m.size), losses = new Float64Array(m.size).fill(1);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const cell = m.at(m.g[0] + i, m.g[1] + j, 0), xm = X((i + 0.5) * hx), ym = Y((j + 0.5) * hy), [bx, by, bz] = field(xm, ym), share = (by / B0) ** 2;
+        base[cell] = background * (bx * bx + by * by + bz * bz);
+        losses[cell] = 1 - 0.5 * Math.cos(Math.PI * by / (2 * B0)) * (1 - Math.tanh((ym - compensation.below) / compensation.width));
+        feet[cell] = foot.rate * share * (ym <= foot.top ? 1 : Math.exp(-((ym - foot.top) ** 2) / foot.scale));
+    }
+    m.radiation.heating = { map: base, added: { map: feet, from: 0 } };
+    m.radiation.losses = losses;
+    return { m, u, eos, field, maps: { base, feet, losses } };
+};
+
+// what the run follows, from the state of the core (hydrogen densities n, cm⁻³; heights from the photosphere, Mm; x from the
+// neutral line): at the probe (the neutral line, 20 Mm up, where Xia et al. give the relaxed corona) T, n and β; the fastest flow
+// anywhere and the hottest plasma; the prominence — the plasma denser than prominence.density above prominence.above (Xia et al.
+// count 4.2·10¹⁰ cm⁻³) — its mass per cm along z, its area and its mean temperature (mass-weighted); its body, the dense cells
+// joined to its densest one (eight neighbours, followed down to prominence.floor, so that a body reaching it touches the
+// chromosphere): its bottom and top, where its middle stands, its tilt from the vertical (of the line from its mass-weighted
+// middle near the bottom to that near the top), its width at mid-height, and the density, temperature, field and β of its densest
+// cell half a megameter inside its bottom and its top; the dip: how far the field line through the middle of the body (else
+// through the probe) lies higher 3 Mm to either side than there (negative while it arches); the top of the transition region over
+// the neutral line (the lowest 0.1 MK); the coolest and the densest plasma above prominence.above, and where the densest is; the
+// energies per cm along z
+export const measure = (m, u, cfg, time = m.time * u.time) => {
+    const [nx, ny] = m.n, [hx, hy] = m.h, [gx, gy] = m.g, L = u.length, cell = (i, j) => m.at(gx + i, gy + j, 0), hxMm = hx * L / Mm, hyMm = hy * L / Mm;
+    const T = c => m.eos.temperature(m.rho[c], m.pr[c]), n = c => m.rho[c] * u.n0, B2 = c => m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2;
+    const beta = c => 2 * m.pr[c] / B2(c), gauss = c => Math.sqrt(B2(c)) * u.field, mid = nx / 2, row = yMm => Math.min(ny - 1, Math.max(0, Math.floor(yMm / hyMm)));
+    const X = i => (i + 0.5 - nx / 2) * hxMm, Y = j => (j + 0.5) * hyMm;
+    // over the neutral line: the mean of the two middle columns
+    const axis = (j, f) => 0.5 * (f(cell(mid - 1, j)) + f(cell(mid, j)));
+    const probe = row(20), { density: dense, above, floor = 4 } = cfg.prominence, dA = hx * hy * L * L;
+
+    let vmax = 0, Tmax = 0, Tcool = Infinity, nmax = 0, densest = -1, mass = 0, area = 0, warmth = 0;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const c = cell(i, j), t = T(c);
+        vmax = Math.max(vmax, Math.hypot(m.vel[0][c], m.vel[1][c], m.vel[2][c]));
+        Tmax = Math.max(Tmax, t);
+        if (Y(j) < above) continue;
+        Tcool = Math.min(Tcool, t);
+        if (n(c) > nmax) { nmax = n(c); densest = j * nx + i; }
+        if (n(c) > dense) { mass += m.rho[c] * u.density * dA; area += dA; warmth += m.rho[c] * t; }
+    }
+
+    // the body: a flood from the densest cell above prominence.above through the cells denser than prominence.density
+    const body = new Uint8Array(nx * ny), lowest = row(floor);
+    let bottom = null, top = null, jb = -1, jt = -1;
+    if (nmax > dense) {
+        const queue = new Int32Array(nx * ny);
+        let head = 0, tail = 0;
+        body[densest] = 1; queue[tail++] = densest; jb = jt = Math.floor(densest / nx);
+        while (head < tail) {
+            const q = queue[head++], i = q % nx, j = Math.floor(q / nx);
+            jb = Math.min(jb, j); jt = Math.max(jt, j);
+            for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+                const ii = i + a, jj = j + b, p = jj * nx + ii;
+                if (ii < 0 || ii >= nx || jj < lowest || jj >= ny || body[p] || !(n(cell(ii, jj)) > dense)) continue;
+                body[p] = 1; queue[tail++] = p;
+            }
+        }
+        bottom = jb * hyMm; top = (jt + 1) * hyMm;
+    }
+    // in a row of the body: its mass-weighted x, its width, its densest cell
+    const inRow = j => {
+        let w = 0, sx = 0, count = 0, best = -1;
+        for (let i = 0; i < nx; i++) if (body[j * nx + i]) { const c = cell(i, j); w += m.rho[c]; sx += m.rho[c] * X(i); count++; if (best < 0 || m.rho[c] > m.rho[cell(best, j)]) best = i; }
+        return count ? { x: sx / w, width: count * hxMm, best } : null;
+    };
+    const inward = Math.max(1, Math.round(0.5 / hyMm)), found = bottom !== null;
+    const [jl, jh] = found ? (jt - jb >= 2 * inward ? [jb + inward, jt - inward] : [Math.floor((jb + jt) / 2), Math.floor((jb + jt) / 2)]) : [-1, -1];
+    const jm = found ? Math.floor((jb + jt) / 2) : row(20), lowRow = found && inRow(jl), highRow = found && inRow(jh), midRow = found && inRow(jm);
+    const at = (j, r) => r ? { n: n(cell(r.best, j)), T: T(cell(r.best, j)), B: gauss(cell(r.best, j)), beta: beta(cell(r.best, j)) } : null;
+    const xm = midRow ? midRow.x : 0, middle = found ? Y(jm) : 20;
+    const tilt = found && jh > jl && lowRow && highRow ? Math.atan2(highRow.x - lowRow.x, Y(jh) - Y(jl)) * 180 / Math.PI : null;
+
+    // A_z (code units) up the face nearest the middle of the body (the neutral line without one) and up the faces 3 Mm to either
+    // side, from the bottom (A_z there from B_y)
+    const azColumn = i => { let a = 0; for (let q = 0; q < i; q++) a -= m.B[1][m.at(gx + q, gy, 0)] * hx; const col = new Float64Array(ny + 1); col[0] = a; for (let j = 0; j < ny; j++) col[j + 1] = col[j] + m.B[0][m.at(gx + i, gy + j, 0)] * hy; return col; };
+    const heightOf = (col, A) => { for (let j = 0; j < ny; j++) if ((col[j] - A) * (col[j + 1] - A) <= 0 && col[j + 1] !== col[j]) return (j + (A - col[j]) / (col[j + 1] - col[j])) * hyMm; return null; };
+    const face = Math.min(nx, Math.max(0, Math.round(nx / 2 + xm / hxMm))), centre = azColumn(face), side = Math.round(3 / hxMm);
+    const jy = middle / hyMm, A = centre[Math.floor(jy)] + (centre[Math.floor(jy) + 1] - centre[Math.floor(jy)]) * (jy - Math.floor(jy));
+    const sides = [face - side, face + side].filter(i => i >= 0 && i <= nx).map(i => heightOf(azColumn(i), A)).filter(v => v !== null);
+    const dip = sides.length ? sides.reduce((s, v) => s + v, 0) / sides.length - middle : null;
+
+    // the top of the transition region over the neutral line
+    let tr = null;
+    for (let j = 0; j < ny; j++) if (axis(j, T) > 1e5) { tr = Y(j); break; }
+
+    const energy = f => m.total(f) * u.pressure * L * L;
+    return {
+        time, probe: { T: axis(probe, T), n: axis(probe, n), beta: axis(probe, beta), B: axis(probe, gauss) },
+        vmax: vmax * u.velocity / 1e5, Tmax, Tcool: Number.isFinite(Tcool) ? Tcool : null, nmax, densest: densest >= 0 ? [X(densest % nx), Y(Math.floor(densest / nx))] : null,
+        mass, area: area / (Mm * Mm), Tprom: mass > 0 ? warmth / (mass / (u.density * dA)) : null,
+        bottom, top, touches: found && jb <= lowest, x: found ? xm : null, tilt, width: midRow ? midRow.width : 0,
+        base: at(jl, lowRow), summit: at(jh, highRow), dip, middle, tr,
+        magnetic: energy(c => 0.5 * B2(c)), kinetic: energy(c => 0.5 * m.rho[c] * (m.vel[0][c] ** 2 + m.vel[1][c] ** 2 + m.vel[2][c] ** 2)), thermal: energy(c => m.eos.energy(m.rho[c], m.pr[c])),
+    };
+};

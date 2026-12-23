@@ -17,7 +17,8 @@ to green (a turn or more), open ones in blue and orange by polarity.*
 **Status:** work in progress; results are not peer-reviewed. Stages 0–4 are done; stage 5, the MHD core and local flares, is under
 way: the core (JS and WGSL, with gravity, radiation, conduction and resistivity, a pluggable equation of state) passes the
 standard tests and the GEM reconnection challenge, and runs the 2.5D standard flare on 2048² cells with TRAC (a C flare whose
-temperatures and loops match Ruan et al. 2020); the 2.5D prominence comes next.
+temperatures and loops match Ruan et al. 2020) and the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by
+evaporation and thermal instability, on 1536 × 1024 cells; a 3D eruption of a flux rope comes next.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
 the MHD; ffmpeg for the videos. Each stage below ends with its commands; `npm run checks` and `npm run checks:gpu` test the
@@ -490,7 +491,7 @@ stage will run on — in units with p_B = B²/2:
 ```
 ∂ρ/∂t + ∇·(ρv) = 0
 ∂(ρv)/∂t + ∇·(ρvv + (p + B²/2) I − BB) = ρg
-∂E/∂t + ∇·((E + p + B²/2) v − (v·B) B + η J × B + q) = ρ v·g + H − n²Λ(T)
+∂E/∂t + ∇·((E + p + B²/2) v − (v·B) B + η J × B + q) = ρ v·g + H − n_e n_H Λ(T)
 ∂B/∂t = ∇ × (v × B − ηJ),   J = ∇ × B,   q = −κ₀ T^{5/2} b̂ (b̂·∇T), saturated
 ```
 
@@ -499,10 +500,13 @@ stage will run on — in units with p_B = B²/2:
   Gardiner & Stone (2005), the side of each weighted as Athena++ does, SSP-RK2 in time.
 - The gas reaches the core only through its equation of state (`eos.js`: p(ρ, e), e(ρ, p), c_s², T, e(ρ, T), in JS and in WGSL),
   so that partly ionized hydrogen with optically thick losses can come in later, once, for the threads of stage 4 and the MHD.
-- Sources: uniform gravity, the pressure rebuilt about the hydrostatic balance; the optically thin losses of stage 4 and a
-  heating, implicitly in each cell; Spitzer conduction along the field with the transverse gradients limited (Sharma & Hammett
-  2007) and the flux saturated, by RKL2 super steps (Meyer, Balsara & Aslam 2014); uniform resistivity.
-- Boundaries per axis: periodic, outflow, a conducting wall, or a wall with the atmosphere continued in hydrostatic balance.
+- Sources: uniform gravity, the pressure rebuilt about the hydrostatic balance; the optically thin losses of stage 4 and a heating
+  (uniform, by height or a map over the cells, with a second map from a time on and a share of the losses kept per cell),
+  implicitly in each cell; fully ionized hydrogen with or without helium; Spitzer conduction along the field with the transverse
+  gradients limited (Sharma & Hammett 2007) and the flux saturated, by RKL2 super steps (Meyer, Balsara & Aslam 2014);
+  resistivity, uniform or per cell (a trigger, then an anomalous part).
+- Boundaries per axis, either end its own: periodic, outflow, a conducting wall, or the atmosphere continued in hydrostatic
+  balance through a wall the plasma slips along, a photosphere it is tied to, or an open top.
 - Two cores: `mhd.js` in JS (double precision), the reference, and `mhd-gpu.js` in WGSL (single precision), written for each grid
   and run through WebGPU in headless Chrome: 50–110 ns a cell-step on the laptop's integrated GPU, 50–100 times the JS core.
 
@@ -523,6 +527,8 @@ stage will run on — in units with p_B = B²/2:
 | An open top at 10 MK that lets heat out above 5 MK, 10 s | 5.00 MK (7.31 without) | 5.01 MK, within 10⁻³ dex |
 | Resistive decay of a force-free field over an e-folding time | within 0.3% (16 cells) and 0.04% (64); energy kept to 10⁻¹⁵ | within 0.001% (32); energy to 4·10⁻⁹ |
 | GEM in a closed box (below), to t = 10 on 64 × 32 / to t = 5 on 128 × 64 | mass and energy kept to 2·10⁻¹⁵, no field through the walls, its mirror symmetries to 3·10⁻¹¹ | Ψ and J_z at the X line as JS to 6 digits |
+| 10:1 hydrogen and helium keeping half its losses, cooling from 3 MK, 600 s; heated by a map of them at 2 MK, a map as much again added at 300 s | the exact law to 10⁻⁶; 2 MK held to 10⁻⁵, then the ODE to 2·10⁻⁵ at 600 s | |
+| The prominence's arcade (below) in a box of 96 × 128 from 10 s before the heating at the feet to 10 s after | | T within 2·10⁻⁵ dex and v within 0.001 km/s of JS |
 
 ∇·B stays at round-off throughout (10⁻¹⁵ in JS, 10⁻⁶ on the GPU).
 
@@ -668,6 +674,95 @@ node src/flare-report.js runs/<start>-flare
 
 The default 512² takes 32 minutes on the laptop's integrated GPU. The 2048² run (`cells` [2048, 2048], `every` 2.5, `save` 8) took
 2.3 hours on a rented RTX 4090 ($2.2, docs/running.md); conduction holds its step at ~1.1 ms once the loops are hot.
+
+***The prominence in 2.5D*** (`npm run prominence2d`), set up as Xia, Chen & Keppens (2012) set theirs: a sheared arcade over a
+photospheric neutral line, the nonlinear force-free field of Low (1977) with B₀ = 4 G and the shear μ = 0.95 (at 20 Mm the field
+makes 45° with the line), its field lines in the plane arcs of circles; a chromosphere of 10⁴ K up to 2.7 Mm under a corona shaped
+by a conductive flux of 2·10⁵ erg cm⁻² s⁻¹, 2·10¹³ hydrogen nuclei per cm³ at the bottom, 10:1 hydrogen and helium; heated by c₀B²
+(c₀ = 7.5·10⁻⁶ erg cm⁻³ s⁻¹ G⁻²) and, over the neutral line below 6 Mm, by a share of its own losses, as theirs is, and relaxed
+under that for an hour; then, from t = 0, heated at the feet as well, 10⁻² (B_y/B₀)² erg cm⁻³ s⁻¹ up to 3 Mm and falling off as
+e^{−(y−3 Mm)²/30 Mm²} above (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a show). Spitzer
+conduction along the field (κ₀ = 10⁻⁶) with TRAC, the losses of Klimchuk, Patsourakos & Cargill (2008) down to 10⁴ K, uniform
+gravity, in a box of 60 × 40 Mm holding the whole arcade, tied on all four sides. `prominence2d.js` measures, as the run goes, the
+corona 20 Mm over the neutral line, the fastest flow and the hottest plasma; the prominence as Xia et al. count it, the plasma
+denser than 4.2·10¹⁰ cm⁻³ above 8 Mm: its mass per cm along the line and its mean temperature; its body, its dense cells joined
+together: bottom, top, width, where its middle stands and how far it leans, and its density, field and β near its ends; how much
+higher the field line through its middle lies 3 Mm to either side (the dip); the top of the transition region over the line.
+
+![The prominence at 143 minutes on 1536 × 1024 cells: the temperature (left) and the density (right) of a vertical sheet over the neutral line, the field lines bent into dips around it](docs/images/prominence.png)
+
+*The prominence at 143 minutes on 1536 × 1024 cells (39 km), within 24 Mm of the neutral line and up to 34 Mm: the temperature
+(left, from 10 kK in black to 2.5 MK in white) and the density (right, from 10⁸ cm⁻³ in dark blue to 3·10¹¹ in yellow), the field
+lines in the plane in white, bent into dips where they cross the sheet.*
+
+| | 1536 × 1024 (39 km) | 768 × 512 (78 km) | 1536 × 1024 without TRAC | Xia et al. (2012), 39 × 59 km, no TRAC |
+|---|---|---|---|---|
+| Relaxed corona 20 Mm over the neutral line, t = 0 | 1.54 MK, 4.7·10⁸ cm⁻³, β 0.19 | 1.55 MK, 4.6·10⁸, 0.18 | 1.58 MK, 4.0·10⁸, 0.16 | 1.6 MK, 2.6·10⁸, 0.1 |
+| Fastest flow at t = 0 | 3 km/s | 2 km/s | 5 km/s | 4.7 km/s |
+| Hottest corona once the feet are heated | 2.15 MK at 6 min, 2.39 at 11 | 2.17 at 6 min, 2.40 at 12 | 2.26 at 6 min, 2.48 at 26 | 2.2 MK at 6 min, then falling |
+| First condensation | 72 min, at 20 Mm | 73 min, at 21 Mm | 113 min, at 27.5 Mm | 84 min, at 25.4 Mm |
+| Fastest flows as it condenses | 148 km/s | 146 km/s | 120 km/s | 60–77 km/s |
+| Mass growth, its first 10 min / after | 5200 / 930 g cm⁻¹ min⁻¹ | 4760 / 930 | 1000 / 500 | 764 / 519 |
+| Mass at 143 min | 1.15·10⁵ g cm⁻¹ | 1.14·10⁵ | 2.1·10⁴ | ~3·10⁴ (from their rates) |
+| The body at 143 min: bottom – top, width | 5.2 – 27.1 Mm, 1.0 Mm, leaning 8° | 5.5 – 26.8 Mm, 1.2 Mm, 18° | 20.5 – 22.0 Mm, 0.3 Mm (just formed) | 15.3 – 27.3 Mm, 2.7 Mm, upright |
+| Its temperature | 10.7 kK | 11.4 kK | 10.2 kK | 18.6 kK |
+| Near its bottom / top: density | 4.4·10¹¹ / 1.1·10¹¹ cm⁻³ | 4.3·10¹¹ / 7.8·10¹⁰ | 2.3·10¹¹ / 2.0·10¹¹ | 7.3·10¹⁰ / 4.3·10¹⁰ |
+| field, β | 8.1 / 2.4 G, 0.53 / 2.1 | 8.1 / 2.5 G, 0.52 / 2.0 | 5.8 / 5.8 G, 0.53 / 0.49 | 6.8 / 3.7 G, 0.22 / 0.47 |
+| The field line through it, 3 Mm to either side | dipped by 1.6 Mm | 1.7 Mm | 0.07 Mm | bent into dips |
+| Transition region over the neutral line, t = 0 → 143 min | 2.7 → 2.1 Mm | 2.8 → 2.5 Mm | 2.8 → 2.3 Mm | rises to ~7 Mm |
+
+- The process is theirs, step by step: the heating at the feet evaporates the chromosphere into the arcade and heats it to 2.2 MK
+  in the first 6 minutes; the tops of the loops, denser and denser, lose their thermal balance and cool, first in an inverted
+  triangle at the tops of a bundle of loops (their Figure 1f), then condense along a loop top and down the middle into a vertical
+  sheet over the neutral line, fed from both sides along the field, whose weight bends the arched field lines into dips: a
+  Kippenhahn–Schlüter prominence that makes its own support.
+- TRAC decides when. Without it the transition regions at the feet, unresolved at 39 km, evaporate less (the corona 20 Mm up
+  1.3–1.4·10⁹ cm⁻³ at 36–50 min against 2.0–2.5·10⁹ with it), so the loops condense 40 minutes later (113 min against 72) and take
+  up mass half as fast (500 against 930 g cm⁻¹ min⁻¹). Xia et al., without TRAC on a grid like ours, lie between the two: their
+  onset at 84 min, their growth at 519 like our run without TRAC. TRAC is built to give the evaporation of a resolved transition
+  region (Johnston & Bradshaw 2019), so the earlier and faster formation is the better estimate for this setup — not tested here
+  against a resolved run.
+- With TRAC the prominence converges with the grid: 156, 78 and 39 km give the onset at 72–73 min, 1.09–1.15·10⁵ g cm⁻¹ at 143
+  min, a growth of 860–930 g cm⁻¹ min⁻¹ and dips of 1.5–1.7 Mm; how far it leans (4–18°) and where its foot ends vary from run to
+  run.
+- The whole arcade lets the sheet lean: as it grows heavier, β at its top passes 1 and it tilts and drifts a few Mm off the
+  neutral line; Xia et al.'s half box, mirrored about the line, kept theirs upright. Without TRAC the condensation came as thin
+  threads along the field, some sliding down the loops to the feet as rain.
+- Where we differ: our sheet reaches lower (from 5 Mm, theirs from 15 Mm), is narrower (1.0–1.2 Mm against 2.7) and denser; it
+  sits at the losses' floor (10.7 kK against 18.6); the relaxed corona is denser (4.0–4.7·10⁸ against 2.6·10⁸ cm⁻³); and the
+  transition region over the neutral line stays at 2–3 Mm where theirs rises to 7 Mm — there we compensate the losses of every
+  moment, which may not be how they did it.
+
+***Limits of the prominence*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): 2.5D, a sheet whose
+field lines all lie in the plane (no plumes, bubbles or threads side by side, no flux rope); the condensed plasma at the losses'
+floor of 10⁴ K, optically thin and fully ionized; the heating put in as Xia et al. put theirs and never switched off, so no
+drainage; uniform gravity; the losses of Klimchuk et al., not Colgan et al.; a closed box.
+
+***`config.json`, `prominence2d`:*** `cells`, `width`, `height` (Mm); `field` — `strength` B₀ (G), `shear` μ, `concentration` k
+(Mm⁻¹); `chromosphere` — `temperature` (K), `top`, `smoothing` (Mm); `corona` — `flux` F_c (erg cm⁻² s⁻¹), `density` (of
+hydrogen, cm⁻³) `at` a height (Mm); `helium` (nuclei per hydrogen nucleus); `conduction` — `coefficient` κ₀, `saturation`,
+`stages`, `trac`; `gravity` (cm s⁻²); `heating` — `background` c₀ (erg cm⁻³ s⁻¹ G⁻²), `compensation` — `below`, `width` (Mm), and
+`foot` — `rate` C₁ (erg cm⁻³ s⁻¹), `top` (Mm), `scale` λ (Mm²); `relax` (s before t = 0); `prominence` — `density` (cm⁻³) and
+`above` (Mm), what counts as the prominence, and `floor` (Mm), how far down its body is followed; `until`, `every` (s); `save` —
+the state every so many outputs.
+
+***A run*** goes into `runs/<start>-prominence2d/`: `config.json`; `history.json` (at each output the measures above, the
+energies and the work done so far); `frames.bin` (log T, log n and A_z on square blocks of cells, at most ~400 across, float32);
+`state.bin` with `state.json` (the last snapshot, the one before as `state-previous.bin`); `report.html`; `prominence2d.mp4`.
+
+***How to use:***
+```bash
+npm run prominence2d
+```
+```bash
+npm run prominence2d -- --resume runs/<start>-prominence2d --until 12000
+```
+```bash
+node src/prominence2d-report.js runs/<start>-prominence2d
+```
+
+The default 384 × 256 (156 km) takes 21 minutes on the laptop's integrated GPU. The runs on 1536 × 1024 (39 km, `cells` [1536,
+1024]) took about 2 hours each, two side by side on one rented RTX 4090, $2.05 with the 768 × 512 run (docs/running.md).
 
 ## :books: Citing, license and support
 

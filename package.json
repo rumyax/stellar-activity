@@ -19,6 +19,7 @@
         "prominence": "node ./src/prominence-run.js",
         "gem": "node ./src/gem-run.js",
         "flare": "node ./src/flare-run.js",
+        "prominence2d": "node ./src/prominence2d-run.js",
         "video": "node ./src/video.js",
         "bench": "node ./bench/cpu.js",
         "bench:gpu": "node ./bench/gpu.js"

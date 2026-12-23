@@ -26,6 +26,9 @@ memory, while other simulations held seven of the cores.
 | `npm run flare` | the standard flare in 2.5D on the GPU: 512 × 512 cells over 100 × 100 Mm for 150 s, a measure and a picture every 5 s, the state every 20 s, then the page and the video | 32 min on the integrated GPU (8900 steps of ~106 RKL2 stages; the relaxation of the column first, seconds) |
 | `npm run flare -- --resume runs/<start>-flare [--until s] [--every s]` | a flare run carried on from its last snapshot (or a stretch of it looked into closely) | |
 | `node src/flare-report.js runs/<start>-flare` | the page and the video of a flare run again from its files | under a minute |
+| `npm run prominence2d` | the prominence in 2.5D on the GPU: 384 × 256 cells over 60 × 40 Mm, an hour of relaxing, then 150 minutes of heating at the feet, a measure and a picture every minute, the state every 10 minutes, then the page and the video | 21 min on the integrated GPU (97 000 steps of 14 RKL2 stages) |
+| `npm run prominence2d -- --resume runs/<start>-prominence2d [--until s] [--every s]` | a prominence run carried on from its last snapshot | |
+| `node src/prominence2d-report.js runs/<start>-prominence2d` | the page and the video of a prominence run again from its files | under a minute |
 | `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
 | `npm run bench` | one 64³ MHD box on one thread, 6 timed steps | ~10 s |
 | `npm run bench:gpu` | the same box on the GPU in headless Chrome, 30 timed steps | ~5 s |
@@ -97,6 +100,12 @@ on average (TRAC on), 60 s of the flare in the first 18 minutes, then ~0.6–1 s
 holding the step at ~1.1 ms with 128 stages. With saturated conduction the hot plasma takes three times the steps. Copy back
 `config.json`, `history.json`, `frames.bin` (190 MB), `report.html`, `flare.mp4` and, to carry the run on later, `state.bin` and
 `state.json`. More stages a step (256) did not pay: the run broke under the evaporation.
+
+The prominence on 1536 × 1024 cells (`config.json` with `"cells": [1536, 1024]` in `prominence2d`; the state is 100 MB): two runs
+side by side, with and without TRAC (`"trac": false`), took ~2 hours each with the card shared — 390 000 and 432 000 steps of ~32
+RKL2 stages, ~30 s of the card a simulated minute each — and 768 × 512 beside them 18 minutes; the pod ran 2.3 hours with two
+restarts from snapshots (a measure mended), $2.05. Copy back `config.json`, `history.json`, `frames.bin` (250 MB), `report.html`,
+`prominence2d.mp4` and the two states.
 
 ## On a rented CPU machine
 

@@ -483,3 +483,26 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  saturated conduction into a cold layer: steps aware of saturation within ${apart.toExponential(1)} dex of steps four times shorter (${steps} steps); ` +
         `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK`);
 }
+
+// the radiation of the prominence in 2.5D (stage 5f): 10:1 hydrogen and helium, a share of the losses and heating maps. A uniform
+// gas of 10⁹ hydrogen nuclei per cm³ keeping half its losses must cool from 3 MK as T^(5/2) = T₀^(5/2) − (5/2) ½ n_e χ t / 3.45k
+// (n_e = 1.2 n); one heated by a map of exactly that at 2 MK must stay there until a map as much again is added at 300 s, then warm
+// as 3.45 n k dT/dt = 2H − ½ n_e n χ T^(−3/2) has it (by RK4 in steps of 0.01 s)
+{
+    const u = units({ density: 1.4e9 * mp, helium: 0.1 }), eos = ideal({ T0: u.temperature }), n = 1e9, chi = 3.53e-13, cv = 3.45 * n * k;
+    const loss = T => 0.5 * 1.2 * n * n * chi * T ** -1.5, exact = t => (3e6 ** 2.5 - 2.5 * 0.5 * 1.2 * n * chi * t / (3.45 * k)) ** (1 / 2.5);
+    const box = (T0, H) => {
+        const m = mhd({ cells: [8, 8], extent: [1, 1], eos, radiation: { units: u } }), map = new Float64Array(m.size).fill(H);
+        m.radiation.heating = { map, added: { map, from: 300 / u.time } };
+        m.radiation.losses = new Float64Array(m.size).fill(0.5);
+        m.set(() => ({ rho: 1, p: T0 / u.temperature }));
+        return m;
+    };
+    const to = (m, t) => { while (m.time < t / u.time - 1e-12) m.step(t / u.time - m.time); return eos.temperature(m.value(m.rho, 3, 3), m.value(m.pr, 3, 3)); };
+    const cooled = to(box(3e6, 0), 600), H = loss(2e6), heated = box(2e6, H), held = to(heated, 300), warmed = to(heated, 600);
+    const rate = T => (2 * H - loss(T)) / cv;
+    let T = 2e6;
+    for (let q = 0; q < 30000; q++) { const a = rate(T), b = rate(T + 0.005 * a), c = rate(T + 0.005 * b), d = rate(T + 0.01 * c); T += 0.01 / 6 * (a + 2 * b + 2 * c + d); }
+    console.log(`  radiation with helium (10:1) and half the losses: from 3 MK after 600 s ${(cooled / 1e6).toFixed(5)} MK, exactly ${(exact(600) / 1e6).toFixed(5)}; ` +
+        `heated by a map of them at 2 MK, ${(held / 1e6).toFixed(6)} MK at 300 s, then with a map as much again ${(warmed / 1e6).toFixed(5)} MK at 600 s, by the equation ${(T / 1e6).toFixed(5)}`);
+}

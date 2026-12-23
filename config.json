@@ -115,6 +115,27 @@
         "every": 5,
         "save": 4
     },
+    "prominence2d": {
+        "cells": [384, 256],
+        "width": 60,
+        "height": 40,
+        "field": { "strength": 4, "shear": 0.95, "concentration": 0.05 },
+        "chromosphere": { "temperature": 10000, "top": 2.7, "smoothing": 0.1 },
+        "corona": { "flux": 2e5, "density": 2e13, "at": 0 },
+        "helium": 0.1,
+        "conduction": { "coefficient": 1e-6, "saturation": false, "stages": 64, "trac": true },
+        "gravity": 27400,
+        "heating": {
+            "background": 7.5e-6,
+            "compensation": { "below": 6, "width": 0.5 },
+            "foot": { "rate": 0.01, "top": 3, "scale": 30 }
+        },
+        "relax": 3600,
+        "prominence": { "density": 4.2e10, "above": 8, "floor": 4 },
+        "until": 9000,
+        "every": 60,
+        "save": 10
+    },
     "gem": {
         "cells": [[256, 128], [512, 256], [1024, 512]],
         "resistivity": 0.005,
