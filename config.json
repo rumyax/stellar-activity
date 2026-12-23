@@ -136,6 +136,7 @@
         "every": 60,
         "save": 10
     },
+    "tracLine": { "apex": 20, "cells": [39, 20, 10, 5], "trac": [true, false], "workers": 1, "every": 60 },
     "gem": {
         "cells": [[256, 128], [512, 256], [1024, 512]],
         "resistivity": 0.005,

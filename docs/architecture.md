@@ -33,6 +33,8 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                prominence2d-run.js ── prominence2d.js ── mhd.js, units.js; mhd-device.js ── browser.js ── mhd-gpu.js
                  │   ──► history.json, frames.bin, state.bin (resumable)
                  └── prominence2d-report.js (encoder.js, font.js, png.js) ──► report.html, prominence2d.mp4
+               trac-line-run.js ── trac-line.js ── thread.js; worker threads ──► history.json
+                 └── trac-line-report.js ──► report.html
 reports        page.js (shell) ← charts.js
 
 bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html (the WGSL kernels, in headless Chrome)
@@ -72,7 +74,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `friction-views.js` | α = J·B / B², the twist of a line, lines colored by it, the Sun in Hα, the map of the filaments | `alphaCells`, `twistOf`, `byTwist`, `halpha`, `filamentMap` |
 | `friction-run.js`, `friction-report.js` | stage 3: the run (`npm run friction`) and its page | `frictionReport`, `eruptions` |
 | `friction-compare.js` | runs side by side by half-years and by phase of the cycle (`npm run compare`) | |
-| `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating, TRAC, closed ends; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
+| `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
 | `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, uniform gravity, optically thin radiation and heating, anisotropic conduction, resistivity | `mhd` |
@@ -86,6 +88,8 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
 | `prominence2d.js` | the prominence in 2.5D set up on the MHD core after Xia, Chen & Keppens (2012): the sheared arcade of Low (1977), the atmosphere with helium, the heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure` |
 | `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
+| `trac-line.js` | the check of TRAC for 5f: the field line of the arcade through the neutral line at a height, in 1D with thread.js (its length in 3D, gravity along it, the same heating maps, chromosphere, corona and helium), and what a run measures | `traced`, `measure` |
+| `trac-line-run.js`, `trac-line-report.js` | the check's runs (`npm run trac-line`), cell sizes with and without TRAC in worker threads, and their page | `tracLineReport`, `writeReport` |
 | `prominence-run.js`, `prominence-worker.js` | stage 4: the run (`npm run prominence`), the lines in a pool of worker threads, each sampled in time | |
 | `prominence-report.js`, `prominence-views.js` | its page and video: condensations followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
 | `bench/mhd.js` | one 3D MHD box in JS: the yardstick and later the reference of the GPU kernels | `box` |
@@ -258,6 +262,10 @@ conduction (κ₀, 0 for none), radiation (false: no losses and no heating) }. I
 (ρ and v by minmod, p about the trapezoidal hydrostatic balance p_{i+1} − p_i = (ρ_i g_i + ρ_{i+1} g_{i+1}) ds / 2, which keeps a
 discrete equilibrium at rest to round-off), the area term p ∂A/∂s and gravity; then conduction (backward Euler, κ at the old
 temperatures, a tridiagonal solve) and radiation with heating (backward Euler in each cell by safeguarded Newton) over the same dt.
+A cell across which the flow loses more than the cell's own speed of sound gets no slope in v: it is a shock, not a gradient. With
+the slope, the faces of a single dense cell between two converging flows moved inward at half the flows' speed; where the flows
+were faster than sound HLLC took them alone, the cell's pressure never entered a flux, and the cell swallowed both flows for as
+long as they lasted. Without it, two streams of cold gas meeting in one cell form the slab of two isothermal shocks (`checks.js`).
 TRAC's cutoff is found before each step. The ends are closed walls under the chromospheres. `hydrostatic(geometry, T, p0, at)`
 gives the densities of that discrete balance.
 

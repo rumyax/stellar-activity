@@ -184,7 +184,9 @@ Each stage ends with a report checked against observations or the literature.
    boundaries tied on all four sides. On 1536 × 1024 cells (39 km; two runs side by side on a rented RTX 4090, ~2 h each, $2.05
    with a 768 × 512 run) the loops condense at 72 min (Xia et al.: 84) into a vertical sheet whose weight bends the field into
    dips (1.6 Mm), 5–27 Mm tall at 143 min with 1.15·10⁵ g cm⁻¹; without TRAC they condense at 113 min and take up mass half as
-   fast, Xia et al. (without TRAC) between the two; with TRAC the grids of 156 to 39 km agree within ~10%; (g) the eruption.
+   fast, Xia et al. (without TRAC) between the two; with TRAC the grids of 156 to 39 km agree within ~10%; and along its first
+   field line to condense, in 1D, the onset without TRAC converges as the cells shrink to what TRAC gives on the coarsest (104 →
+   72 min on 39 → 2.5 km cells), so runs without TRAC, Xia et al.'s too, condense late; (g) the eruption.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

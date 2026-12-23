@@ -20,6 +20,7 @@
         "gem": "node ./src/gem-run.js",
         "flare": "node ./src/flare-run.js",
         "prominence2d": "node ./src/prominence2d-run.js",
+        "trac-line": "node ./src/trac-line-run.js",
         "video": "node ./src/video.js",
         "bench": "node ./bench/cpu.js",
         "bench:gpu": "node ./bench/gpu.js"

@@ -719,9 +719,8 @@ lines in the plane in white, bent into dips where they cross the sheet.*
 - TRAC decides when. Without it the transition regions at the feet, unresolved at 39 km, evaporate less (the corona 20 Mm up
   1.3–1.4·10⁹ cm⁻³ at 36–50 min against 2.0–2.5·10⁹ with it), so the loops condense 40 minutes later (113 min against 72) and take
   up mass half as fast (500 against 930 g cm⁻¹ min⁻¹). Xia et al., without TRAC on a grid like ours, lie between the two: their
-  onset at 84 min, their growth at 519 like our run without TRAC. TRAC is built to give the evaporation of a resolved transition
-  region (Johnston & Bradshaw 2019), so the earlier and faster formation is the better estimate for this setup — not tested here
-  against a resolved run.
+  onset at 84 min, their growth at 519 like our run without TRAC. The check below shows which is right: without TRAC a field line
+  of this arcade, its cells shrinking, converges on what TRAC gives on the coarsest.
 - With TRAC the prominence converges with the grid: 156, 78 and 39 km give the onset at 72–73 min, 1.09–1.15·10⁵ g cm⁻¹ at 143
   min, a growth of 860–930 g cm⁻¹ min⁻¹ and dips of 1.5–1.7 Mm; how far it leans (4–18°) and where its foot ends vary from run to
   run.
@@ -732,6 +731,35 @@ lines in the plane in white, bent into dips where they cross the sheet.*
   sits at the losses' floor (10.7 kK against 18.6); the relaxed corona is denser (4.0–4.7·10⁸ against 2.6·10⁸ cm⁻³); and the
   transition region over the neutral line stays at 2–3 Mm where theirs rises to 7 Mm — there we compensate the losses of every
   moment, which may not be how they did it.
+
+***The check of TRAC*** (`npm run trac-line`): the field line of the arcade that crosses the neutral line 20 Mm up, where the 2.5D
+run condenses first, in 1D with the threads of stage 4 (`thread.js`): its length in 3D (88 Mm), gravity along it, the same heating
+maps, chromosphere, corona and helium, with and without TRAC on cells of 39 km down to 2.5 km.
+
+| Cells | First condensation, TRAC on / off | Density at the apex at 30 / 60 min, without TRAC |
+|---|---|---|
+| 39 km | 72 / 104 min | 1.57 / 1.87·10⁹ cm⁻³ |
+| 20 km | 73 / 84 min | 1.69 / 2.42·10⁹ |
+| 10 km | 72 / 77 min | 1.89 / 2.82·10⁹ |
+| 5 km | 72 / 73 min | 2.01 / 3.07·10⁹ |
+| 2.5 km | — / 72 min | 2.06 / 3.17·10⁹ |
+| with TRAC, every cell size above | 72–73 min | 2.04–2.08 / 3.17–3.20·10⁹ |
+
+Without TRAC the line converges on what TRAC gives on the coarsest cells: its onset 104 → 84 → 77 → 73 → 72 min, its lag behind
+TRAC's shrinking about 2.5 times with each halving of the cells, and the evaporated density with it; with TRAC nothing moves with
+the cells, though even 2.5 km cells leave the transition region unresolved below ~50 kK by TRAC's own criterion. The line behaves
+as its place in the arcade does — with TRAC it condenses at 72 min as the 2.5D run does, without TRAC at 104 min against 113 — so
+the 2.5D run with TRAC gives the formation of this setup on 39 km cells, and runs without TRAC on such cells — likely Xia et al.'s
+too, whose 84 min the line gives on 20 km cells — under-evaporate the chromosphere and condense late.
+
+On 5 km cells without TRAC (only there) everything that condensed ended in the single cell at the apex, 10¹⁴ cm⁻³ at the floor and
+400 times the pressure around it. The scheme was at fault, not the physics. Two cold shells of 1.8·10¹¹ cm⁻³ met in that cell at
+41 km/s each, against a sound of 15; the slope of the velocity across it turned its faces inward, its own pressure dropped out of
+the fluxes, and from then on it took in all that flowed at it. `thread.js` gives such a cell no slope now: restarted 20 s before
+the meeting, the run builds the slab between two isothermal shocks that it should (2.0·10¹² cm⁻³), which rebounds and settles, and
+at 80 min its condensation, 0.8 Mm of 2.1·10¹¹ cm⁻³, lies between those on 10 and 2.5 km cells; `npm run checks` has two cold
+streams meeting so. The table is from before the fix: on 39 and 20 km the fixed code gives its numbers again, and on 5 km it would
+have acted in no cell in the two minutes before the shells met.
 
 ***Limits of the prominence*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): 2.5D, a sheet whose
 field lines all lie in the plane (no plumes, bubbles or threads side by side, no flux rope); the condensed plasma at the losses'
@@ -745,6 +773,10 @@ hydrogen, cm⁻³) `at` a height (Mm); `helium` (nuclei per hydrogen nucleus); `
 `foot` — `rate` C₁ (erg cm⁻³ s⁻¹), `top` (Mm), `scale` λ (Mm²); `relax` (s before t = 0); `prominence` — `density` (cm⁻³) and
 `above` (Mm), what counts as the prominence, and `floor` (Mm), how far down its body is followed; `until`, `every` (s); `save` —
 the state every so many outputs.
+
+***`config.json`, `tracLine`:*** `apex` (Mm), `cells` (km), `trac` (with, without or both), `workers` (threads, a run each),
+`every` (s); the rest from `prominence2d`. A check goes into `runs/<start>-trac-line/`: `config.json`, `history.json`,
+`report.html`.
 
 ***A run*** goes into `runs/<start>-prominence2d/`: `config.json`; `history.json` (at each output the measures above, the
 energies and the work done so far); `frames.bin` (log T, log n and A_z on square blocks of cells, at most ~400 across, float32);
@@ -760,9 +792,14 @@ npm run prominence2d -- --resume runs/<start>-prominence2d --until 12000
 ```bash
 node src/prominence2d-report.js runs/<start>-prominence2d
 ```
+```bash
+npm run trac-line -- --cells 39,20 --workers 2
+```
 
 The default 384 × 256 (156 km) takes 21 minutes on the laptop's integrated GPU. The runs on 1536 × 1024 (39 km, `cells` [1536,
-1024]) took about 2 hours each, two side by side on one rented RTX 4090, $2.05 with the 768 × 512 run (docs/running.md).
+1024]) took about 2 hours each, two side by side on one rented RTX 4090, $2.05 with the 768 × 512 run (docs/running.md). The check
+takes 4.5 minutes a run on 39 km cells on a core and about (39/n)² times that on n km: the runs on 5 km took 5 hours on rented
+cores.
 
 ## :books: Citing, license and support
 

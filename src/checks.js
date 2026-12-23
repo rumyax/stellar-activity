@@ -227,7 +227,9 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // The plasma along a field line (stage 4), on tubes of constant cross-section standing on 10 Mm of chromosphere at 2·10⁴ K: a
 // corona of 1 MK over its chromospheres in hydrostatic balance must stay at rest; a loop under uniform heating must settle near
 // where the scaling laws of Rosner, Tucker & Vaiana (1978) put it, alike with TRAC on cells of 250 and 125 km and too thin
-// without it; heated at its feet as by Luna, Karpen & DeVore (2012), a dipped line must condense and keep its thread in the dip
+// without it; heated at its feet as by Luna, Karpen & DeVore (2012), a dipped line must condense and keep its thread in the dip;
+// and two streams of cold gas meeting in one cell must build a slab between two isothermal shocks (with a slope in the velocity of
+// that cell it swallowed them both)
 {
     console.log('The plasma along a field line (stage 4):');
     const g0 = G * Msun / Rsun ** 2, depth = 1e9;
@@ -274,6 +276,14 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const middle = cool.length ? (geo.s[cool[0]] + geo.s[cool.at(-1)]) / 2 : NaN, mass = cool.reduce((m, i) => m + t.rho[i] * geo.ds, 0);
     console.log(`  a line of 250 Mm with a dip of 5 Mm, heated at its feet: the first condensation after ${first?.toFixed(2)} h; after 5 h a thread of ` +
         `${(cool.length * geo.ds / 1e8).toFixed(1)} Mm and ${(mass * 1e4).toFixed(2)}·10⁻⁴ g/cm², its middle ${((middle - L / 2) / 1e8).toFixed(1)} Mm from the bottom of the dip`);
+
+    const cells = 801, none = new Float64Array(cells), meet = 1e7, c2 = 2 * k * 1e4 / mp, front = (Math.sqrt(meet * meet + 4 * c2) - meet) / 2, times = 1 + meet / front; // the isothermal shocks' speed and compression
+    const box = thread({ ds: 5e5, area: new Float64Array(cells + 1).fill(1), gravity: none, heating: none }, { chromosphere: 1e4, trac: false, conduction: 0 });
+    box.set(new Float64Array(cells).fill(1e11), new Float64Array(cells).fill(1e4), Float64Array.from({ length: cells }, (_, i) => -meet * Math.sign(i - 400)));
+    while (box.time < 16) box.step(16 - box.time);
+    const slab = Array.from(box.rho, r => r / mp).filter(n => n > 1e11 * times / 2);
+    console.log(`  two streams of 10⁴ K and 10¹¹ cm⁻³ meeting at 100 km/s in one cell of 5 km: after 16 s ${slab.length} cells between the shocks, ${(slab.reduce((a, n) => a + n, 0) / slab.length / 1e12).toFixed(2)}·10¹² cm⁻³ on average, ` +
+        `${(Math.max(...slab) / 1e12).toFixed(2)} at most; isothermal shocks give ${(2 * front * 16 / 5e5).toFixed(1)} cells of ${(times / 10).toFixed(2)}·10¹²`);
 }
 
 // The MHD core (stage 5) on the standard tests: the shock tube of Brio & Wu (1988); circularly polarized Alfvén waves across the

@@ -29,6 +29,8 @@ memory, while other simulations held seven of the cores.
 | `npm run prominence2d` | the prominence in 2.5D on the GPU: 384 × 256 cells over 60 × 40 Mm, an hour of relaxing, then 150 minutes of heating at the feet, a measure and a picture every minute, the state every 10 minutes, then the page and the video | 21 min on the integrated GPU (97 000 steps of 14 RKL2 stages) |
 | `npm run prominence2d -- --resume runs/<start>-prominence2d [--until s] [--every s]` | a prominence run carried on from its last snapshot | |
 | `node src/prominence2d-report.js runs/<start>-prominence2d` | the page and the video of a prominence run again from its files | under a minute |
+| `npm run trac-line -- --cells 39 --workers 1` | the check of TRAC: the field line of the prominence's arcade through 20 Mm in 1D on cells of 39 km, with and without TRAC, one after the other | 9 min (4.5 min a run) |
+| `npm run trac-line` | the same on 39, 20, 10 and 5 km (`tracLine` in config.json) | a run on n km takes ~(39/n)² × 4.5 min on a core: ~5.5 h on 5 km |
 | `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
 | `npm run bench` | one 64³ MHD box on one thread, 6 timed steps | ~10 s |
 | `npm run bench:gpu` | the same box on the GPU in headless Chrome, 30 timed steps | ~5 s |
@@ -114,4 +116,10 @@ vCPUs and 64 GB ($0.035 per vCPU and hour, $1.12 an hour, EUR-IS-1), the image `
 there), port 22 for ssh and scp, Node 24 from nodejs.org. The run needs the stage-3 run it reads (`config.json` and `state.bin`)
 under `runs/`, and `"workers": 32`. 120 lines of ~430 Mm for 24 hours took 55 minutes ($1.10): about 14 minutes a line on a vCPU,
 twice a laptop core, since two vCPUs share a core.
+
+The check of TRAC for stage 5f (`npm run trac-line`) is the same kind of work, a run a thread. Six runs (20, 10 and 5 km with and
+without TRAC) side by side on a `cpu3c` pod of 16 vCPUs ($0.48 an hour, US-CA-2, its host busy with others) took 15–21 minutes on
+20 km, 61–69 on 10 km and 4.8–5.0 hours on 5 km; the run on 2.5 km had a `cpu5c` pod of 2 vCPUs to itself ($0.07 an hour) and was
+stopped after 6.8 hours at 86 minutes, past its condensation at 72; about $3 in all. Only `src`, `package.json` and `config.json`
+go up, and Node from nodejs.org on the image `runpod/base:3.1.0-ubuntu2404`.
 

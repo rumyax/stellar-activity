@@ -1,7 +1,8 @@
 import { k, mp } from './constants.js';
 
 // The plasma along one field line (stage 4): a tube of cross-section A ∝ 1/B with gravity along it, filled with fully ionized
-// hydrogen (p = 2nkT), heated, cooled by optically thin radiation n²Λ(T) and conducting heat along the field (κ₀T^{5/2}); both
+// hydrogen (p = 2nkT) or hydrogen with y helium nuclei to each (ρ = (1 + 4y) m_p n, p = (2 + 3y) nkT, n_e = (1 + 2y) n), heated,
+// cooled by optically thin radiation n_e n Λ(T) and conducting heat along the field (κ₀T^{5/2}); both
 // ends sink into a chromosphere at T_ch that feeds the corona and drains it. Heated near the feet, such a tube has no static
 // state: it evaporates, condenses and drains again (thermal non-equilibrium: Antiochos & Klimchuk 1991; Karpen et al. 2001),
 // and where the line dips the condensations stay as prominence threads (Luna, Karpen & DeVore 2012).
@@ -26,10 +27,10 @@ export const losses = T => { const p = piece(T); return chis[p] * T ** alphas[p]
 const minmod = (a, b) => a * b <= 0 ? 0 : Math.abs(a) < Math.abs(b) ? a : b;
 
 // geometry: { ds (cm), area: the faces' cross-sections (n + 1, any unit), gravity: its component along +s in each cell (n, cm s⁻²),
-// heating: in each cell (n, erg cm⁻³ s⁻¹, may be changed between steps) }; settings: { chromosphere (T_ch, K), courant, trac,
-// conduction (κ₀, 0 for none), radiation (false: no losses and no heating) }
-export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2e4, courant = 0.4, trac = true, conduction = 1.0e-6, radiation = true } = {}) => {
-    const n = gravity.length;
+// heating: in each cell (n, erg cm⁻³ s⁻¹, may be changed between steps), share: of the losses kept in each cell (n, else all) }; settings: { chromosphere (T_ch, K), courant, trac,
+// conduction (κ₀, 0 for none), radiation (false: no losses and no heating), helium (nuclei per hydrogen nucleus) }
+export const thread = ({ ds, area, gravity, heating, share = null }, { chromosphere: floor = 2e4, courant = 0.4, trac = true, conduction = 1.0e-6, radiation = true, helium = 0 } = {}) => {
+    const n = gravity.length, mass = (1 + 4 * helium) * mp, cv = 1.5 * (2 + 3 * helium) * k, electrons = 1 + 2 * helium; // per hydrogen nucleus
     const volume = Float64Array.from({ length: n }, (_, i) => ds * (area[i] + area[i + 1]) / 2);
     const rho = new Float64Array(n), mom = new Float64Array(n), energy = new Float64Array(n), T = new Float64Array(n);
     const r0 = new Float64Array(n), m0 = new Float64Array(n), e0 = new Float64Array(n);
@@ -43,19 +44,23 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
     const primitives = () => {
         for (let i = 0; i < n; i++) {
             u[i] = mom[i] / rho[i];
-            const internal = Math.max(energy[i] - 0.5 * mom[i] * u[i], 3 * rho[i] / mp * k * floor);
+            const internal = Math.max(energy[i] - 0.5 * mom[i] * u[i], cv * rho[i] / mass * floor);
             energy[i] = internal + 0.5 * mom[i] * u[i];
             pr[i] = (gamma - 1) * internal;
-            T[i] = pr[i] * mp / (2 * k * rho[i]);
+            T[i] = internal / (cv * rho[i] / mass);
         }
     };
 
-    // the states at both faces of every cell: ρ and u by limited slopes, p about the hydrostatic balance
+    // the states at both faces of every cell: ρ and u by limited slopes, p about the hydrostatic balance. A cell across which the
+    // flow loses more than its own speed of sound is a shock, not a slope, and gets none in u: a single dense cell between two
+    // converging flows would have its faces moving inward at half their speed, and once the flows are supersonic HLLC takes them
+    // alone, so that the cell's pressure never acts and it swallows them for ever (up to 10¹⁴ cm⁻³ in a condensation once)
     const reconstruct = () => {
         for (let i = 0; i < n; i++) {
             const w = i > 0 ? i - 1 : i, e = i < n - 1 ? i + 1 : i, g = rho[i] * gravity[i] * ds;
             const sr = i > 0 && i < n - 1 ? minmod(rho[e] - rho[i], rho[i] - rho[w]) : 0;
-            const su = i > 0 && i < n - 1 ? minmod(u[e] - u[i], u[i] - u[w]) : 0;
+            let su = i > 0 && i < n - 1 ? minmod(u[e] - u[i], u[i] - u[w]) : 0;
+            if (su < 0 && su * su > gamma * pr[i] / rho[i]) su = 0;
             const up = i < n - 1 ? pr[e] - pr[i] - (g + rho[e] * gravity[e] * ds) / 2 : 0; // departures of the neighbors from the balance
             const down = i > 0 ? pr[w] - pr[i] + (rho[w] * gravity[w] * ds + g) / 2 : 0;
             const sp = minmod(up, -down);
@@ -91,10 +96,10 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
         return Math.min(Math.max(cut, floor), Math.max(0.2 * peak, floor));
     };
 
-    // conduction over dt, implicitly: 3nkV dT/dt = the difference of A κ ∂T/∂s across the cell, κ from the temperatures before
+    // conduction over dt, implicitly: c_v nV dT/dt = the difference of A κ ∂T/∂s across the cell, κ from the temperatures before
     const conduct = dt => {
         for (let i = 0; i < n; i++) {
-            const heat = 3 * rho[i] / mp * k * volume[i] / dt;
+            const heat = cv * rho[i] / mass * volume[i] / dt;
             const kw = i > 0 ? conduction * Math.max((T[i - 1] + T[i]) / 2, Tc) ** 2.5 * area[i] / ds : 0;
             const ke = i < n - 1 ? conduction * Math.max((T[i] + T[i + 1]) / 2, Tc) ** 2.5 * area[i + 1] / ds : 0;
             lower[i] = -kw; upper[i] = -ke; diagonal[i] = heat + kw + ke; right[i] = heat * T[i];
@@ -107,16 +112,16 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
         for (let i = n - 2; i >= 0; i--) right[i] -= c[i] * right[i + 1];
         for (let i = 0; i < n; i++) {
             const t = Math.max(right[i], floor);
-            energy[i] += 3 * rho[i] / mp * k * (t - T[i]);
+            energy[i] += cv * rho[i] / mass * (t - T[i]);
             T[i] = t;
         }
     };
 
-    // radiation and heating over dt, implicitly in each cell: 3nk (T − T₀)/dt = s(T) (H − n²Λ(T)), s the TRAC scaling, solved by
+    // radiation and heating over dt, implicitly in each cell: c_v n (T − T₀)/dt = s(T) (H − n_e n Λ(T)), s the TRAC scaling, solved by
     // Newton's method kept within [T_ch, the temperature the heating alone would give]
     const radiate = dt => {
         for (let i = 0; i < n; i++) {
-            const density = rho[i] / mp, nk = 3 * density * k / dt, H = heating[i], n2 = density * density, T0 = T[i];
+            const density = rho[i] / mass, nk = cv * density / dt, H = heating[i], n2 = electrons * density * density * (share ? share[i] : 1), T0 = T[i];
             const f = t => {
                 const p = piece(t), L = chis[p] * t ** alphas[p], s = t < Tc ? (t / Tc) ** 2.5 : 1, net = H - n2 * L;
                 return [nk * (t - T0) - s * net, nk - (t < Tc ? 2.5 * s / t : 0) * net + s * n2 * L * alphas[p] / t];
@@ -133,7 +138,7 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
                     t = next;
                 }
             }
-            energy[i] += 3 * density * k * (t - T0);
+            energy[i] += cv * density * (t - T0);
             T[i] = t;
         }
     };
@@ -173,13 +178,13 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
         }
     };
 
-    // the state from n (cm⁻³), T (K) and u (cm/s) in each cell
+    // the state from n (hydrogen, cm⁻³), T (K) and u (cm/s) in each cell
     const set = (density, temperature, velocity = null) => {
         for (let i = 0; i < n; i++) {
-            rho[i] = density[i] * mp;
+            rho[i] = density[i] * mass;
             const v = velocity ? velocity[i] : 0;
             mom[i] = rho[i] * v;
-            energy[i] = 3 * density[i] * k * temperature[i] + 0.5 * rho[i] * v * v;
+            energy[i] = cv * density[i] * temperature[i] + 0.5 * rho[i] * v * v;
         }
         primitives();
     };
@@ -193,11 +198,12 @@ export const thread = ({ ds, area, gravity, heating }, { chromosphere: floor = 2
 };
 
 // a hydrostatic atmosphere along the tube for the temperatures given, in the trapezoidal balance the scheme keeps at rest:
-// p_{i+1} − p_i = (ρ_i g_i + ρ_{i+1} g_{i+1}) ds / 2, with the pressure p0 in cell `at`. Returns the densities (cm⁻³)
-export const hydrostatic = ({ ds, gravity }, temperature, p0, at) => {
-    const n = gravity.length, p = new Float64Array(n), q = i => mp * gravity[i] * ds / (4 * k * temperature[i]); // ρg ds/2 over p
+// p_{i+1} − p_i = (ρ_i g_i + ρ_{i+1} g_{i+1}) ds / 2, with the pressure p0 in cell `at`, with or without helium. Returns the
+// densities (of hydrogen, cm⁻³)
+export const hydrostatic = ({ ds, gravity }, temperature, p0, at, helium = 0) => {
+    const n = gravity.length, p = new Float64Array(n), q = i => (1 + 4 * helium) * mp * gravity[i] * ds / (2 * (2 + 3 * helium) * k * temperature[i]); // ρg ds/2 over p
     p[at] = p0;
     for (let i = at; i < n - 1; i++) p[i + 1] = p[i] * (1 + q(i)) / (1 - q(i + 1));
     for (let i = at; i > 0; i--) p[i - 1] = p[i] * (1 - q(i)) / (1 + q(i - 1));
-    return Float64Array.from(p, (v, i) => v / (2 * k * temperature[i]));
+    return Float64Array.from(p, (v, i) => v / ((2 + 3 * helium) * k * temperature[i]));
 };
