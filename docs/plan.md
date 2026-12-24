@@ -186,7 +186,12 @@ Each stage ends with a report checked against observations or the literature.
    dips (1.6 Mm), 5–27 Mm tall at 143 min with 1.15·10⁵ g cm⁻¹; without TRAC they condense at 113 min and take up mass half as
    fast, Xia et al. (without TRAC) between the two; with TRAC the grids of 156 to 39 km agree within ~10%; and along its first
    field line to condense, in 1D, the onset without TRAC converges as the cells shrink to what TRAC gives on the coarsest (104 →
-   72 min on 39 → 2.5 km cells), so runs without TRAC, Xia et al.'s too, condense late; (g) the eruption.
+   72 min on 39 → 2.5 km cells), so runs without TRAC on such cells condense late; that those of 2012 did not resolve the
+   transition region and underestimated the evaporation, two of their authors have written themselves (Zhou et al. 2021). The
+   mass of the prominence rests on less, that line and the agreement of the grids with TRAC. That check brought a defect to
+   light, a single cold cell at rest between two flows swallowing them both, which both cores had too; it is gone from them (done
+   2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer; (g) the
+   eruption.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

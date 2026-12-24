@@ -203,3 +203,26 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
     console.log(`  a small prominence box, 96×128 over 30 × 20 Mm, from −10 s to 10 s: the hottest ${(pb.Tmax / 1e6).toFixed(4)} MK against ${(pa.Tmax / 1e6).toFixed(4)}, ` +
         `T within ${apart.toExponential(1)} dex and v within ${(faster * pu.velocity / 1e5).toFixed(3)} km/s of JS; ${prom.run.seconds.toFixed(1)} s against ${prom.cpuSeconds.toFixed(0)} s in JS`);
 }
+
+// flows that meet in one cell of cold gas which radiates the heat of their collision away, along 20 G (checks.js has the exact
+// answers): two streams of 10⁴ K at 100 km/s build the slab of two isothermal shocks, 12 cells of 7.6·10¹¹ cm⁻³; a sheet of one
+// cold cell in balance with a corona of 1 MK coming at it at 10 km/s must widen and stay near the balance. The noise of single
+// precision breaks the symmetry that the sheet keeps in JS, so the two agree on that alone and not cell by cell
+{
+    const cu = units({ length: 1e9, density: 1.4e9 * mp, temperature: 1e6, helium: 0.1 }), v = 1e7 / cu.velocity, out = [];
+    for (const [cells, km, seconds, state] of [[81, 39, 175, i => ({ rho: 10, p: 0.1, vx: -v * Math.sign(i) })], [41, 156, 1200, i => ({ rho: i ? 1 : 100, p: 1, vx: -v / 10 * Math.sign(i) })]]) {
+        const both = await pair(() => {
+            const h = km * 1e5 / cu.length, m = mhd({ cells: [cells], extent: [cells * h], eos: ideal({ T0: cu.temperature }), boundary: ['outflow'], radiation: { units: cu, floor: 1e4 } });
+            m.set(x => ({ ...state(Math.floor(x / h) - (cells - 1) / 2), bx: 20 / cu.field }));
+            return m;
+        }, seconds / cu.time);
+        out.push([both.gpu, both.cpu].map(m => {
+            const n = Array.from({ length: cells }, (_, i) => m.value(m.rho, i)), top = Math.max(...n), dense = n.map((r, i) => r > top / 2 ? i : -1).filter(i => i >= 0);
+            const outside = i => m.value(m.pr, i) + n[i] * m.value(m.vel[0], i) ** 2, balance = 100 * Math.max(outside(dense[0] - 3), outside(dense.at(-1) + 3));
+            return { cells: dense.length, top, over: top / balance };
+        }));
+    }
+    const [[a, b], [c, d]] = out;
+    console.log(`  flows meeting in one cold cell: two streams of 10⁴ K build ${a.cells} cells of ${(a.top / 100).toFixed(2)}·10¹¹ cm⁻³ at most (JS ${b.cells} of ${(b.top / 100).toFixed(2)}); a sheet of one cell under a corona coming at 10 km/s becomes ` +
+        `${c.cells} cells of ${c.over.toFixed(2)} of the density in balance at most (JS ${d.cells} of ${d.over.toFixed(2)})`);
+}

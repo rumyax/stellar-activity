@@ -9,6 +9,7 @@ pages are the engineering notebook behind it.
 | [architecture.md](architecture.md) | The code: modules, data, the geometry of the views, conventions and units |
 | [running.md](running.md) | Commands and their timings, a small machine, the benchmarks, rented GPUs and CPUs |
 | [limits.md](limits.md) | Every known limit, stage by stage: what it costs the model, what lifting it would take, whether it can wait |
+| [references.md](references.md) | The works to check the model against at every step, stage by stage: what each gives to compare with, and where the model stands against them |
 
 ## Getting started
 

@@ -26,11 +26,12 @@ const scale = ({ min, max, log, reverse }, from, to) => {
 
 const round = x => Math.round(x * 10) / 10;
 
-// the class of a series: s1..s8 for the categorical slots, ref for a reference in gray, o1..o5 for the steps of the ordinal ramp
+// the class of a series: s1..s5 for the categorical slots, ref for a reference in gray, o1..o5 for the steps of the ordinal ramp;
+// 'o3 dash' is a dashed line of step 3
 export const slotClass = slot => typeof slot === 'number' ? `s${slot}` : slot;
 
 // image: a picture (a data URI) filling the plot area, drawn first and without grid lines: maps and diagrams made of pixels;
-// x and y: { min, max, log, reverse, ticks, format, label }; series: { name, slot (1..8, 'ref' or 'o1'..'o5'), points: [[x, y]], dots, dotsOnly };
+// x and y: { min, max, log, reverse, ticks, format, label }; series: { name, slot (1..5, 'ref' or 'o1'..'o5'), points: [[x, y]], dots, dotsOnly };
 // bands: { x0, x1, y0, y1, kind: 'band' | 'zone' } in data units, without y0 and y1 the whole height; labels: { x, y, text, anchor, dx, dy }; hover: { columns } or
 // { points }, each column { x, rows } and point { x, y, rows }, a row [slot or null, value, name]; left: the margin for the y ticks
 export const chart = ({ width = 560, height = 360, x, y, series = [], bands = [], labels = [], hover = null, label = '', left = 62, image = null }) => {

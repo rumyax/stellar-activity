@@ -516,3 +516,26 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  radiation with helium (10:1) and half the losses: from 3 MK after 600 s ${(cooled / 1e6).toFixed(5)} MK, exactly ${(exact(600) / 1e6).toFixed(5)}; ` +
         `heated by a map of them at 2 MK, ${(held / 1e6).toFixed(6)} MK at 300 s, then with a map as much again ${(warmed / 1e6).toFixed(5)} MK at 600 s, by the equation ${(T / 1e6).toFixed(5)}`);
 }
+
+// flows that meet in one cell of cold gas, which radiates the heat of their collision away (the MHD core, after stage 5f): two
+// streams of 10⁴ K and 10¹⁰ cm⁻³ at 100 km/s along 20 G on cells of 39 km must build the slab between two isothermal shocks, and a
+// sheet of one cold cell in balance with a corona of 1 MK that flows at it at 10 km/s along 20 G on cells of 156 km must stay near
+// the balance and widen. While the velocity had a slope in such a cell, its pressure could not move its faces out: both streams
+// ended in one cell, and the sheet, one cell wide still after 20 minutes, was 2.9 times too dense
+{
+    const u = units({ length: 1e9, density: 1.4e9 * mp, temperature: 1e6, helium: 0.1 }), n0 = 10, cold = 0.01, v = 1e7 / u.velocity;
+    const flows = (cells, km, time, state) => { // state of the cell so many cells from the middle → { rho, p, vx }
+        const h = km * 1e5 / u.length, m = mhd({ cells: [cells], extent: [cells * h], eos: ideal({ T0: u.temperature }), boundary: ['outflow'], radiation: { units: u, floor: 1e4 } });
+        m.set(x => ({ ...state(Math.floor(x / h) - (cells - 1) / 2), bx: 20 / u.field }));
+        while (m.time < time * (1 - 1e-12)) m.step(time - m.time);
+        return { m, h };
+    };
+    const front = (Math.sqrt(v * v + 4 * cold) - v) / 2, times = 1 + v / front, time = 6 * 39e5 / u.length / front; // the isothermal shocks: their speed, the compression, the time for 12 cells
+    const slab = Array.from(flows(81, 39, time, i => ({ rho: n0, p: n0 * cold, vx: -v * Math.sign(i) })).m.rho).filter(r => r > n0 * times / 2);
+    const { m } = flows(41, 156, 1200 / u.time, i => ({ rho: i ? 1 : 1 / cold, p: 1, vx: -v / 10 * Math.sign(i) }));
+    const sheet = Array.from({ length: 41 }, (_, i) => i).filter(i => m.value(m.rho, i) > 20), outside = i => m.value(m.pr, i) + m.value(m.rho, i) * m.value(m.vel[0], i) ** 2;
+    const balance = Math.max(outside(sheet[0] - 3), outside(sheet.at(-1) + 3)) / cold;
+    console.log(`  flows meeting in one cold cell along 20 G: streams of 10⁴ K and 10¹⁰ cm⁻³ at 100 km/s, cells of 39 km, after ${(time * u.time).toFixed(0)} s: ${slab.length} cells between the shocks, ${(slab.reduce((a, r) => a + r, 0) / slab.length / 100).toFixed(2)}·10¹¹ cm⁻³ on average, ` +
+        `${(Math.max(...slab) / 100).toFixed(2)} at most, isothermal shocks give 12.0 cells of ${(n0 * times / 100).toFixed(2)}·10¹¹; a sheet of one cell under a corona of 1 MK coming at 10 km/s, cells of 156 km, after 20 min: ` +
+        `${sheet.length} cells, at most ${(Math.max(...sheet.map(i => m.value(m.rho, i))) / balance).toFixed(2)} of the density in balance with the pressure outside`);
+}

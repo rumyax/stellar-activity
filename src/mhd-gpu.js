@@ -67,6 +67,12 @@ fn side${d}(c: i32, high: bool) -> array<f32, 7> {
     var wm = state${d}(c - sd); var w0 = state${d}(c); var wp = state${d}(c + sd); var w: array<f32, 7>;
     let half = select(-0.5, 0.5, high);
     for (var q = 0; q < 7; q++) { w[q] = w0[q] + half * limit(w0[q] - wm[q], wp[q] - w0[q]); }
+    let v = -0.5 * limit(w0[1] - wm[1], wp[1] - w0[1]); let pressed = push(w0);
+    if (v > 0.0 && pressed > push(wm) && pressed > push(wp)) { // no slope in v_n that would hold the cell in (as mhd.js, held)
+        let s = P.size; let bn = ${4 + d} * s + c;
+        let cf = max(max(fastSpeed(wm[0], wm[4], W[bn - sd], wm[5], wm[6]), fastSpeed(w0[0], w0[4], W[bn], w0[5], w0[6])), fastSpeed(wp[0], wp[4], W[bn + sd], wp[5], wp[6]));
+        if (2.0 * w0[0] * v * (v + cf) > pressed) { w[1] = w0[1]; }
+    }
 ${gravity[d] ? `    let gh = ${f(gravity[d])} * ${h[d]};
     let up = wp[4] - w0[4] - (w0[0] + wp[0]) * gh / 2.0; let down = wm[4] - w0[4] + (wm[0] + w0[0]) * gh / 2.0;
     w[4] = w0[4] + half * (w0[0] * gh + limit(-down, up));` : ''}
@@ -187,6 +193,7 @@ ${conduction ? `struct Rkl { mu: f32, nu: f32, muPrime: f32, oneMinusB: f32, fir
 ${conduction?.trac ? '@group(0) @binding(11) var<storage, read_write> TB: array<atomic<u32>>; // TRAC: the cutoffs and the peaks of the bins, A_z along the bottom' : ''}
 ${eos}
 ${lim}
+fn push(w: array<f32, 7>) -> f32 { return w[4] + 0.5 * (w[5] * w[5] + w[6] * w[6]); } // the total pressure across a face
 // the side of an EMF gradient by the mass flux across a face, weighted as in mhd.js (and Athena++): 1/2 + 1024 × its Courant number
 fn sq(x: f32) -> f32 { return x * x; } // (pow of a negative base is undefined in WGSL)
 fn upwind(flux: f32, density: f32, hd: f32, left: f32, right: f32) -> f32 {

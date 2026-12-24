@@ -495,9 +495,11 @@ stage will run on — in units with p_B = B²/2:
 ∂B/∂t = ∇ × (v × B − ηJ),   J = ∇ × B,   q = −κ₀ T^{5/2} b̂ (b̂·∇T), saturated
 ```
 
-- Finite volumes on a uniform grid: the primitive variables reconstructed linearly under the MC limiter, HLLD fluxes (Miyoshi &
-  Kusano 2005), the face field kept divergence-free to round-off by constrained transport with the upwinded edge EMFs of
-  Gardiner & Stone (2005), the side of each weighted as Athena++ does, SSP-RK2 in time.
+- Finite volumes on a uniform grid: the primitive variables reconstructed linearly under the MC limiter (but no slope of the
+  velocity across a cell pressed harder than its neighbors that would then be unable to expand: a single cold cell between two
+  flows swallowed them both, docs/architecture.md), HLLD fluxes (Miyoshi & Kusano 2005), the face field kept divergence-free to
+  round-off by constrained transport with the upwinded edge EMFs of Gardiner & Stone (2005), the side of each weighted as Athena++
+  does, SSP-RK2 in time.
 - The gas reaches the core only through its equation of state (`eos.js`: p(ρ, e), e(ρ, p), c_s², T, e(ρ, T), in JS and in WGSL),
   so that partly ionized hydrogen with optically thick losses can come in later, once, for the threads of stage 4 and the MHD.
 - Sources: uniform gravity, the pressure rebuilt about the hydrostatic balance; the optically thin losses of stage 4 and a heating
@@ -519,16 +521,17 @@ stage will run on — in units with p_B = B²/2:
 | Field loop of Gardiner & Stone (2005) after t = 2 | 61% of its magnetic energy on 64 × 32 | 128 × 64: the same energy as JS to 5 digits |
 | Orszag–Tang vortex at t = 0.5 | mass, momentum, energy kept to 10⁻¹³; point symmetry to 4·10⁻¹⁵ | 128²: ρ within 10⁻⁵; 0.4 s against 20 s in JS |
 | An atmosphere of 8 scale heights (β 0.003 at its top) after 5 sound times | at rest to 5·10⁻¹⁵ | to 2·10⁻⁶ |
-| Optically thin cooling from 3 MK, 600 s | the exact law to 10⁻⁶ | 2.89882 MK against 2.89906 |
+| Optically thin cooling from 3 MK, 600 s | the exact law to 10⁻⁶ | 2.89885 MK against 2.89906 |
 | Conduction along a field at 45° / across it | decays within 1.1% (32²) and 0.03% (64²) / keeps 0.993 and 0.997 of itself | 1.11% / 0.993 |
 | A static corona at β = 0.02 beside a 30 MK band (RKL2 at 128 stages), ~1450 steps | | the temperature kept to 7·10⁻⁶ |
 | Saturated conduction from 20 MK into a cold layer: steps aware of saturation against steps four times shorter | within 3·10⁻³ dex | |
 | The flare's atmosphere as a column with TRAC, 100 s (512 cells) / 20 s (256) | moves by 2.5% at most | T within 2·10⁻⁵ dex of JS |
 | An open top at 10 MK that lets heat out above 5 MK, 10 s | 5.00 MK (7.31 without) | 5.01 MK, within 10⁻³ dex |
-| Resistive decay of a force-free field over an e-folding time | within 0.3% (16 cells) and 0.04% (64); energy kept to 10⁻¹⁵ | within 0.001% (32); energy to 4·10⁻⁹ |
+| Resistive decay of a force-free field over an e-folding time | within 0.3% (16 cells) and 0.04% (64); energy kept to 10⁻¹⁵ | within 0.001% (32); energy to 3·10⁻⁸ |
 | GEM in a closed box (below), to t = 10 on 64 × 32 / to t = 5 on 128 × 64 | mass and energy kept to 2·10⁻¹⁵, no field through the walls, its mirror symmetries to 3·10⁻¹¹ | Ψ and J_z at the X line as JS to 6 digits |
 | 10:1 hydrogen and helium keeping half its losses, cooling from 3 MK, 600 s; heated by a map of them at 2 MK, a map as much again added at 300 s | the exact law to 10⁻⁶; 2 MK held to 10⁻⁵, then the ODE to 2·10⁻⁵ at 600 s | |
 | The prominence's arcade (below) in a box of 96 × 128 from 10 s before the heating at the feet to 10 s after | | T within 2·10⁻⁵ dex and v within 0.001 km/s of JS |
+| Flows meeting in one cell of cold gas that radiates their heat away, along 20 G: two streams of 10⁴ K at 100 km/s (cells of 39 km, 175 s) / a corona of 1 MK coming at 10 km/s at a sheet of one cell in balance with it (156 km, 20 min) | 13 cells of 7.0·10¹¹ cm⁻³ on average where two isothermal shocks give 12 of 7.6·10¹¹ / 3 cells, 1.08 of the density in balance | 13 cells as in JS / 3 cells, 1.23 of it |
 
 ∇·B stays at round-off throughout (10⁻¹⁵ in JS, 10⁻⁶ on the GPU).
 
@@ -633,6 +636,10 @@ Plasmoids ride the sheet above; below, the reconnected loops fill with plasma ev
   the corona only and TRAC spreads the transition region (a column of 2048 cells then holds 150 s); and with saturated
   conduction the upward jet piled 70 MK of plasma against the open top until it let the heat out as Ruan et al.'s does.
   (256 RKL2 stages a step broke down under the evaporation while the background still drifted; 128 hold.)
+- The runs of the table predate a fix of the core found with the prominence below: a single cold cell at rest on the grid between
+  two flows swallowed them both. The 512² run, carried on from 120 to 140 s with the fix, keeps the reconnected flux, the
+  evaporation, the loops and the GOES flux within 1%; carried on with the old core it moves them by up to 0.5%, as the plasmoids
+  make any two runs differ.
 - With TRAC more of the chromosphere comes up into the loops, as unresolved transition regions are known to hold it back (Bradshaw
   & Cargill 2013): on 2048² the loops get 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reaches C6.6 at 150 s instead of C3.5.
   The run without TRAC also had the earlier heating, in every row, the transition region's too, scaled by (n/n₀)², from an
@@ -719,11 +726,18 @@ lines in the plane in white, bent into dips where they cross the sheet.*
 - TRAC decides when. Without it the transition regions at the feet, unresolved at 39 km, evaporate less (the corona 20 Mm up
   1.3–1.4·10⁹ cm⁻³ at 36–50 min against 2.0–2.5·10⁹ with it), so the loops condense 40 minutes later (113 min against 72) and take
   up mass half as fast (500 against 930 g cm⁻¹ min⁻¹). Xia et al., without TRAC on a grid like ours, lie between the two: their
-  onset at 84 min, their growth at 519 like our run without TRAC. The check below shows which is right: without TRAC a field line
-  of this arcade, its cells shrinking, converges on what TRAC gives on the coarsest.
+  onset at 84 min, their growth at 519 like our run without TRAC. For the onset and the density of the evaporated corona the check
+  below shows which is right: without TRAC a field line of this arcade, its cells shrinking, converges on what TRAC gives on the
+  coarsest. The mass has less behind it (below).
 - With TRAC the prominence converges with the grid: 156, 78 and 39 km give the onset at 72–73 min, 1.09–1.15·10⁵ g cm⁻¹ at 143
-  min, a growth of 860–930 g cm⁻¹ min⁻¹ and dips of 1.5–1.7 Mm; how far it leans (4–18°) and where its foot ends vary from run to
+  min, a growth of 860–930 g cm⁻¹ min⁻¹ and dips of 1.6–1.7 Mm; how far it leans (6–18°) and where its foot ends vary from run to
   run.
+- The runs of the table predate a fix of the core: a single cold cell at rest on the grid between two flows swallowed them both
+  (docs/architecture.md). The run on 156 km cells, repeated with the fix, is the same in every digit until the first condensation
+  at 72 min and keeps its answer after it: at 143 min its mass, extent, width and temperature within 0.2%, the growth 4700 / 860 g
+  cm⁻¹ min⁻¹ against 4600 / 860, the lean 6° against 4°. What went is the defect: at 74–79 min 7–16 rows of the young sheet had
+  been one cell wide, the gas pressure in them up to 40 times that beside; now it is 3 rows at most and twice at most. In the last
+  states of the runs on 78 and 39 km with TRAC the fix would act in no cell.
 - The whole arcade lets the sheet lean: as it grows heavier, β at its top passes 1 and it tilts and drifts a few Mm off the
   neutral line; Xia et al.'s half box, mirrored about the line, kept theirs upright. Without TRAC the condensation came as thin
   threads along the field, some sliding down the loops to the feet as rain.
@@ -736,29 +750,44 @@ lines in the plane in white, bent into dips where they cross the sheet.*
 run condenses first, in 1D with the threads of stage 4 (`thread.js`): its length in 3D (88 Mm), gravity along it, the same heating
 maps, chromosphere, corona and helium, with and without TRAC on cells of 39 km down to 2.5 km.
 
-| Cells | First condensation, TRAC on / off | Density at the apex at 30 / 60 min, without TRAC |
-|---|---|---|
-| 39 km | 72 / 104 min | 1.57 / 1.87·10⁹ cm⁻³ |
-| 20 km | 73 / 84 min | 1.69 / 2.42·10⁹ |
-| 10 km | 72 / 77 min | 1.89 / 2.82·10⁹ |
-| 5 km | 72 / 73 min | 2.01 / 3.07·10⁹ |
-| 2.5 km | — / 72 min | 2.06 / 3.17·10⁹ |
-| with TRAC, every cell size above | 72–73 min | 2.04–2.08 / 3.17–3.20·10⁹ |
+| Cells | First condensation, TRAC on / off | Density at the apex at 30 / 60 min, without TRAC | Condensed on the line by 143 min, TRAC on / off |
+|---|---|---|---|
+| 39 km | 72 / 104 min | 1.57 / 1.87·10⁹ cm⁻³ | 9.0 / 4.7·10⁻⁵ g cm⁻² |
+| 20 km | 73 / 84 min | 1.69 / 2.42·10⁹ | 9.1 / 6.8·10⁻⁵ |
+| 10 km | 72 / 77 min | 1.89 / 2.82·10⁹ | 9.2 / 7.8·10⁻⁵ |
+| 5 km | 72 / 73 min | 2.01 / 3.07·10⁹ | 9.2 / 8.8·10⁻⁵ |
+| 2.5 km | — / 72 min | 2.06 / 3.17·10⁹ | — / stopped at 86 min |
+| with TRAC, every cell size above | 72–73 min | 2.04–2.08 / 3.17–3.20·10⁹ | 9.0–9.2·10⁻⁵ |
 
 Without TRAC the line converges on what TRAC gives on the coarsest cells: its onset 104 → 84 → 77 → 73 → 72 min, its lag behind
 TRAC's shrinking about 2.5 times with each halving of the cells, and the evaporated density with it; with TRAC nothing moves with
-the cells, though even 2.5 km cells leave the transition region unresolved below ~50 kK by TRAC's own criterion. The line behaves
-as its place in the arcade does — with TRAC it condenses at 72 min as the 2.5D run does, without TRAC at 104 min against 113 — so
-the 2.5D run with TRAC gives the formation of this setup on 39 km cells, and runs without TRAC on such cells — likely Xia et al.'s
-too, whose 84 min the line gives on 20 km cells — under-evaporate the chromosphere and condense late.
+the cells, though even 2.5 km cells leave the transition region unresolved below ~50 kK by TRAC's own criterion. The mass that
+condenses follows more slowly: by 143 min 4.7 → 6.8 → 7.8 → 8.8·10⁻⁵ g cm⁻² on 39, 20, 10 and 5 km cells against 9.0–9.2 with
+TRAC, and its growth from 120 to 150 min 5.8 → 7.3 → 8.5 → 9.4·10⁻⁷ g cm⁻² min⁻¹ against 9.4–9.7. On 2.5 km cells it is 4.4·10⁻⁵
+at 86 min, 14 minutes after the onset, where that run stops, as with TRAC (4.3–4.4).
+
+What this shows, and what it does not: the line behaves as its place in the arcade does (with TRAC it condenses at 72 min as the
+2.5D run does, without TRAC at 104 min against 113), so the time at which the 2.5D prominence forms with TRAC on 39 km cells, and
+the density of the corona it forms from, are those of a resolved transition region. Its mass, 1.15·10⁵ g cm⁻¹ at 143 min, rests on
+less: on the mass of this one line, of which TRAC on 39 km cells gives 3% more than the finest run without it, and on the runs
+with TRAC on 156, 78 and 39 km cells agreeing among themselves. No run in 2.5D without TRAC has cells fine enough to test it.
+
+That unresolved transition regions hold the evaporation back is known. In the loop of 180 Mm of Johnston et al. (2019) the cycles
+of evaporation and condensation do not start on cells of 62 km and coarser there, take too long on finer ones (still ~20% off on
+10 km) and converge on 2 km; and Zhou et al. (2021), two of the three authors of the runs of 2012 among them, count those runs
+among the ones that did not resolve it and so underestimated the evaporation. That they also condensed late is our reading:
+without TRAC the line gives their 84 min on 20 km cells. In a plane Zhou et al. saw nothing condense without TRAC even on cells of
+~10 km and argued that planes need finer cells than lines; this arcade does condense without TRAC on 39 km, 9 minutes after its
+line.
 
 On 5 km cells without TRAC (only there) everything that condensed ended in the single cell at the apex, 10¹⁴ cm⁻³ at the floor and
 400 times the pressure around it. The scheme was at fault, not the physics. Two cold shells of 1.8·10¹¹ cm⁻³ met in that cell at
 41 km/s each, against a sound of 15; the slope of the velocity across it turned its faces inward, its own pressure dropped out of
 the fluxes, and from then on it took in all that flowed at it. `thread.js` gives such a cell no slope now: restarted 20 s before
-the meeting, the run builds the slab between two isothermal shocks that it should (2.0·10¹² cm⁻³), which rebounds and settles, and
-at 80 min its condensation, 0.8 Mm of 2.1·10¹¹ cm⁻³, lies between those on 10 and 2.5 km cells; `npm run checks` has two cold
-streams meeting so. The table is from before the fix: on 39 and 20 km the fixed code gives its numbers again, and on 5 km it would
+the meeting, the run builds the slab between two isothermal shocks that it should (2.0·10¹² cm⁻³), which rebounds, settles and
+grows into an even layer, 1.6 Mm of 2.4–2.6·10¹¹ cm⁻³ at 150 min; `npm run checks` has two cold streams meeting so. The mass on 5
+km cells without TRAC in the table is from this restart, the rest of the table from before the fix. Repeated with it, the runs on
+39 and 20 km cells, with TRAC and without, and that on 10 km without it come out the same in every digit, and on 5 km it would
 have acted in no cell in the two minutes before the shells met.
 
 ***Limits of the prominence*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): 2.5D, a sheet whose

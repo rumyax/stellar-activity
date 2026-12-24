@@ -294,6 +294,17 @@ where the sound and Alfvén speeds meet along the field. `set(state, potential)`
 field as the curl of a vector potential so that ∇·B = 0 to round-off. The equation of state is all the core knows of the gas:
 `eos.js` gives p(ρ, e), e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as WGSL, so other gases plug in without touching the core.
 
+Where flows converge on a cell, the slope of the normal velocity moves its faces inward, at v against its middle, while HLLD lets
+the cell's total pressure P = p + b_t²/2 move them outward at (P − P*)/(ρ(v + c_f)) at most (P* the pressure around it, c_f the
+faster of the fast speeds of the two sides). A cell pressed harder than both its neighbors that could not expand so even at P =
+2P*, that is with 2ρv(v + c_f) > P, gets no slope in its normal velocity. With the slope, a single cold cell at rest on the grid
+between two flows, radiating the heat of their collision away, swallowed them both: two streams of 10⁴ K ended in one cell, 12
+times too dense, where they now build the slab of two isothermal shocks. Both halves of the condition count. A threshold in the
+cell's own speed of sound, which is enough in thread.js, left the trap open in a strong field: at half that speed a sheet of one
+cell under a slow flow of hot gas still grew 2.4–2.8 times too dense in 20 minutes (`checks.js` holds both cases). And without the
+maximum of the pressure ordinary shocks, inside which it is monotonic, lost their slopes too: the error of one along a strong
+field grew 2.5 times.
+
 Gravity is uniform (`gravity`, code units); along it the pressure is rebuilt about the trapezoidal hydrostatic balance, as in
 thread.js, and the source uses the same ρ of the cell, so that a stratified atmosphere stays at rest to round-off (HLLD keeps
 the stationary contact between two such states exactly). A `hydrostatic` boundary is a closed wall with the atmosphere continued

@@ -188,10 +188,22 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
         w[0] = rho[c]; w[1] = vel[d][c]; w[2] = vel[t1][c]; w[3] = vel[t2][c]; w[4] = pr[c]; w[5] = cb[t1][c]; w[6] = cb[t2][c];
     };
     const wm = new Float64Array(7), w0 = new Float64Array(7), wp = new Float64Array(7);
+    // where flows converge on a cell, the slope of the normal velocity moves its faces inward, at v against its middle, while the
+    // fluxes let its total pressure P = p + b_t²/2 move them outward at (P − P*) / (ρ (v + c_f)) at most (S_M in hlld; P* is the
+    // pressure around it, c_f the faster of the two sides). A cell pressed harder than both its neighbors that could not expand
+    // even at P = 2P* gets no such slope: a single cold cell between two flows, the heat of its compression radiated away, would
+    // swallow them both without end. Inside an ordinary shock the pressure is monotonic, so the shock keeps its slopes
+    const push = w => w[4] + 0.5 * (w[5] ** 2 + w[6] ** 2);
+    const held = (c, d) => {
+        const P = push(w0), v = -slope[1] / 2, sd = s[d];
+        if (P <= push(wm) || P <= push(wp)) return false;
+        return 2 * w0[0] * v * (v + Math.max(fast(wm, cb[d][c - sd]), fast(w0, cb[d][c]), fast(wp, cb[d][c + sd]))) > P;
+    };
     const face = (c, d, high, w) => { // the reconstructed state of cell c at its high (or low) face along d
         const sd = s[d];
         state(c - sd, d, wm); state(c, d, w0); state(c + sd, d, wp);
         for (let q = 0; q < 7; q++) slope[q] = limit2(w0[q] - wm[q], wp[q] - w0[q]);
+        if (slope[1] < 0 && held(c, d)) slope[1] = 0;
         if (gravity[d]) { // p about the balance p_{i+1} − p_i = (ρ_i + ρ_{i+1}) g h / 2: its slope the weight of the cell plus the limited departure
             const gh = gravity[d] * h[d], up = wp[4] - w0[4] - (w0[0] + wp[0]) * gh / 2, down = wm[4] - w0[4] + (wm[0] + w0[0]) * gh / 2;
             slope[4] = w0[0] * gh + limit2(-down, up);
