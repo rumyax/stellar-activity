@@ -158,8 +158,8 @@ Each stage ends with a report checked against observations or the literature.
    HLLD (Miyoshi & Kusano 2005), constrained transport (Gardiner & Stone 2005), SSP-RK2, 1–3D, with the ideal gas and the
    standard tests (done 2026-12-21); (b) the same in WGSL, checked against it (done 2026-12-22: 105 ns a cell-step on the
    integrated GPU, ~100 times JS); (c) the sources — gravity with walls in hydrostatic balance and optically thin losses with
-   heating, anisotropic conduction by RKL2 with saturation, resistivity (all done 2026-12-22, in both cores; B0 splitting
-   left until a problem needs it); (d) the GEM challenge (done 2026-12-22): a conducting wall, and the EMFs upwinded with
+   heating, anisotropic conduction by RKL2 with saturation, resistivity (all done 2026-12-22, in both cores);
+   (d) the GEM challenge (done 2026-12-22): a conducting wall, and the EMFs upwinded with
    Athena++'s weights (a hard choice by the sign of a mass flux that vanishes by symmetry broke the problem's mirror
    symmetries at 10⁻⁵ within ten steps; now 10⁻¹¹). At η = 0.005 the reconnected flux converges on 256 × 128 to 1024 × 512
    (0.426 at t = 30 and 0.511 at t = 40 on the finest, within 0.6% on the coarsest) and the electric field at the X line is
@@ -190,8 +190,10 @@ Each stage ends with a report checked against observations or the literature.
    transition region and underestimated the evaporation, two of their authors have written themselves (Zhou et al. 2021). The
    mass of the prominence rests on less, that line and the agreement of the grids with TRAC. That check brought a defect to
    light, a single cold cell at rest between two flows swallowing them both, which both cores had too; it is gone from them (done
-   2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer; (g) the
-   eruption.
+   2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer. Before the
+   eruption, whose field holds up to a thousand times the pressure of the corona, the internal energy got an equation of its own
+   where that is so, for the total energy gave the gas all that the grid smears off the field (done 2026-12-24,
+   [architecture.md](architecture.md)); (g) the eruption.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising
@@ -206,10 +208,9 @@ Each stage ends with a report checked against observations or the literature.
 - Node 22+, ES modules, no dependencies, worker threads, typed arrays, cgs inside. The views and the videos are made with Node and
   ffmpeg; the report pages are self-contained HTML with their charts and pictures inside.
 - The GPU through WebGPU (WGSL): the same kernels on the laptop's integrated GPU and on rented NVIDIA cards through Vulkan; for now
-  in headless Chrome, served by a small Node script. Single precision only: enough for the flare's corona at β ≈ 0.01–0.02
-  once nothing iterates on the total energy (the super steps of conduction carry its change); a thinner corona may still need
-  B0 splitting and an internal energy equation. Shaderous (2026) runs WebGPU hydrodynamics and MHD in single precision
-  through hundreds of tests. Fallback: CUDA, or AthenaK.
+  in headless Chrome, served by a small Node script. Single precision only: enough at any β, since the state holds the internal
+  energy and not the total, of which the heat of a low-β corona is a rounding. Shaderous (2026) runs WebGPU hydrodynamics and MHD
+  in single precision through hundreds of tests. Fallback: CUDA, or AthenaK.
 - Data: the radiative loss function and the EUV responses by analytic fits, nothing to download. Optional: synoptic
   magnetograms (HMI, GONG) for a data-driven Sun.
 

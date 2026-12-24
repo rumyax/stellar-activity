@@ -226,3 +226,30 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
     console.log(`  flows meeting in one cold cell: two streams of 10⁴ K build ${a.cells} cells of ${(a.top / 100).toFixed(2)}·10¹¹ cm⁻³ at most (JS ${b.cells} of ${(b.top / 100).toFixed(2)}); a sheet of one cell under a corona coming at 10 km/s becomes ` +
         `${c.cells} cells of ${c.over.toFixed(2)} of the density in balance at most (JS ${d.cells} of ${d.over.toFixed(2)})`);
 }
+
+// plasma of 1 MK and 10⁹ cm⁻³ in a strong field, in single precision: the force-free field of checks.js carried 100 Mm across the grid,
+// and the periodic flux ropes A_z ∝ cos kx + cos ky, B_z = k A_z of 100 G in balance, flying obliquely over cells of 0.78 Mm at 220 km/s
+// for 100 s (taken from the total energy, the pressure broke them down within a minute): the temperature must stay 1 MK. And a
+// force-free sheet at β = 0.02 that only the grid reconnects, alone and with a field twice as strong along it: the energy that the
+// field loses must be found in the flow and in the heat
+{
+    const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature }), v = 2e7 / cu.velocity, B = 100 / cu.field;
+    const flown = async (m, time) => { const device = await mhdDevice(m), run = await device.run(time); await device.pull(); await device.close(); return run; };
+    const temperatures = m => { const out = []; for (let j = 0; j < m.n[1]; j++) for (let i = 0; i < m.n[0]; i++) out.push(m.value(m.pr, i, j) / m.value(m.rho, i, j)); return out.sort((a, b) => a - b); };
+    const wave = 2.5, k = 2 * Math.PI / wave, turning = mhd({ cells: [32], extent: [wave], eos: ceos });
+    turning.set(x => ({ rho: 1, p: 1, vx: v, by: B * Math.sin(k * x), bz: B * Math.cos(k * x) }));
+    await flown(turning, 4 * wave / v);
+    const L = 5, q = 2 * Math.PI / L, az = (x, y) => B / q / 2 * (Math.cos(q * x) + Math.cos(q * y)), ropes = mhd({ cells: [64, 64], extent: [L, L], eos: ceos });
+    ropes.set((x, y) => ({ rho: 1, p: 1, vx: v, vy: v / 2, bz: q * az(x, y) }), (x, y) => [0, 0, az(x, y)]);
+    const flight = await flown(ropes, 100 / cu.time), Tr = temperatures(ropes), Tt = temperatures(turning);
+    const w = 0.5, Lx = 25.6, Ly = 12.8, found = [];
+    for (const guide of [0, 2]) {
+        const sheet = mhd({ cells: [128, 64], extent: [Lx, Ly], boundary: ['periodic', 'wall', 'periodic'] });
+        sheet.set((x, y) => ({ rho: 1, p: 0.01, bz: Math.hypot(guide, 1 / Math.cosh((y - Ly / 2) / w)) }), (x, y) => [0, 0, w * Math.log(Math.cosh((y - Ly / 2) / w)) + 0.1 * Math.cos(2 * Math.PI * (x - Lx / 2) / Lx) * Math.cos(Math.PI * (y - Ly / 2) / Ly)]);
+        const field = () => sheet.total(c => 0.5 * (sheet.cb[0][c] ** 2 + sheet.cb[1][c] ** 2 + sheet.cb[2][c] ** 2)), energy = () => sheet.total(c => sheet.en[c]), field0 = field(), energy0 = energy();
+        await flown(sheet, 30);
+        found.push(`${(100 * (1 + (energy() - energy0) / (field0 - field()))).toFixed(0)}% of the ${(field0 - field()).toFixed(3)}`);
+    }
+    console.log(`  strong field: carried 100 Mm, a force-free field of 100 G leaves 1 MK at ${Tt[0].toFixed(4)}–${Tt.at(-1).toFixed(4)} MK; ropes of 100 G flying obliquely for 100 s, ${flight.steps} steps: ${Tr[0].toFixed(3)}–${Tr.at(-1).toFixed(3)}, the median ${Tr[Tr.length >> 1].toFixed(4)}; ` +
+        `the flow and the heat get ${found[0]} that the field of a sheet torn by the grid loses, ${found[1]} with a field along it`);
+}

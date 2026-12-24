@@ -40,7 +40,7 @@ const picture = () => {
     return [T, n, az];
 };
 
-// the state of the core as the GPU holds it (float32): ρ, ρv, E, B; the snapshot before kept as state-previous.bin
+// the state of the core in float32: ρ, ρv, E, B; the snapshot before kept as state-previous.bin
 const arrays = () => [m.rho, ...m.mom, m.en, ...m.B];
 const save = time => {
     for (const name of ['state.bin', 'state.json']) if (existsSync(join(dir, name))) renameSync(join(dir, name), join(dir, name.replace('state', 'state-previous')));

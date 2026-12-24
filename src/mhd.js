@@ -9,7 +9,8 @@ import { k as boltzmann } from './constants.js';
 // & Stone (2005), the SSP-RK2 step. The equation of state is plugged in (eos.js). Boundaries per axis: periodic, outflow, wall
 // (closed and perfectly conducting, the field along it), or hydrostatic (closed, with the atmosphere continued in balance under
 // gravity). Uniform gravity, with the pressure reconstructed about the local hydrostatic balance along it so that a stratified
-// atmosphere stays at rest to round-off.
+// atmosphere stays at rest to round-off. The internal energy is what the total leaves, but where the field or the flow holds many
+// times more it follows an equation of its own, outside shocks and thin current sheets (`share`).
 // Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, n_e n_H Λ(T) of fully ionized hydrogen with or
 // without helium) and heating in physical units (units.js), implicitly in each cell after the step, the temperature kept above
 // a floor. Spitzer conduction along the field
@@ -25,7 +26,7 @@ import { k as boltzmann } from './constants.js';
 
 const ghosts = 2;
 
-export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], courant = 0.4, limiter = 'mc', floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], radiation = null, conduction = null, resistivity = 0, open = null, start = 0 }) => {
+export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], courant = 0.4, limiter = 'mc', floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], radiation = null, conduction = null, resistivity = 0, open = null, start = 0, share = 0.125 }) => {
     const n = [cells[0], cells[1] ?? 1, cells[2] ?? 1], L = [extent[0], extent[1] ?? 1, extent[2] ?? 1];
     const active = n.map(v => v > 1), g = active.map(a => a ? ghosts : 0), N = n.map((v, d) => v + 2 * g[d]), h = n.map((v, d) => L[d] / v);
     const s = [1, N[0] + 1, (N[0] + 1) * (N[1] + 1)], size = s[2] * (N[2] + 1);
@@ -36,7 +37,8 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const cb = [0, 1, 2].map(d => active[d] ? field() : B[d]); // the field at cell centers
     const vel = triple(), pr = field();
     const rho0 = field(), mom0 = triple(), en0 = field(), B0 = triple();
-    const F = [0, 1, 2].map(d => active[d] ? { rho: field(), m: triple(), en: field(), b: triple() } : null);
+    const F = [0, 1, 2].map(d => active[d] ? { rho: field(), m: triple(), en: field(), b: triple(), v: field(), e: field() } : null); // and the velocity at the face, the internal energy per mass that crosses it
+    const own = field(), own0 = field(); // the internal energy by its own equation, after a stage and at the start of the step
     const E = triple(), Ec = triple(); // EMFs on the edges along each direction, and −v × B at cell centers
     let time = start; // (code units)
 
@@ -119,7 +121,7 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     };
 
     // HLLD between two states along a direction, the normal field bn given; l, r: [ρ, vn, vt1, vt2, p, bt1, bt2]; out: the fluxes
-    // of [ρ, mn, mt1, mt2, E, bt1, bt2]
+    // of [ρ, mn, mt1, mt2, E, bt1, bt2]; returns the velocity at the face
     const U = new Float64Array(7), UL = new Float64Array(7), UR = new Float64Array(7), FL = new Float64Array(7), FR = new Float64Array(7);
     const conserved = (w, bn, u) => {
         u[0] = w[0]; u[1] = w[0] * w[1]; u[2] = w[0] * w[2]; u[3] = w[0] * w[3];
@@ -138,14 +140,17 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const hlld = (l, r, bn, out) => {
         conserved(l, bn, UL); conserved(r, bn, UR); physical(l, UL, bn, FL); physical(r, UR, bn, FR);
         const cf = Math.max(fast(l, bn), fast(r, bn)), sl = Math.min(l[1], r[1]) - cf, sr = Math.max(l[1], r[1]) + cf;
-        if (sl >= 0) { out.set(FL); return; }
-        if (sr <= 0) { out.set(FR); return; }
+        if (sl >= 0) { out.set(FL); return l[1]; }
+        if (sr <= 0) { out.set(FR); return r[1]; }
         const ptl = l[4] + 0.5 * (bn * bn + l[5] ** 2 + l[6] ** 2), ptr = r[4] + 0.5 * (bn * bn + r[5] ** 2 + r[6] ** 2);
         const dl = (sl - l[1]) * l[0], dr = (sr - r[1]) * r[0];
         const sm = (dr * r[1] - dl * l[1] - ptr + ptl) / (dr - dl), pt = (dr * ptl - dl * ptr + dl * dr * (r[1] - l[1])) / (dr - dl);
         // a contact outside the fan or a total pressure that is not positive (the wave speeds too poor an estimate, in violent flows)
         // would give star states of negative density: the HLL flux instead
-        if (!(sm > sl && sm < sr && pt > 0)) { for (let q = 0; q < 7; q++) out[q] = (sr * FL[q] - sl * FR[q] + sl * sr * (UR[q] - UL[q])) / (sr - sl); return; }
+        if (!(sm > sl && sm < sr && pt > 0)) {
+            for (let q = 0; q < 7; q++) out[q] = (sr * FL[q] - sl * FR[q] + sl * sr * (UR[q] - UL[q])) / (sr - sl);
+            return out[0] / (out[0] > 0 ? l[0] : r[0]);
+        }
         // the star states on each side
         const star = (w, u, sx, out7) => {
             const rs = w[0] * (sx - w[1]) / (sx - sm), den = w[0] * (sx - w[1]) * (sx - sm) - bn * bn;
@@ -163,8 +168,8 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
         const [lv1, lv2, lb1, lb2, lvb] = star(l, UL, sl, SL), [rv1, rv2, rb1, rb2, rvb] = star(r, UR, sr, SR);
         const ql = Math.sqrt(SL[0]), qr = Math.sqrt(SR[0]), sign = Math.sign(bn), ssl = sm - Math.abs(bn) / ql, ssr = sm + Math.abs(bn) / qr;
         const flux = (f, s1, u1, ux) => { for (let q = 0; q < 7; q++) out[q] = f[q] + s1 * (u1[q] - ux[q]); };
-        if (sl <= 0 && ssl >= 0) { flux(FL, sl, SL, UL); return; }
-        if (ssr <= 0 && sr >= 0) { flux(FR, sr, SR, UR); return; }
+        if (sl <= 0 && ssl >= 0) { flux(FL, sl, SL, UL); return sm; }
+        if (ssr <= 0 && sr >= 0) { flux(FR, sr, SR, UR); return sm; }
         // the double-star states
         const v1 = (ql * lv1 + qr * rv1 + (rb1 - lb1) * sign) / (ql + qr), v2 = (ql * lv2 + qr * rv2 + (rb2 - lb2) * sign) / (ql + qr);
         const b1 = (ql * rb1 + qr * lb1 + ql * qr * (rv1 - lv1) * sign) / (ql + qr), b2 = (ql * rb2 + qr * lb2 + ql * qr * (rv2 - lv2) * sign) / (ql + qr);
@@ -176,6 +181,7 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
             U[0] = SR[0]; U[1] = SR[0] * sm; U[2] = SR[0] * v1; U[3] = SR[0] * v2; U[4] = SR[4] + qr * (rvb - vbb) * sign; U[5] = b1; U[6] = b2;
             for (let q = 0; q < 7; q++) out[q] = FR[q] + ssr * U[q] - (ssr - sr) * SR[q] - sr * UR[q];
         }
+        return sm;
     };
 
     // the fluxes across the faces normal to d, over the faces of the active cells and one layer beyond them across d
@@ -216,9 +222,10 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
         range[d] = [g[d], g[d] + n[d] + 1];
         each(range[0], range[1], range[2], c => {
             face(c - sd, d, true, wl); face(c, d, false, wr);
-            hlld(wl, wr, B[d][c], out);
+            const v = hlld(wl, wr, B[d][c], out), up = out[0] > 0 ? wl : wr;
             f.rho[c] = out[0]; f.m[d][c] = out[1]; f.m[t1][c] = out[2]; f.m[t2][c] = out[3]; f.en[c] = out[4];
             f.b[t1][c] = out[5]; f.b[t2][c] = out[6]; f.b[d][c] = 0;
+            f.v[c] = v; f.e[c] = eos.energy(up[0], up[4]) / up[0];
         });
     };
 
@@ -249,11 +256,12 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const stage = (dt, keep) => {
         fill();
         primitives();
+        if (share > 0 && keep === 0) { curls(); watch(); } // once a step: a shock crosses less than half a cell in it, and the cells beside it are taken too
         for (let d = 0; d < 3; d++) if (active[d]) fluxes(d);
         for (let e = 0; e < 3; e++) if (active[(e + 1) % 3] && active[(e + 2) % 3]) emf(e, dt);
         const mix = (a, a0, c, rate) => { a[c] = keep * a0[c] + (1 - keep) * (a[c] + dt * rate); };
         each(...inner, c => {
-            let dr = 0, dm0 = 0, dm1 = 0, dm2 = 0, de = 0;
+            let dr = 0, dm0 = 0, dm1 = 0, dm2 = 0, de = 0, inflow = 0, div = 0;
             const db = [0, 0, 0];
             for (let d = 0; d < 3; d++) {
                 if (!active[d]) continue;
@@ -261,7 +269,11 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
                 dr -= (f.rho[up] - f.rho[c]) * k; dm0 -= (f.m[0][up] - f.m[0][c]) * k; dm1 -= (f.m[1][up] - f.m[1][c]) * k;
                 dm2 -= (f.m[2][up] - f.m[2][c]) * k; de -= (f.en[up] - f.en[c]) * k;
                 for (let q = 0; q < 3; q++) if (!active[q]) db[q] -= (f.b[q][up] - f.b[q][c]) * k;
+                inflow -= (f.rho[up] * f.e[up] - f.rho[c] * f.e[c]) * k; div += (f.v[up] - f.v[c]) * k;
             }
+            const e = eos.energy(rho[c], pr[c]); // ∂e/∂t = −∇·(e v) − p ∇·v
+            if (keep === 0) own0[c] = e;
+            own[c] = keep * own0[c] + (1 - keep) * (e + dt * (inflow - pr[c] * div));
             dm0 += rho[c] * gravity[0]; dm1 += rho[c] * gravity[1]; dm2 += rho[c] * gravity[2];
             de += mom[0][c] * gravity[0] + mom[1][c] * gravity[1] + mom[2][c] * gravity[2];
             mix(rho, rho0, c, dr); mix(mom[0], mom0[0], c, dm0); mix(mom[1], mom0[1], c, dm1); mix(mom[2], mom0[2], c, dm2); mix(en, en0, c, de);
@@ -278,7 +290,82 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
                 mix(B[d], B0[d], c, rate);
             });
         }
+        if (share > 0) settle();
     };
+
+    // The pressure at strong field. What the total energy leaves the gas holds whatever the grid smears off the field and the flow
+    // as it carries them: a force-free field that turns once in 32 cells loses 1.3% of its energy with each such length it moves,
+    // at β = 10⁻³ nine times the heat of the gas. So where the gas pressure is less than `share` of the magnetic and kinetic energy
+    // of the cell or a neighbor, the internal energy follows its own equation, ∂e/∂t = −∇·(e v) − p ∇·v, and the total follows it
+    // (the dual energy of Bryan et al. 1995). But not where energy is truly lost to heat, in and beside a cell
+    // - in a shock across the field, by the compression: as a weak shock it would turn Δv³/4c_f per mass to heat, more than about
+    //   a hundredth of what the gas has, (Δv/c_s)² Δv/c_f > 0.01, and more than the grid smears meanwhile, 0.27 θ⁴ of the energy
+    //   of a field that turns by θ a cell for each cell it crosses (measured), so ρΔv³ > 1.6 B² θ⁴ |v|;
+    // - in a shock along the field: the flow runs into itself and the pressure changes, beyond the weight of the gas, along the
+    //   field line (across it a pressure held by the field may jump without a shock);
+    // - in a current sheet as thin as the grid keeps one: the current changes within a few cells, h² |∇²J| > 0.2 |∇B|, as it does
+    //   in a sheet of half-width under 3 cells whatever the field along it, and in a field that turns smoothly only if it turns
+    //   within some 15 cells; and not at a null of the field, where |∇B| is large and the current that noise makes there small.
+    //   Its field, |∇B| h, must also weigh against the gas, (|∇B| h)² > 0.01 p.
+    // `watch` finds these by differences across each cell at the start of a step; `settle` sets the energy after each stage. All is
+    // judged by pressures: the zero of the internal energy, which for a gas being ionized is a choice, must not matter
+    const narrow = Math.min(...h.filter((_, d) => active[d])), lossy = new Uint8Array(size), strong = field(), curl = triple();
+    const inside = c => { const i = c % s[1], j = Math.floor(c / s[1]) % (N[1] + 1), k = Math.floor(c / s[2]); return i >= inner[0][0] && i < inner[0][1] && j >= inner[1][0] && j < inner[1][1] && k >= inner[2][0] && k < inner[2][1]; };
+    const curls = () => each(...widened(1, -1), c => { // ∇ × B of the cell field, in the cells and one ring of ghosts
+        for (let e = 0; e < 3; e++) curl[e][c] = 0;
+        for (let d = 0; d < 3; d++) {
+            if (!active[d]) continue;
+            const d1 = (d + 1) % 3, d2 = (d + 2) % 3, k = 0.5 / h[d];
+            curl[d2][c] += (cb[d1][c + s[d]] - cb[d1][c - s[d]]) * k;
+            curl[d1][c] -= (cb[d2][c + s[d]] - cb[d2][c - s[d]]) * k;
+        }
+    });
+    const watch = () => each(...widened(1, -1), c => {
+        const bx = cb[0][c], by = cb[1][c], bz = cb[2][c], b2 = bx * bx + by * by + bz * bz, a2 = eos.sound2(rho[c], pr[c]), b = [bx, by, bz];
+        let most = 0.5 * (rho[c] * (vel[0][c] ** 2 + vel[1][c] ** 2 + vel[2][c] ** 2) + b2), around = 0;
+        let div = 0, change = 0, steep = 0, smear = 0, inverse = 0, push = 0, meet = 0; // the last two along the field, times |B| and B²
+        for (let d = 0; d < 3; d++) {
+            if (!active[d]) continue;
+            const m = c - s[d], p = c + s[d], k = 0.5 / h[d];
+            const dv = [vel[0][p] - vel[0][m], vel[1][p] - vel[1][m], vel[2][p] - vel[2][m]], db = [cb[0][p] - cb[0][m], cb[1][p] - cb[1][m], cb[2][p] - cb[2][m]];
+            const turn = db[0] ** 2 + db[1] ** 2 + db[2] ** 2, before = cb[0][m] ** 2 + cb[1][m] ** 2 + cb[2][m] ** 2, after = cb[0][p] ** 2 + cb[1][p] ** 2 + cb[2][p] ** 2;
+            div += dv[d] * k;
+            change += dv[0] ** 2 + dv[1] ** 2 + dv[2] ** 2;
+            steep += turn * k * k;
+            smear += Math.max(Math.abs(vel[d][m]), Math.abs(vel[d][p])) * turn * turn;
+            inverse += (b[d] / h[d]) ** 2;
+            push += b[d] * ((pr[p] - pr[m]) * k - rho[c] * gravity[d]);
+            meet += b[d] * (b[0] * dv[0] + b[1] * dv[1] + b[2] * dv[2]) * k;
+            around = Math.max(around, before, after);
+            most = Math.max(most, 0.5 * (rho[m] * (vel[0][m] ** 2 + vel[1][m] ** 2 + vel[2][m] ** 2) + before), 0.5 * (rho[p] * (vel[0][p] ** 2 + vel[1][p] ** 2 + vel[2][p] ** 2) + after));
+        }
+        const loss = -2 * narrow * div, length = inverse > 0 ? 2 / Math.sqrt(inverse) : 0; // across the cell: the compression; the way along the field, over |B|
+        const across = loss > 0 && change * loss > 0.01 * a2 * Math.sqrt(a2 + b2 / rho[c]) + (around > 0 ? 0.1 * smear / (around * rho[c]) : 0);
+        const along = b2 > 0 && -meet * length > 0.1 * Math.sqrt(a2 * b2) && Math.abs(push) * length > 0.2 * pr[c];
+        let bend = 0; // |h² ∇²J|²
+        if (narrow ** 2 * steep > 0.01 * pr[c] && inside(c)) for (let e = 0; e < 3; e++) {
+            let sum = 0;
+            for (let d = 0; d < 3; d++) if (active[d]) sum += (curl[e][c + s[d]] - 2 * curl[e][c] + curl[e][c - s[d]]) * (narrow / h[d]) ** 2;
+            bend += sum * sum;
+        }
+        const sheet = bend > 0.04 * steep;
+        lossy[c] = across || along || sheet ? 1 : 0;
+        strong[c] = most;
+    });
+    const settle = () => each(...inner, c => {
+        let magnetic = 0, lost = lossy[c], cold = Infinity;
+        for (let q = 0; q < 3; q++) {
+            magnetic += 0.5 * (active[q] ? 0.5 * (B[q][c] + B[q][c + s[q]]) : B[q][c]) ** 2;
+            if (!active[q]) continue;
+            lost |= lossy[c - s[q]] | lossy[c + s[q]];
+            cold = Math.min(cold, pr[c - s[q]] / rho[c - s[q]], pr[c + s[q]] / rho[c + s[q]]);
+        }
+        const rest = 0.5 * (mom[0][c] ** 2 + mom[1][c] ** 2 + mom[2][c] ** 2) / rho[c] + magnetic, p = eos.pressure(rho[c], en[c] - rest);
+        if (p >= share * Math.max(rest, strong[c])) return;
+        // a lossy cell takes what the total leaves, unless that is spuriously cold: less than its own equation gives and than half its coldest neighbor
+        if (lost && p > Math.min(eos.pressure(rho[c], own[c]), 0.5 * rho[c] * cold)) return;
+        en[c] = rest + own[c];
+    });
 
     // the largest stable step for the state as it is (its primitives up to date); the explicit limit of conduction is kept for the
     // RKL2 stages of the step
@@ -628,7 +715,7 @@ export const mhd = ({ cells, extent, eos = ideal(), boundary = ['periodic', 'per
     const total = f => { let sum = 0; each(...inner, c => { sum += f(c); }); return sum * h[0] * h[1] * h[2]; };
 
     return {
-        n, h, g, N, s, at, active, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, radiation, conduction, heat, resistivity, ohm, eta, open,
+        n, h, g, N, s, at, active, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, radiation, conduction, heat, resistivity, ohm, eta, open, share,
         diffuse, limit,
         step, set, divergence, total, primitives, fill,
         get time() { return time; },

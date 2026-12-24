@@ -500,6 +500,10 @@ stage will run on — in units with p_B = B²/2:
   flows swallowed them both, docs/architecture.md), HLLD fluxes (Miyoshi & Kusano 2005), the face field kept divergence-free to
   round-off by constrained transport with the upwinded edge EMFs of Gardiner & Stone (2005), the side of each weighted as Athena++
   does, SSP-RK2 in time.
+- The internal energy is what the total leaves after the magnetic and the kinetic, except where these hold many times more (the
+  pressure under 1/8 of them): there it follows its own equation, ∂e/∂t = −∇·(e v) − p ∇·v, for the total energy gives the gas all
+  that the grid smears off a strong field as it moves. In shocks and in current sheets as thin as the grid, where the loss is
+  real, the total energy stays (docs/architecture.md).
 - The gas reaches the core only through its equation of state (`eos.js`: p(ρ, e), e(ρ, p), c_s², T, e(ρ, T), in JS and in WGSL),
   so that partly ionized hydrogen with optically thick losses can come in later, once, for the threads of stage 4 and the MHD.
 - Sources: uniform gravity, the pressure rebuilt about the hydrostatic balance; the optically thin losses of stage 4 and a heating
@@ -510,28 +514,29 @@ stage will run on — in units with p_B = B²/2:
 - Boundaries per axis, either end its own: periodic, outflow, a conducting wall, or the atmosphere continued in hydrostatic
   balance through a wall the plasma slips along, a photosphere it is tied to, or an open top.
 - Two cores: `mhd.js` in JS (double precision), the reference, and `mhd-gpu.js` in WGSL (single precision), written for each grid
-  and run through WebGPU in headless Chrome: 50–110 ns a cell-step on the laptop's integrated GPU, 50–100 times the JS core.
+  and run through WebGPU in headless Chrome: 70–140 ns a cell-step on the laptop's integrated GPU, 50–100 times the JS core.
 
 ***How good*** on the standard tests (`npm run checks` for the JS core, `npm run checks:gpu` for the GPU core against it):
 
 | Test | JS core | GPU core |
 |---|---|---|
-| Brio–Wu shock tube, 400 cells | ρ of the plateaus 0.678, 0.682, 0.236, 0.117 (1600 cells: 0.676, 0.690, 0.235, 0.117) | ρ within 1.3·10⁻⁶ of JS |
+| Brio–Wu shock tube, 400 cells | ρ of the plateaus 0.678, 0.682, 0.236, 0.117 (1600 cells: 0.676, 0.690, 0.235, 0.117) | ρ within 1.4·10⁻⁶ of JS |
 | Circularly polarized Alfvén wave after a period | order 1.6 at 30° in 2D (16 × 8 to 64 × 32), 2.05 along (1, 1, 1) in 3D | orders 2.06, 1.86 on 16³ to 64³ |
 | Field loop of Gardiner & Stone (2005) after t = 2 | 61% of its magnetic energy on 64 × 32 | 128 × 64: the same energy as JS to 5 digits |
 | Orszag–Tang vortex at t = 0.5 | mass, momentum, energy kept to 10⁻¹³; point symmetry to 4·10⁻¹⁵ | 128²: ρ within 10⁻⁵; 0.4 s against 20 s in JS |
-| An atmosphere of 8 scale heights (β 0.003 at its top) after 5 sound times | at rest to 5·10⁻¹⁵ | to 2·10⁻⁶ |
+| An atmosphere of 8 scale heights (β 0.003 at its top) after 5 sound times | at rest to 6·10⁻¹⁵ | to 3·10⁻⁶ |
 | Optically thin cooling from 3 MK, 600 s | the exact law to 10⁻⁶ | 2.89885 MK against 2.89906 |
 | Conduction along a field at 45° / across it | decays within 1.1% (32²) and 0.03% (64²) / keeps 0.993 and 0.997 of itself | 1.11% / 0.993 |
-| A static corona at β = 0.02 beside a 30 MK band (RKL2 at 128 stages), ~1450 steps | | the temperature kept to 7·10⁻⁶ |
+| A static corona at β = 0.02 beside a 30 MK band (RKL2 at 128 stages), ~1450 steps | | the temperature kept to 2·10⁻¹⁶ |
 | Saturated conduction from 20 MK into a cold layer: steps aware of saturation against steps four times shorter | within 3·10⁻³ dex | |
 | The flare's atmosphere as a column with TRAC, 100 s (512 cells) / 20 s (256) | moves by 2.5% at most | T within 2·10⁻⁵ dex of JS |
 | An open top at 10 MK that lets heat out above 5 MK, 10 s | 5.00 MK (7.31 without) | 5.01 MK, within 10⁻³ dex |
-| Resistive decay of a force-free field over an e-folding time | within 0.3% (16 cells) and 0.04% (64); energy kept to 10⁻¹⁵ | within 0.001% (32); energy to 3·10⁻⁸ |
+| Resistive decay of a force-free field over an e-folding time | within 0.3% (16 cells) and 0.04% (64); energy kept to 10⁻¹⁵ | within 0.001% (32); energy to 3·10⁻⁷ |
 | GEM in a closed box (below), to t = 10 on 64 × 32 / to t = 5 on 128 × 64 | mass and energy kept to 2·10⁻¹⁵, no field through the walls, its mirror symmetries to 3·10⁻¹¹ | Ψ and J_z at the X line as JS to 6 digits |
 | 10:1 hydrogen and helium keeping half its losses, cooling from 3 MK, 600 s; heated by a map of them at 2 MK, a map as much again added at 300 s | the exact law to 10⁻⁶; 2 MK held to 10⁻⁵, then the ODE to 2·10⁻⁵ at 600 s | |
 | The prominence's arcade (below) in a box of 96 × 128 from 10 s before the heating at the feet to 10 s after | | T within 2·10⁻⁵ dex and v within 0.001 km/s of JS |
-| Flows meeting in one cell of cold gas that radiates their heat away, along 20 G: two streams of 10⁴ K at 100 km/s (cells of 39 km, 175 s) / a corona of 1 MK coming at 10 km/s at a sheet of one cell in balance with it (156 km, 20 min) | 13 cells of 7.0·10¹¹ cm⁻³ on average where two isothermal shocks give 12 of 7.6·10¹¹ / 3 cells, 1.08 of the density in balance | 13 cells as in JS / 3 cells, 1.23 of it |
+| Flows meeting in one cell of cold gas that radiates their heat away, along 20 G: two streams of 10⁴ K at 100 km/s (cells of 39 km, 175 s) / a corona of 1 MK coming at 10 km/s at a sheet of one cell in balance with it (156 km, 20 min) | 13 cells of 7.0·10¹¹ cm⁻³ on average where two isothermal shocks give 12 of 7.6·10¹¹ / 3 cells, 1.12 of the density in balance | 13 cells as in JS / 3 cells, 1.10 of it |
+| Plasma of 1 MK and 10⁹ cm⁻³ in a strong field: a force-free field that turns once in 25 Mm carried 100 Mm over cells of 0.78 Mm / shocks across 36 G at 200, 1000 and 3000 km/s, across 100 G at 1000, along 100 G at 50 and 300 / 4% of the energy of 100 G lost to resistivity | 1.0000 MK at 36 and at 100 G (7.4 and 50 from the total energy) / behind them 1.09, 5.31, 96.1, 2.69, 1.21 and 3.26 MK, by the jump conditions 1.09, 5.32, 96.1, 2.57, 1.22 and 3.25 / 38.6 MK, exactly 38.7 | 0.9996–1.0002 MK at 100 G; flux ropes of 100 G flying obliquely for 100 s 0.995–1.028 MK; the flow and the heat get 103–104% of what the field of a sheet loses that only the grid reconnects, with no field along it and with one twice as strong |
 
 ∇·B stays at round-off throughout (10⁻¹⁵ in JS, 10⁻⁶ on the GPU).
 
@@ -562,9 +567,8 @@ while resistive MHD reconnects only as fast as its resistivity lets it. The reco
 - 99% of the magnetic energy released becomes heat (the resistivity dissipates the whole sheet, not only the X line); the jets
   carry 4% of it at most.
 
-***Limits of the core:*** no Hall term; uniform Cartesian grids, no refinement and no spherical geometry; the ideal gas only;
-single precision on the GPU, which holds the flare's corona at β ≈ 0.01 without B0 splitting once the super steps of conduction
-carry changes of the energy instead of the energy itself (below).
+***Limits of the core:*** no Hall term; uniform Cartesian grids, no refinement and no spherical geometry; the ideal gas only; a
+field that turns within fewer than about 20 cells is taken for a current sheet, and what the grid smears off it becomes heat.
 
 ***`config.json`, `gem`:*** `cells` — the grids at the resistivity `resistivity`; `scan` — `cells`, `resistivity` (a list): one
 grid at other resistivities; `until`, `every` (Ω_i⁻¹: the end and the time between measures); `frames` — the times of the
@@ -609,19 +613,20 @@ Plasmoids ride the sheet above; below, the reconnected loops fill with plasma ev
 
 | | 2048² (49 km) | 512² (195 km) | 2048² without TRAC, earlier heating | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
 |---|---|---|---|---|---|
-| Hottest plasma below the X point | 30.6 MK | 35.1 MK | 32.7 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 36 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³, L = 63 Mm |
-| Temperature of the GOES ratio | 17.5 MK at most, 15.9 at 150 s | 17.9 and 16.1 MK | 17.9 and 14.6 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
-| Reconnection outflows, up / down | 2670 / 2360 km/s | 2850 / 2570 km/s | 2650 / 2380 km/s | up to 1600 km/s | |
-| Reconnection rate after 60 s | 0.053 B₀v_A | 0.052 | 0.048 | | 0.01–0.1 |
-| Evaporation, fastest / mass-weighted | 825 / 285 km/s | 723 / 293 km/s | 874 / 256 km/s | ~500 km/s at ~10¹⁰ cm⁻³ | blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009) |
-| Loops over 5 MK | 1.9·10¹⁰ cm⁻³ | 1.6·10¹⁰ cm⁻³ | 1.3·10¹⁰ cm⁻³ | ~10¹⁰ cm⁻³ | 10¹⁰–10¹¹ cm⁻³ in flare loops |
-| GOES 1–8 Å (continuum only) | B1.1 at 50 s, C1.5 at 100 s, C6.6 at 150 s and rising | A9.9, C1.9, C6.5 | B1.2, C1.1, C3.5 | | Druett et al. (2024): B1.5–M2.3 for B₀ = 20–65 G |
-| Plasmoids along the sheet | up to 19 | up to 11 | up to 15 | | Druett et al. (2024): in the stronger flares |
+| Hottest plasma below the X point | 30.6 MK | 30.4 MK | 32.7 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 36 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³, L = 63 Mm |
+| Temperature of the GOES ratio | 17.5 MK at most, 15.9 at 150 s | 17.5 and 16.4 MK | 17.9 and 14.6 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
+| Reconnection outflows, up / down | 2670 / 2360 km/s | 2800 / 2370 km/s | 2650 / 2380 km/s | up to 1600 km/s | |
+| Reconnection rate after 60 s | 0.053 B₀v_A | 0.056 | 0.048 | | 0.01–0.1 |
+| Evaporation, fastest / mass-weighted | 825 / 285 km/s | 706 / 282 km/s | 874 / 256 km/s | ~500 km/s at ~10¹⁰ cm⁻³ | blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009) |
+| Loops over 5 MK | 1.9·10¹⁰ cm⁻³ | 1.9·10¹⁰ cm⁻³ | 1.3·10¹⁰ cm⁻³ | ~10¹⁰ cm⁻³ | 10¹⁰–10¹¹ cm⁻³ in flare loops |
+| GOES 1–8 Å (continuum only) | B1.1 at 50 s, C1.5 at 100 s, C6.6 at 150 s and rising | B1.1, C1.7, C7.1 | B1.2, C1.1, C3.5 | | Druett et al. (2024): B1.5–M2.3 for B₀ = 20–65 G |
+| Plasmoids along the sheet | up to 19 | up to 14 | up to 15 | | Druett et al. (2024): in the stronger flares |
 | Anomalous resistivity | up to 4.4·10¹² cm² s⁻¹ over ~1.3 Mm² | barely switches on | up to 3.6·10¹² over ~1.2 Mm² | | |
 
-- The flare converges with the grid: 512² and 2048² agree on its temperatures, outflows, loops and GOES class to 7–16%, though
-  only the finer grid thins the sheet enough to switch the anomalous resistivity on (its threshold suits cells of ~50 km); on the
-  coarser one the scheme's own dissipation reconnects instead (Ψ at 150 s 4.45·10¹⁰ against 4.76·10¹⁰ Mx cm⁻¹).
+- The flare converges with the grid: 512² and 2048² agree on its temperatures, outflows, loops and GOES class at 150 s within 8%,
+  on the fastest evaporation within 14%, though only the finer grid thins the sheet enough to switch the anomalous resistivity on
+  (its threshold suits cells of ~50 km); on the coarser one the scheme's own dissipation reconnects instead (Ψ at 150 s 4.83·10¹⁰
+  against 4.76·10¹⁰ Mx cm⁻¹).
 - Against Ruan et al., with the same setup and no electron beams: the hottest plasma below the X point (30.6 against 30 MK), the
   temperature of the soft X-rays (15.9–17.5 against 17 MK) and the loops' density agree; our outflows run at and above the Alfvén
   speed of the inflow (2030 km/s), faster than theirs; our fastest evaporation is faster, its mass-weighted mean slower. Yokoyama
@@ -630,16 +635,20 @@ Plasmoids ride the sheet above; below, the reconnected loops fill with plasma ev
   B1.5 at 20 G and M2.3 at 65 G.
 - What the finer grid showed, fixed in both cores and checked: the super steps of conduction carried the total energy, and in
   single precision their rounding — of magnetic energy fifty times the thermal at β = 0.02 — cooled arcs of the corona to 10⁴ K
-  behind every wave from the plasmoids (`checks:gpu` now holds a static corona under 128 stages to 10⁻⁵); a heating that balanced
+  behind every wave from the plasmoids (`checks:gpu` now holds a static corona under 128 stages); a heating that balanced
   every row, the transition region's and the chromosphere's too, stayed behind in them (a thousand times the coronal rate) as
   soon as the transition region moved, and boiled the low corona off within ~100 s even with no flare, so the heating now holds
   the corona only and TRAC spreads the transition region (a column of 2048 cells then holds 150 s); and with saturated
   conduction the upward jet piled 70 MK of plasma against the open top until it let the heat out as Ruan et al.'s does.
   (256 RKL2 stages a step broke down under the evaporation while the background still drifted; 128 hold.)
-- The runs of the table predate a fix of the core found with the prominence below: a single cold cell at rest on the grid between
-  two flows swallowed them both. The 512² run, carried on from 120 to 140 s with the fix, keeps the reconnected flux, the
-  evaporation, the loops and the GOES flux within 1%; carried on with the old core it moves them by up to 0.5%, as the plasmoids
-  make any two runs differ.
+- The runs on 2048² predate two fixes of the core: a single cold cell at rest on the grid between two flows swallowed them both,
+  and at β ~ 0.01 all that the grid smeared off the field went into the gas as heat. The run on 512² has both. The first hardly
+  touches the flare. With the second 512² comes nearer to 2048²: over 30–150 s nearer than either of two runs with the total
+  energy alone in nine measures of eleven (the flux off by 4% on average against 6 and 8%, the magnetic energy lost by 3% against
+  10%, the soft X-rays by 4% against 10 and 12%, the kinetic energy by 15% against 26 and 32%), level in the downward outflow,
+  farther in the fastest evaporation (17% against 11 and 14%). Part of that may be chance, for after a minute the plasmoids make
+  any two runs differ. At 60 s, where those two are still alike to 0.5%, the flux falls 8% short of 2048² instead of 10% and the
+  kinetic energy 22% instead of 28%, while the heat gained is 15–18% over in all three.
 - With TRAC more of the chromosphere comes up into the loops, as unresolved transition regions are known to hold it back (Bradshaw
   & Cargill 2013): on 2048² the loops get 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reaches C6.6 at 150 s instead of C3.5.
   The run without TRAC also had the earlier heating, in every row, the transition region's too, scaled by (n/n₀)², from an
@@ -737,7 +746,10 @@ lines in the plane in white, bent into dips where they cross the sheet.*
   at 72 min and keeps its answer after it: at 143 min its mass, extent, width and temperature within 0.2%, the growth 4700 / 860 g
   cm⁻¹ min⁻¹ against 4600 / 860, the lean 6° against 4°. What went is the defect: at 74–79 min 7–16 rows of the young sheet had
   been one cell wide, the gas pressure in them up to 40 times that beside; now it is 3 rows at most and twice at most. In the last
-  states of the runs on 78 and 39 km with TRAC the fix would act in no cell.
+  states of the runs on 78 and 39 km with TRAC the fix would act in no cell. The other fix since, the internal energy's own
+  equation at strong field, has almost nothing to do here, for the pressure hardly falls below 1/8 of the energy of the field:
+  repeated with it as well, the run on 156 km cells differs from the last as rounding would make it, the mass at 143 min by 0.2%,
+  the lean 6° in both.
 - The whole arcade lets the sheet lean: as it grows heavier, β at its top passes 1 and it tilts and drifts a few Mm off the
   neutral line; Xia et al.'s half box, mirrored about the line, kept theirs upright. Without TRAC the condensation came as thin
   threads along the field, some sliding down the loops to the feet as rain.

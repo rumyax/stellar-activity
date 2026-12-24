@@ -539,3 +539,33 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         `${(Math.max(...slab) / 100).toFixed(2)} at most, isothermal shocks give 12.0 cells of ${(n0 * times / 100).toFixed(2)}·10¹¹; a sheet of one cell under a corona of 1 MK coming at 10 km/s, cells of 156 km, after 20 min: ` +
         `${sheet.length} cells, at most ${(Math.max(...sheet.map(i => m.value(m.rho, i))) / balance).toFixed(2)} of the density in balance with the pressure outside`);
 }
+
+// the pressure at strong field (the MHD core, before stage 5g): plasma of 1 MK and 10⁹ cm⁻³ in fields that hold up to fifteen
+// hundred times its pressure. A force-free field that turns once in 25 Mm, carried 100 Mm at 200 km/s over cells of 0.78 Mm, must
+// leave the temperature as it is, though the grid smears off 5% of its energy, all of which the total energy would give to the gas
+// (7.4 and 50 MK at 36 and 100 G); shocks across and along the field must heat it as their jump conditions say; and the resistive
+// decay of the field, by just what the field loses
+{
+    const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), wave = 25e8 / u.length, k = 2 * Math.PI / wave, G = u.field;
+    const T = (m, lo, hi) => { let sum = 0; for (let i = lo; i < hi; i++) sum += m.value(m.pr, i) / m.value(m.rho, i); return sum / (hi - lo); };
+    const until = (m, time) => { while (m.time < time * (1 - 1e-12)) m.step(time - m.time); return m; };
+    const turning = (gauss, more, v, time) => { // B = (0, B sin kx, B cos kx)
+        const m = mhd({ cells: [32], extent: [wave], eos, ...more });
+        m.set(x => ({ rho: 1, p: 1, vx: v, by: gauss / G * Math.sin(k * x), bz: gauss / G * Math.cos(k * x) }));
+        return until(m, time);
+    };
+    const v = 2e7 / u.velocity, carried = [36, 100].map(gauss => T(turning(gauss, {}, v, 4 * wave / v), 0, 32));
+    // two streams of `speed` meeting head-on, the gas at rest behind a shock across (B along z) or along the field: r the compression
+    const shock = (speed, gauss, across) => {
+        const w = speed * 1e5 / u.velocity, B = gauss / G, b = across ? B : 0, g = 5 / 3;
+        const state = r => { const s = w / (r - 1), P = 1 + b * b / 2 + (w + s) ** 2 * (1 - 1 / r) - r * r * b * b / 2; return { s, P, off: (w + s) ** 2 / 2 + g / (g - 1) + b * b - s * s / 2 - g / (g - 1) * P / r - b * b * r }; };
+        let lo = 1 + 1e-9, hi = 4 - 1e-9;
+        for (let q = 0; q < 100; q++) { const mid = (lo + hi) / 2; if (state(mid).off * state(lo).off > 0) lo = mid; else hi = mid; }
+        const { s, P } = state(lo), m = mhd({ cells: [200], extent: [1], eos, boundary: ['outflow'] });
+        m.set(x => ({ rho: 1, p: 1, vx: x < 0.5 ? w : -w, bx: across ? 0 : B, bz: b }));
+        return `${T(until(m, 0.25 / s), 110, 130).toFixed(2)} (${(P / lo).toFixed(2)})`;
+    };
+    const eta = 0.02, decay = 0.02, heated = T(turning(100, { resistivity: eta }, 0, decay / (eta * k * k)), 0, 32), exact = 1 + (100 / G) ** 2 / 3 * (1 - Math.exp(-2 * decay));
+    console.log(`  strong field: a force-free field carried 100 Mm leaves 1 MK at ${carried[0].toFixed(4)} and ${carried[1].toFixed(4)} MK at 36 and 100 G; behind shocks, MK (exactly): across 36 G at 200, 1000 and 3000 km/s ${[200, 1000, 3000].map(q => shock(q, 36, true)).join(', ')}, ` +
+        `across 100 G at 1000 km/s ${shock(1000, 100, true)}, along 100 G at 50 and 300 km/s ${[50, 300].map(q => shock(q, 100, false)).join(', ')}; 4% of the energy of 100 G lost to resistivity heats it to ${heated.toFixed(2)} (${exact.toFixed(2)})`);
+}
