@@ -193,7 +193,15 @@ Each stage ends with a report checked against observations or the literature.
    2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer. Before the
    eruption, whose field holds up to a thousand times the pressure of the corona, the internal energy got an equation of its own
    where that is so, for the total energy gave the gas all that the grid smears off the field (done 2026-12-24,
-   [architecture.md](architecture.md)); (g) the eruption.
+   [architecture.md](architecture.md)); (g) the eruption in 3D (done 2026-12-24): unequal cells, the spots' field split off as a
+   potential background, TRAC cell by cell (Johnston et al. 2021), gravity falling with the height, in both cores. The ropes of
+   Titov & Démoulin in the setting of Chen, Kliem & Liu (2026), on cells of 1/32 of their height, let go within 2–3% of where
+   theirs do, the thick one once it has settled; with a strong field along the rope ours leaves where theirs stays, for the grid
+   reconnects the lines that hold it down. Then such a rope, 81 G at its top at 40 Mm, between two spots of 350 G in a corona
+   over a chromosphere: on 186 × 212 × 187 cells (1 Mm; 57 minutes on a rented RTX 4090) it rises from 150 to 300 Mm at 1220
+   km/s, throws out 3.9·10¹⁵ g with 6.7·10³⁰ erg and leaves a C2.2 flare; 2 and 3 Mm give the same mass and energy within 3%,
+   the X-rays a quarter to a third weaker; 10 to 40 G of the spots' field there give 450 to 1740 km/s and flares from A4 to M6.
+   All of it with the trials $2.09. Three more mistakes of the core went on the way ([architecture.md](architecture.md)).
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { axis } from './axis.js';
 import { ideal } from './eos.js';
 import { flare, measure as flareMeasure } from './flare.js';
 import { gem, measure } from './gem.js';
@@ -252,4 +253,29 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
     }
     console.log(`  strong field: carried 100 Mm, a force-free field of 100 G leaves 1 MK at ${Tt[0].toFixed(4)}–${Tt.at(-1).toFixed(4)} MK; ropes of 100 G flying obliquely for 100 s, ${flight.steps} steps: ${Tr[0].toFixed(3)}–${Tr.at(-1).toFixed(3)}, the median ${Tr[Tr.length >> 1].toFixed(4)}; ` +
         `the flow and the heat get ${found[0]} that the field of a sheet torn by the grid loses, ${found[1]} with a field along it`);
+}
+
+// what the eruption in 3D asks of the core (before stage 5g), all of it at once against JS: unequal cells on every axis, a potential
+// arcade split off the state, a stratified atmosphere tied to a photosphere, resistivity, losses and heating; then one step with
+// conduction and TRAC cell by cell; and the state read back in single cells
+{
+    const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature }), g = -27400 * cu.length / cu.velocity ** 2, tau = 2 * Math.PI;
+    const uneven = (n, L, by) => { const w = Array.from({ length: n }, (_, i) => 1 + by * Math.sin(tau * (i + 0.5) / n)), sum = w.reduce((a, b) => a + b); return w.map(v => v * L / sum); };
+    const arcade = { field: (x, y, z) => [8 * Math.cos(5 * x) * Math.exp(-5 * z), 0.3, -8 * Math.sin(5 * x) * Math.exp(-5 * z)],
+        wgsl: 'fn background(x: vec3<f32>) -> vec3<f32> { let e = 8.0 * exp(-5.0 * x.z); return vec3<f32>(e * cos(5.0 * x.x), 0.3, -e * sin(5.0 * x.x)); }' };
+    const up = axis({ high: 1.3, zones: [{ to: 0.2, cell: 0.04 }] });
+    const box = more => { const m = mhd({ cells: [16, 18, up.length], widths: [uneven(16, 1, 0.3), uneven(18, 1.1, 0.4), up], eos: ceos, gravity: [0, 0, g], background: arcade, floor: { rho: 1e-10, p: 1e-12, alfven: 20 },
+        boundary: [['linetied', 'outflow'], 'hydrostatic', ['linetied', 'open']], open: { above: 1.1, scale: 2 }, radiation: { units: cu, floor: 1e4, heating: { rate: 1e-3, scale: 1, axis: 2 } }, ...more });
+        m.set((x, y, z) => { const T = 0.02 + 1.2 / (1 + Math.exp((0.35 - z) / 0.05)), p = Math.exp(-0.3 * z); return { rho: p / T, p, vx: 0.3 * Math.sin(tau * y), vy: 0.1, vz: 0.4 * Math.exp(-(((z - 0.4) / 0.2) ** 2)) }; },
+            (x, y, z) => [0.1 * y, 0.6 * Math.exp(-(((x - 0.5) ** 2 + (z - 0.5) ** 2) / 0.05)), 0.1 * Math.sin(tau * y)]);
+        return m; };
+    const ohm = { uniform: 0.001, anomalous: { coefficient: 1e-3, threshold: 1, max: 0.02, from: 0, height: { axis: 2, center: 0.5, scale: 1 } } };
+    const off = p => Math.max(...['rho', 'pr'].map(a => difference(p.cpu, p.gpu, a)), ...[0, 1, 2].flatMap(q => [['vel', q], ['cb', q]]).map(([a, q]) => { p.cpu.one = p.cpu[a][q]; p.gpu.one = p.gpu[a][q]; return difference(p.cpu, p.gpu, 'one'); }));
+    const long = await pair(() => box({ resistivity: ohm }), 0.05), step = await pair(() => box({ resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }), 3e-4);
+    const chilled = await pair(() => { const m = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }); m.set(x => { const p = Math.exp(-2 * x); return { rho: 2 * p, p: x < 0.4 ? 0.3 * p : p, bx: 0.05 }; }); return m; }, 1);
+    const m = box(), device = await mhdDevice(m), list = [m.at(5, 6, 7), m.at(12, 3, 15)], cells = await device.sample(list);
+    await device.close();
+    const apart = Math.max(...list.map((c, q) => Math.abs(cells[q][0] / m.rho[c] - 1) + Math.abs(cells[q][3] / m.mom[2][c] - 1) + Math.abs(cells[q][5] / m.B[0][c] - 1)));
+    console.log(`  a 3D box of unequal cells, 16×18×${m.n[2]}, over an arcade split off, with gravity, resistivity, losses and heating, to t = 0.05 (${long.run.steps} steps): every quantity within ${off(long).toExponential(1)} of JS, ∇·B ${long.gpu.divergence().toExponential(1)}; ` +
+        `a step with conduction and TRAC cell by cell within ${off(step).toExponential(1)}; two cells read back alone to ${apart.toExponential(1)}; a cell over the photosphere too cold to bear its own weight, a sound time on: ρ within ${difference(chilled.cpu, chilled.gpu, 'rho').toExponential(1)}`);
 }

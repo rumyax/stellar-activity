@@ -1,3 +1,4 @@
+import { axis } from './axis.js';
 import { G, Msun, Rsun, day, k, mp, year } from './constants.js';
 import { corona } from './corona.js';
 import { dips } from './filaments.js';
@@ -8,6 +9,7 @@ import { hydrostatic, thread } from './thread.js';
 import { ideal } from './eos.js';
 import { gem, measure } from './gem.js';
 import { mhd } from './mhd.js';
+import { elliptic, titovDemoulin } from './rope.js';
 import { units } from './units.js';
 
 // Checks of the solvers: `npm run checks`. The surface transport (stage 1): diffusion alone must damp a spherical harmonic Y_l^m as
@@ -568,4 +570,73 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const eta = 0.02, decay = 0.02, heated = T(turning(100, { resistivity: eta }, 0, decay / (eta * k * k)), 0, 32), exact = 1 + (100 / G) ** 2 / 3 * (1 - Math.exp(-2 * decay));
     console.log(`  strong field: a force-free field carried 100 Mm leaves 1 MK at ${carried[0].toFixed(4)} and ${carried[1].toFixed(4)} MK at 36 and 100 G; behind shocks, MK (exactly): across 36 G at 200, 1000 and 3000 km/s ${[200, 1000, 3000].map(q => shock(q, 36, true)).join(', ')}, ` +
         `across 100 G at 1000 km/s ${shock(1000, 100, true)}, along 100 G at 50 and 300 km/s ${[50, 300].map(q => shock(q, 100, false)).join(', ')}; 4% of the energy of 100 G lost to resistivity heats it to ${heated.toFixed(2)} (${exact.toFixed(2)})`);
+}
+
+// what the eruption in 3D asks of the core (before stage 5g). Axes of unequal cells: an Alfvén wave at 30° over cells that differ
+// threefold in width must come back with an error falling as h², and an atmosphere of 8 scale heights on cells that grow twelvefold
+// stay at rest; ghosts under a cell too cold for its weight must still be matter. A steady potential field split off: plasma at rest in an arcade that falls by e over 4.4 cells, β down to 10⁻⁴, must
+// stay so (with the whole field in the state, the errors of its steep slopes set it in motion and heat it 2500 times), and a pulse in
+// a smooth arcade on 16² and 32² come up to the run on 64² as h². TRAC cell by cell (Johnston et al. 2021): half a loop of 50 Mm
+// heated for a minute must evaporate as much as with TRAC along the line. And the flux rope of Titov & Démoulin (1999): the complete
+// elliptic integrals, the field of the charges as the curl of their potential, the magnetic axis, 1.18 of the apex for the thick rope
+// of Chen, Kliem & Liu (2026, their Fig. 4)
+{
+    const tau = 2 * Math.PI, until = (m, t) => { while (m.time < t - 1e-12) m.step(t - m.time); return m; };
+    const uneven = (n, L, by, phase = 0) => { const w = Array.from({ length: n }, (_, i) => 1 + by * Math.sin(tau * (i + 0.5) / n + phase)), sum = w.reduce((a, b) => a + b); return w.map(v => v * L / sum); };
+    const alpha = Math.PI / 6, ca = Math.cos(alpha), sa = Math.sin(alpha), amp = 0.1, waves = [];
+    for (const ny of [8, 16, 32]) {
+        const m = mhd({ cells: [2 * ny, ny], widths: [uneven(2 * ny, 1 / ca, 0.5), uneven(ny, 1 / sa, 0.5, 1)] }), par = (x, y) => x * ca + y * sa;
+        m.set((x, y) => { const bp = amp * Math.sin(tau * par(x, y)), b3 = amp * Math.cos(tau * par(x, y)); return { rho: 1, p: 0.1, vx: -bp * sa, vy: bp * ca, vz: b3, bx: ca - bp * sa, by: sa + bp * ca, bz: b3 }; },
+            (x, y) => [0, 0, y * ca - x * sa + amp / tau * Math.cos(tau * par(x, y))]);
+        const before = Float64Array.from(m.cb[2]);
+        until(m, 1);
+        let err = 0;
+        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + 2, j + 2, 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
+        waves.push([err, m.divergence()]);
+    }
+    const rows = axis({ high: 8, zones: [{ to: 0.1, cell: 0.025 }], growth: 0.045 }), n = rows.length, rho = [1];
+    for (let j = 1; j < n; j++) rho.push(rho[j - 1] * (1 - rows[j - 1] / 2) / (1 + rows[j] / 2));
+    const air = mhd({ cells: [8, n], extent: [1], widths: [null, rows], boundary: ['periodic', 'hydrostatic'], gravity: [0, -1, 0] });
+    air.set((x, y) => { let j = 0; while (j < n - 1 && y > air.middle[1][j + 2] + 0.499 * rows[j]) j++; return { rho: rho[j], p: rho[j], bx: 0.05 }; });
+    until(air, 5);
+    let drift = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < 8; i++) drift = Math.max(drift, Math.abs(air.value(air.vel[1], i, j)));
+    console.log(`  unequal cells: the Alfvén wave at 30° over cells 1 to 3 wide, 16×8, 32×16, 64×32: ${waves.map(w => w[0].toExponential(2)).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q][0] / w[0]).toFixed(2)).join(', ')}), ∇·B ≤ ${Math.max(...waves.map(w => w[1])).toExponential(1)}; ` +
+        `the atmosphere on ${n} cells of ${rows[0].toFixed(3)} to ${rows.at(-1).toFixed(2)} scale heights: |v| ≤ ${drift.toExponential(1)}`);
+    // on cells of 0.8 of a scale height the lowest gone cold, to 0.3 of the temperature: it outweighs its pressure (k = 1.33)
+    const chilled = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }), under = () => [1, 0].map(i => chilled.rho[i] / chilled.rho[2]);
+    chilled.set(x => { const p = Math.exp(-2 * x); return { rho: 2 * p, p: x < 0.4 ? 0.3 * p : p, bx: 0.05 }; });
+    const before = under();
+    until(chilled, 5);
+    console.log(`  a cell over the photosphere too cold to bear its own weight: the ghosts under it ${before.map(v => v.toFixed(0)).join(' and ')} times as dense; after 5 sound times ${under().map(v => v.toFixed(2)).join(' and ')}, its temperature ${(chilled.value(chilled.pr, 0) / chilled.value(chilled.rho, 0)).toFixed(3)} of 0.5`);
+    const arcade = (k, B) => ({ field: (x, y) => [B * Math.cos(k * x) * Math.exp(-k * y), -B * Math.sin(k * x) * Math.exp(-k * y), 0] });
+    const steep = mhd({ cells: [32, 32], extent: [tau / 6, 0.6], boundary: ['periodic', ['linetied', 'open']], background: arcade(12, 30) });
+    steep.set(() => ({ rho: 1, p: 0.05 }));
+    until(steep, 0.02);
+    let slow = 0, warm = 0;
+    for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) { slow = Math.max(slow, Math.hypot(steep.value(steep.vel[0], i, j), steep.value(steep.vel[1], i, j))); warm = Math.max(warm, steep.value(steep.pr, i, j) / 0.05); }
+    const pulse = N => { const m = mhd({ cells: [N, N], extent: [1, 1], boundary: ['periodic', ['linetied', 'open']], background: arcade(tau, 2) }); m.set((x, y) => ({ rho: 1, p: 0.3, bz: 0.5, vz: 0.3 * Math.exp(-(((x - 0.5) ** 2 + (y - 0.45) ** 2) / 0.02)), vx: 0.2 * Math.exp(-(((x - 0.4) ** 2 + (y - 0.5) ** 2) / 0.02)) })); return until(m, 0.15); };
+    const fine = pulse(64), off = [16, 32].map(N => { const m = pulse(N), f = 64 / N; let sum = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let mean = 0; for (let b = 0; b < f; b++) for (let a = 0; a < f; a++) mean += fine.value(fine.vel[0], i * f + a, j * f + b) / (f * f); sum += (m.value(m.vel[0], i, j) - mean) ** 2; } return Math.sqrt(sum) / N; });
+    console.log(`  a potential field split off: plasma at rest in a steep arcade moves at ${slow.toExponential(1)} (v_A 30) and keeps its pressure to ${(warm - 1).toExponential(1)}; a pulse in a smooth one on 16² and 32² off the run on 64² by ${off.map(v => v.toExponential(1)).join(' and ')}`);
+    const u = units({ length: 1e8, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), g = -27400 * u.length / u.velocity ** 2;
+    const evaporated = (km, local) => { // the mean density above 10 Mm at 300 s, in 10⁹ cm⁻³
+        const top = 2.7, w = axis({ high: 50, zones: [{ from: 0.6, to: 5, cell: km / 1000 }], growth: 0.04 }), N = w.length, heating = new Float64Array(N), p = new Float64Array(N);
+        const m = mhd({ cells: [N], widths: [w], eos, boundary: [['linetied', 'hydrostatic']], gravity: [g, 0, 0], radiation: { units: u, floor: 1e4, heating: { profile: heating, axis: 0 } }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false, trac: { local } } });
+        const y = Array.from({ length: N }, (_, i) => m.middle[0][i + 2]), T = y.map(v => (1e4 + ((3.5 * 2e5 * Math.max(v - top, 0) * 1e8 / 1e-6 + 1e5 ** 3.5) ** (2 / 7) - 1e4) * 0.5 * (1 + Math.tanh((v - top) / 0.1))) / 1e6), at = y.findIndex(v => v > 10), k = w.map(v => g * v / 2);
+        p[at] = 0.6 * T[at];
+        for (let i = at; i + 1 < N; i++) p[i + 1] = p[i] * (1 + k[i] / T[i]) / (1 - k[i + 1] / T[i + 1]);
+        for (let i = at; i > 0; i--) p[i - 1] = p[i] * (1 - k[i] / T[i]) / (1 + k[i - 1] / T[i - 1]);
+        m.set(x => { let i = 0; while (i < N - 1 && x > y[i] + 0.499 * w[i]) i++; return { rho: p[i] / T[i], p: p[i], bx: 5 }; });
+        for (const [end, rate] of [[60, 0.02], [300, 0]]) { heating.forEach((_, i) => { heating[i] = y[i] > top + 0.5 ? 1.2e-4 + rate : 0; }); until(m, end / u.time); }
+        let mass = 0, way = 0;
+        for (let i = 0; i < N; i++) if (y[i] > 10) { mass += m.value(m.rho, i) * w[i]; way += w[i]; }
+        return mass / way;
+    };
+    console.log(`  half a loop heated to 7 MK for a minute, its density after 5 minutes, 10⁹ cm⁻³: with TRAC along the line on cells of 200 km ${evaporated(200, false).toFixed(3)}, cell by cell on 200 and 400 km ${[200, 400].map(km => evaporated(km, true).toFixed(3)).join(' and ')}`);
+    const [K, E] = elliptic(0.5), rope = titovDemoulin({ R: 1.1, a: 0.75, d: 0.1, L: 1.26, guide: 0.5 }), h = 1e-4;
+    const curl = (A, x, y, z) => { const d = (q, i) => { const p = [x, y, z], m = [x, y, z]; p[i] += h; m[i] -= h; return (A(...p)[q] - A(...m)[q]) / (2 * h); }; return [d(2, 1) - d(1, 2), d(0, 2) - d(2, 0), d(1, 0) - d(0, 1)]; };
+    const rest = (...at) => rope.potential(...at).map((v, q) => v - rope.own(...at)[q]), apart = Math.max(...[[0.3, 0.2, 0.7], [-1.2, 0.5, 0.2], [2, -1, 3]].map(at => { const c = curl(rest, ...at), b = rope.external(...at); return Math.hypot(...c.map((v, q) => v - b[q])) / Math.hypot(...b); }));
+    let lo = 1, hi = 1.6;
+    for (let q = 0; q < 40; q++) { const mid = (lo + hi) / 2; if (curl(rope.potential, 0, 0, mid)[0] > 0) lo = mid; else hi = mid; }
+    console.log(`  the rope of Titov & Démoulin: K and E of 1/2 off by ${Math.max(Math.abs(K - 1.8540746773013719), Math.abs(E - 1.3506438810476755)).toExponential(1)}; the charges' and the line's field off the curl of their potential by ${apart.toExponential(1)}; its magnetic axis at ${lo.toFixed(3)} of the apex`);
 }

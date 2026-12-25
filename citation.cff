@@ -10,8 +10,8 @@ repository-code: "https://github.com/rumyax/stellar-activity"
 abstract: >-
   A model of the magnetic activity of a rotating star, the Sun first: the surface magnetic field in 2D (flux transport with
   emerging active regions), the potential corona and the corona with currents in 3D (magnetofriction on the GPU), the
-  thermodynamics of prominences along its field lines in 1D, and flares as 2.5D MHD with a JS reference core and a WGSL core
-  run through WebGPU. Work in progress; the results are not peer-reviewed.
+  thermodynamics of prominences along its field lines in 1D, and flares and prominences in 2.5D and the eruption of a flux rope
+  in 3D as MHD with a JS reference core and a WGSL core run through WebGPU. Work in progress; the results are not peer-reviewed.
 keywords:
   - solar physics
   - stellar activity
@@ -20,4 +20,5 @@ keywords:
   - magnetofriction
   - prominences
   - solar flares
+  - coronal mass ejections
   - WebGPU

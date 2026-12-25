@@ -1,12 +1,13 @@
 # References
 
-Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it gives
-to compare with. Collected on 2026-12-23. Every entry was found on arXiv or in Crossref, its title, authors and link checked
-there; the numbers come from the abstracts (from the whole paper only for Zhou et al. 2021), so read a paper before leaning on it,
-and tune nothing to it: a mismatch is to be explained, on either side. Five have no abstract in those databases and are described
-from general knowledge and later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et al. (2010), Mikić et al.
-(2018), Cheung et al. (2019). The works the model is built on (Leighton 1964, van Ballegooijen et al. 2000 and the like) are cited
-where they are used and not repeated here.
+Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it
+gives to compare with. Collected on 2026-12-23. Every entry was found on arXiv or in Crossref, its title, authors and link
+checked there; the numbers come from the abstracts (from the whole paper for Zhou et al. 2021, Johnston et al. 2021, Chen, Kliem
+& Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010 and Török et al. 2004, in part for Kazachenko et al. 2017), so read a
+paper before leaning on it, and tune nothing to it: a mismatch is to be explained, on either side. Five have no abstract in
+those databases and are described from general knowledge and later papers: Schrijver & Title (2001), Mackay et al. (2004),
+Aulanier et al. (2010), Mikić et al. (2018), Cheung et al. (2019). The works the model is built on (Leighton 1964, van
+Ballegooijen et al. 2000 and the like) are cited where they are used and not repeated here.
 
 ★ marks what to check first. "In the docs" tells whether the readme or these pages use the work already.
 
@@ -23,6 +24,10 @@ As of 2026-12-24, with the numbers of the [readme](../readme.md):
 | Vorticity of the supergranules | 5·10⁻⁶ s⁻¹ at 30° (10⁻⁵ sin λ) | 2.5·10⁻⁶ gives the observed shares, at least 5·10⁻⁶ the rule at every latitude (Mackay et al. 2018) | consistent; weaker than theirs below 30° |
 | Eruptions | 15–59 in five years, counted as bursts of power | 1561 erupting flux ropes from June 1996 to February 2014, about 7 a month, and still fewer than the ejections observed (Lowder & Yeates 2017) | several times fewer, but the counts differ in kind: count flux ropes too |
 | Condensation in the arcade of Xia et al. (2012) | 72 min with TRAC on 39–156 km cells, 113 min without on 39 km | their 84 min, without TRAC; two of its three authors later wrote that those runs under-evaporated (Zhou et al. 2021) | the onset and the evaporated density settled by the check of TRAC; the mass to ~5% on one line, in the plane by the grids with TRAC agreeing |
+| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.36–1.39, a thick one 1.29–1.30 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 2–3% without a field along the rope; with one the grid lets go what ideal MHD holds, so a scheme that smears less is due before such ropes |
+| The ejecta of the eruption | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ordinary ejection |
+| Its peak acceleration | 11.7 km s⁻² over 20 s, 7.0 over 150 s | 0.02–6.8 km s⁻² (Bein et al. 2011) | at the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots |
+| Its reconnected flux against its class | 6.7·10²¹ Mx, both signs, for a C2.2 | (5.4–21)·10²⁰ Mx in the flares from C1 up (Kazachenko et al. 2017) | some forty times too weak in X-rays for its flux: it reconnects at 46 G, theirs at 410–680; at twice the field four times |
 
 ## Reviews to start from
 
@@ -105,8 +110,14 @@ As of 2026-12-24, with the numbers of the [readme](../readme.md):
 | Rempel & Chintzoglou (2026), *Data-inspired simulation of AR 11158*, [arXiv:2606.25382](https://arxiv.org/abs/2606.25382) | a region that stores over 4·10³² erg and releases ~2·10³² in an X flare as its rope passes a decay index of 1.5; short flares | the energy budget and the onset of 5g | — |
 | Namekata et al. (2017), *Validation of a scaling law for the coronal magnetic field strengths and loop lengths of solar and stellar flares*, [arXiv:1610.09811](https://arxiv.org/abs/1610.09811) | B and L of a flare from its peak emission measure and temperature (the law of Shibata & Yokoyama 2002) | the B and L the law reads from our flare against those we put in | — |
 | Zhou, Ruan, Xia & Keppens (2021), *Transition region adaptive conduction (TRAC) in multidimensional magnetohydrodynamic simulations*, [arXiv:2102.07549](https://arxiv.org/abs/2102.07549) | a 2D prominence with TRAC; without it no condensation in 2D even with ~10 km cells, though in 1D 37 km were enough | our arcade condenses without TRAC on 39 km in 2.5D too, 9 min after its line; the same on finer cells would settle their open question | yes |
-| ★ Johnston et al. (2021), *A fast multi-dimensional MHD formulation of the TRAC method*, [arXiv:2106.03989](https://arxiv.org/abs/2106.03989) | TRAC with a cutoff local to each cell, no field lines to trace | TRAC in 3D for 5g: ours follows the contours of A_z and needs a plane | yes |
-| ★ Chen, Kliem & Liu (2026), *Parametric study of the torus instability threshold*, [arXiv:2608.10208](https://arxiv.org/abs/2608.10208) | the rope of Titov & Démoulin: the critical decay index 1–1.5 without a field along the rope, up to ~2.5 with one | the first test of 5g: where our rope lets go | — |
+| ★ Johnston et al. (2021), *A fast multi-dimensional MHD formulation of the TRAC method*, [arXiv:2106.03989](https://arxiv.org/abs/2106.03989) | TRAC with a cutoff local to each cell, no field lines to trace | our TRAC in 3D is theirs; against ours along the lines in half a loop: within 10% on cells of up to 400 km, twice too dense on 800 km | yes |
+| ★ Chen, Kliem & Liu (2026), *Parametric study of the torus instability threshold*, [arXiv:2608.10208](https://arxiv.org/abs/2608.10208) | the rope of Titov & Démoulin: the critical decay index 1–1.5 without a field along the rope, up to ~2.5 with one | where our rope lets go, for the same ropes, and how it moves before that | yes |
+| Emslie et al. (2012), *Global energetics of thirty-eight large solar eruptive events*, [arXiv:1209.2654](https://arxiv.org/abs/1209.2654) | the energies of 38 events: some 30% of the free energy of the region is released, about four fifths of that with the ejecta, mostly as their motion | where the energy of our eruption goes | yes |
+| Kazachenko et al. (2017), *A database of flare ribbon properties from Solar Dynamics Observatory I: reconnection flux*, [arXiv:1704.05097](https://arxiv.org/abs/1704.05097) | 3137 flares from C1 up, nine in ten of them C: the flux under the ribbons, both signs, (5.4–21)·10²⁰ Mx in the middle three fifths (Table 3 prints 10²¹, against its own areas, fields and shares of the region's flux, 1.3–5.1%), 1.16·10²² in an X2.2; the soft X-ray peak ∝ Φ^1.5 | the reconnected flux against the class of our flare | yes |
+| Ravishankar, Michałek & Yashiro (2020), *Kinematics of coronal mass ejections in the LASCO field of view*, [arXiv:2010.02682](https://arxiv.org/abs/2010.02682) | 28 894 ejections: their first acceleration 57 m s⁻² in the median, 295 for those over 900 km/s; they quote 2.8–4464, in the median 170, of Zhang & Dere (2006) for 50 followed from 1.1 R up | the acceleration and the speed of our rope | yes |
+| Bein et al. (2011), *Impulsive acceleration of coronal mass ejections: I. Statistics and CME source region characteristics*, [arXiv:1108.0561](https://arxiv.org/abs/1108.0561) | 95 ejections followed from the low corona: peak accelerations of 0.02–6.8 km s⁻², the higher the shorter they last and the lower and more compact the source | the peak acceleration of our rope | yes |
+| Vourlidas et al. (2010), *Comprehensive analysis of coronal mass ejection mass and energy properties over a full solar cycle*, [arXiv:1008.3737](https://arxiv.org/abs/1008.3737) | the ejections of 1996–2009 in LASCO: a mass of 1.55·10¹⁵ g and a kinetic energy of 1.96·10³⁰ erg in the geometric mean, spread by factors of 3 and 4.5 either way | the mass and the energy of our ejecta | yes |
+| Török, Kliem & Titov (2004), *Ideal kink instability of a magnetic loop equilibrium*, [arXiv:astro-ph/0311198](https://arxiv.org/abs/astro-ph/0311198) | the rope of Titov & Démoulin leaves an unstable balance downward by the errors of the grid, upward after a small push | which way our settled ropes go | yes |
 | Török & Kliem (2005), *Confined and ejective eruptions of kink-unstable flux ropes*, [arXiv:astro-ph/0507662](https://arxiv.org/abs/astro-ph/0507662) | the same rope kinks and stops, or flies off, as the field above falls slowly or fast | both outcomes from one rope | — |
 | Kliem & Török (2006), *Torus instability*, [arXiv:physics/0605217](https://arxiv.org/abs/physics/0605217), and Démoulin & Aulanier (2010), [arXiv:1006.1785](https://arxiv.org/abs/1006.1785) | the theory of the threshold, and why loss of equilibrium is the same thing | the growth of our eruption at its start | — |
 | Aulanier, Török, Démoulin & DeLuca (2010), *Formation of torus-unstable flux ropes and electric currents in erupting sigmoids*, [doi:10.1088/0004-637X/708/1/314](https://doi.org/10.1088/0004-637X/708/1/314) | a rope built by flux cancellation until it becomes torus unstable | a start that builds its own rope | — |

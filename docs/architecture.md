@@ -35,6 +35,11 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                  └── prominence2d-report.js (encoder.js, font.js, png.js) ──► report.html, prominence2d.mp4
                trac-line-run.js ── trac-line.js ── thread.js; worker threads ──► history.json
                  └── trac-line-report.js ──► report.html
+               rope-run.js ── rope.js, axis.js, mhd.js; mhd-device.js ──► runs.jsonl
+                 └── rope-report.js ──► report.html
+               eruption-run.js ── eruption.js ── rope.js, axis.js, mhd.js, units.js; mhd-device.js; lines3d.js
+                 │   ──► history.json, track.csv, frames/, ends/, state.bin (resumable)
+                 └── eruption-report.js (lines3d.js, scene.js, encoder.js, png.js) ──► report.html, eruption.mp4
 reports        page.js (shell) ← charts.js
 
 bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html (the WGSL kernels, in headless Chrome)
@@ -77,7 +82,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
-| `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, uniform gravity, optically thin radiation and heating, anisotropic conduction, resistivity | `mhd` |
+| `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, unequal cells, a steady potential field split off, gravity, optically thin radiation and heating, anisotropic conduction with TRAC, resistivity | `mhd` |
 | `units.js` | code units from a length, a density, a temperature and the helium per hydrogen nucleus | `units` |
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
@@ -90,6 +95,13 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
 | `trac-line.js` | the check of TRAC for 5f: the field line of the arcade through the neutral line at a height, in 1D with thread.js (its length in 3D, gravity along it, the same heating maps, chromosphere, corona and helium), and what a run measures | `traced`, `measure` |
 | `trac-line-run.js`, `trac-line-report.js` | the check's runs (`npm run trac-line`), cell sizes with and without TRAC in worker threads, and their page | `tracLineReport`, `writeReport` |
+| `axis.js` | the widths of the cells of a stretched axis: about a given size within each zone, growing smoothly away from them | `axis` |
+| `rope.js` | the flux rope of Titov & Démoulin (1999) as a vector potential, the field of the spots that holds it, its decay index | `titovDemoulin`, `elliptic` |
+| `rope-run.js`, `rope-report.js` | stage 5g: at which distance of the spots the rope lets go (`npm run rope`), and the page, against Chen, Kliem & Liu (2026) | `ropeCore`; `ropeReport`, `published`, `verdict`, `growth` |
+| `eruption.js` | the eruption in 3D set up on the MHD core: the rope over a chromosphere in a stratified corona; what a run measures (energies, the ejecta, GOES's channels, the plasma at the top of the rope) | `eruption`, `measure`, `middleLine`, `axisHeight` |
+| `eruption-run.js`, `eruption-report.js` | stage 5g: the eruption on the GPU (`npm run eruption`, resumable) and its page and video | `eruptionReport`, `reconnected`, `views`, `load`, `writeReport`, `writeVideo` |
+| `lines3d.js` | lines of the field in a 3D box of the core, stretched or not | `follower` |
+| `scene.js` | pictures of a 3D box: a camera, the photosphere, lines as lit tubes that hide each other, the light of a thin plasma summed along the line of sight | `camera`, `canvas3d`, `ground`, `tubes`, `glow`, `shrink` |
 | `prominence-run.js`, `prominence-worker.js` | stage 4: the run (`npm run prominence`), the lines in a pool of worker threads, each sampled in time | |
 | `prominence-report.js`, `prominence-views.js` | its page and video: condensations followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
 | `bench/mhd.js` | one 3D MHD box in JS: the yardstick and later the reference of the GPU kernels | `box` |
@@ -278,7 +290,7 @@ one at a time to a pool of workers (`prominence-worker.js`), which run each from
 
 ## The MHD core (`mhd.js`, `eos.js`)
 
-`mhd({ cells, extent, eos, boundary, courant, limiter })` holds ideal MHD on a uniform grid of 1–3 dimensions (a direction of one
+`mhd({ cells, extent, eos, boundary, courant, limiter })` holds ideal MHD on a Cartesian grid of 1–3 dimensions (a direction of one
 cell has no fluxes and its field component sits at cell centers), in units with p_B = B²/2. Cell arrays ρ, ρv, E and, in active
 directions, the field on the faces; two ghost cells per side, filled axis by axis (periodic, outflow, or a `wall`: the mirror
 image of the cells inside with the normal velocity and the normal field reversed, and no tangential E on the wall's edges — a
@@ -416,6 +428,59 @@ pressure and the electrons, so the losses are n_e n_H Λ and the saturated flux 
 gravity along it the ghosts keep the edge's pressure). A GPU run's target counts as reached to a millionth of max(|t|, 1):
 relative to the target alone, a negative time could never arrive.
 
+Added for the eruption in 3D (stage 5g), in both cores:
+
+- Unequal cells. An axis may be given by the `widths` of its cells; `axis.js` makes them, about a given size within each of its
+  zones and wider by a constant share of the way out of them. The slopes are still taken from cell to cell as if the cells were
+  equal, which keeps the second order where the widths change smoothly (in 3D, over cells that differ threefold, an Alfvén wave
+  converges with the orders 2.3 and 2.0 on 16³, 32³ and 48³); divergences take the width of the cell, gradients the way between
+  the middles of the cells, the balance under gravity the weight of each half cell, so an atmosphere stays at rest on them to
+  round-off too. An axis of equal cells gives what it gave, to the last bit. On the GPU the measures of the stretched axes come
+  in a uniform buffer at 14, by the index along each axis, and cost nothing that can be measured.
+- A background field. `background` = { field, wgsl } is a potential field that does not change, the sunspots' under a corona; B
+  then holds what is added to it and the energy B²/2 of that alone (Tanaka 1994). At each face both sides get the same
+  background, so the slopes are those of the added field; HLLD gets the whole field, and its fluxes are then rid of the
+  background's own stress, (B₀²/2) n − B₀ B₀ₙ, whose divergence is zero, and of the work on it, E × B₀. The errors of the steep
+  slopes of a strong field therefore push and heat nothing. In an arcade that falls by e over 4.4 cells, at β = 10⁻⁴ at its
+  foot, plasma at rest used to be set in motion and heated 2500 times within a time in which sound crosses a third of a cell; it
+  now stays at rest to 10⁻¹⁴, and a pulse in a smooth arcade comes 4 to 200 times nearer to the converged answer, at the second
+  order instead of the first. The GPU works the background out from its formula wherever it is needed, so it takes no memory. A
+  uniform background split off changes nothing: in 1D to round-off.
+- TRAC cell by cell (`trac: { local: true }`; Johnston et al. 2021), for in 3D the lines of the field have no shortcut like the
+  contours of A_z. Each cell takes the conductivity κ′ at which the gradient that carries the enthalpy of the flow along the
+  field and what the losses take beyond the heating, dT/ds = (a + √(a² + 4 (κ/T)(n²Λ − H))) / (2κ/T) with a = (5/2)(p/T)|v∥|,
+  would spread the temperature over two cells, or, where it is spread over more than four already, the same without the flow;
+  losses and heating are scaled by κ/κ′. It is kept as the cutoff temperature whose κ is κ′, so that the rest of TRAC is the
+  same. Half a loop of 50 Mm, heated to 7 MK for a minute, then evaporates to within 10% of what TRAC along the line gives on
+  cells of up to 400 km; on 800 km cells it overshoots about twofold. Without TRAC the density climbs towards the same value as
+  the cells shrink, 0.75, 0.84 and 0.88 · 10⁹ cm⁻³ on 100, 25 and 10 km against 0.93–0.96.
+- `conduction.reach`, a length over which the temperature is taken to fall off at the longest where the heat flux saturates. In
+  the cavity of an eruption, at 30 MK and 10⁷ cm⁻³, the electrons fly thousands of megameters between collisions; Spitzer's
+  conductivity means nothing there, and where the gradient is next to zero the saturation does not hold it back either, so that
+  a few cells without weight in anything asked for a hundred stages a step. With 1000 Mm, longer than anything in the box, they
+  ask for 15, and the flux in the loops of the flare (20 MK, 3·10⁹ cm⁻³) falls by 3–5%.
+- `floor.alfven`, a largest Alfvén speed: where the field would exceed it the density is raised to B²/v², the momentum and the
+  internal energy left as they are. The plasma just over a photosphere tied to the field gets no supply from below, thins out as
+  the field lifts it, and would shorten the step without end. `fall`: gravity falls as 1/(1 + x/fall)² with the height, in the
+  same exact balance. `friction` = { rate, until } slows the flow up to a time and takes its energy away, and while it acts the
+  gas gets none of what the grid smears off the field: to let a state settle into balance without heating it.
+- `passive` makes a core without the arrays of a step, about a third of the memory, for the GPU to start from and hand back to.
+  `sample` reads the state in single cells back from the GPU, to follow a run closely at no cost.
+- The GPU gets its steps in portions of about a quarter of a second by the pace of the last one, not 25 at a time: it shares the
+  machine's screen, and a portion of over 10 s made Linux give up waiting for it and hand back zeros, which looked like a broken
+  state. A readback of nothing but zeros is now asked for again.
+
+Three mistakes of the core came to light on the way. The ghosts of an `outflow` boundary copied the total energy of the last
+cell while their normal field is that of the outer face, so that half a cell's change of a strong field became pressure; they
+copy the pressure now (the GPU, which holds the internal energy, already did). And the condition against a single cold cell,
+that it be pressed harder than both its neighbors, was decided by round-off for a cell beside a wall, whose image is as pressed
+as itself, or for two equal cells at the middle of a symmetric flow: a noise of 10⁻⁷ grew to 3·10⁻³ within twenty steps. It asks
+for a margin of 0.1% now, and the noise stays what it was. And the ghosts under a photosphere, which continue the atmosphere in
+the discrete balance p₋₁ = p (1 + k)/(1 − k), k = |g| h/2T, have none to continue where the last cell is so cold that k passes
+1, below 4200 K on cells of 0.5 Mm; an expanding flow can cool a cell of the chromosphere that far within a step. The ghosts
+then came out with a negative density, on the GPU as NaN, and the run broke there. k stays below 3/4 now. The flare and the
+prominence, with k of a few percent at 10⁴ K, never came near.
+
 ## The GEM challenge (`gem.js`, `gem-run.js`, `gem-report.js`)
 
 `gem({ cells, resistivity })` sets up the problem of Birn et al. (2001) on the MHD core: a Harris sheet B_x = tanh(y/λ), λ = 0.5,
@@ -429,6 +494,40 @@ for the scheme's own reconnection; the mass, the energies and the largest B_y on
 grid at the `frames`; `gem-report.js` draws Ψ(t) against the resistive runs of two other codes (the points of their figures),
 the electric field at the X line against η|J_X|, the energies, the scan, and |J_z| with the field lines.
 
+## The flux rope (`rope.js`, `rope-run.js`, `rope-report.js`)
+
+`titovDemoulin({ R, a, d, L, guide })` gives the field of a ring current with major radius R and minor radius a whose axis of
+symmetry, along x, lies the depth d under the photosphere; of two charges at x = ±L on that axis, the spots, which hold the ring
+in; and of a line current along it, for a field along the rope from outside. All as vector potentials: A_θ of the ring from
+complete elliptic integrals, continued from its surface inward as Titov & Démoulin (1999) do so that the current fills it
+evenly; A_θ of the charges from their flux functions; A_x whose ρ-derivative is the field along the ring that balances its
+pinch. The charges and the line, whose sources lie below the photosphere, go to the core as a background, the ring as the state.
+The magnetic axis of the thick rope of Chen, Kliem & Liu (2026, their Fig. 4) comes out at 1.183 of the ring's height; theirs
+starts at 1.185.
+
+`rope-run.js` looks for the distance L at which the rope lets go, in the setting of that paper: next to no pressure (γ = 1.01),
+ρ = |B|^{3/2}, a closed box tied to its walls. The formulas are an equilibrium only for a thin ring; a thick one starts with a
+jolt, and that can throw a rope over the barrier that would hold it at rest. So a rope is either let go at once, as theirs, or
+first settles under a friction of 0.5 per Alfvén time for 12 of them. The plasma at the top of the magnetic axis is followed up
+the middle of the box from samples of the four columns around it, until it has passed `stop` (the rope leaves), has sunk by
+`fall` below its start, or the time is over. The threshold comes by halving the range between a distance at which the rope
+leaves and one at which it does not. The cells matter more than for anything else here: on 1/16 of the height a rope with a =
+0.55 and L = 1.2, far inside the unstable range, falls back, on 1/32 it leaves.
+
+## The eruption (`eruption.js`, `eruption-run.js`, `eruption-report.js`, `lines3d.js`, `scene.js`)
+
+`eruption(cfg)` puts the rope into the atmosphere of the flare of 5e, with its heating of the coronal rows and its relaxation as
+a column of the same cells, on a grid whose cells are fine about the rope and finer still in the low atmosphere.
+`eruption-run.js` runs it on the GPU, the friction acting before t = 0, and writes at each output the measures, the density and
+the temperature of the whole box in a byte each (log scales, deflated) and the lines of the field from fixed places of the
+photosphere, so that the pictures can be drawn anew from any side without the run. Every few outputs it follows the lines from a
+grid of the positive photosphere to their other ends. The feet of the lines are tied, so an end can only move, or leave the box,
+by reconnection: that gives the reconnected flux, and where on the photosphere it stands, without a guess about ribbons.
+`lines3d.js` traces by RK4 with steps of half the local cell, the background from its formula and the rest by trilinear
+interpolation (a circle of a line current closes to 10⁻⁴ of its radius). `scene.js` draws: lines as tubes lit from above with a
+depth buffer, at twice the size and averaged down; the light of the plasma by stepping along the ray of each pixel through
+emissivities interpolated between the cells.
+
 ## Runs
 
 Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.html` for `star`, `config.json` and
@@ -438,10 +537,12 @@ for `friction`, `config.json`, `history.json`, `report.html`, `friction.mp4`, `s
 `history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
 `frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`,
 `report.html`, `flare.mp4` (and `failure.json` if the state goes non-finite); for `prominence2d` the same with
-`prominence2d.mp4`. A surface run steps a day at a time: it advances the
-field, draws the regions emerging in that day and puts them in with their spots, records the measures (binned into months), every
-9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
-which go straight into ffmpeg without files.
+`prominence2d.mp4`; for `rope`, `config.json`, `runs.jsonl` (a line a rope), `report.html`; for `eruption`, `config.json`,
+`grid.json`, `history.json`, `track.csv`, `frames/`, `ends/`, `state.bin` with `state.json`, `report.html`, `eruption.mp4` (and,
+if it breaks, `failure.json` with the cells that held the step down and `failure.bin`, the state then). A surface run steps a
+day at a time: it advances the field, draws the regions emerging in that day and puts them in with their spots, records the
+measures (binned into months), every 9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and
+maxima, and the frames of the videos, which go straight into ffmpeg without files.
 
 ## The benchmarks (`bench/`)
 

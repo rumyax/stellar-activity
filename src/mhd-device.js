@@ -7,15 +7,23 @@ import { browser } from './browser.js';
 export const mhdDevice = async (m, { start = m.time } = {}) => {
     const page = await browser('src/mhd-gpu.html');
     const r = m.radiation, u = r?.units, heating = r?.heating ?? {}, maps = r && (heating.map || heating.added || r.losses);
-    const config = { start, n: m.n, g: m.g, N: m.N, s: m.s, h: m.h, active: m.active, size: m.size, boundary: m.boundary, courant: m.courant, limiter: m.limiter, floor: m.floor, gravity: m.gravity, open: m.open, share: m.share,
+    // the measures of the stretched axes for every cell with its ghosts, one axis after another: [width, way from the middle of the cell
+    // below, middle, one over the way between the middles of its neighbors]
+    const stretched = [0, 1, 2].map(d => !!m.widths[d]), offset = [0, 0, 0], values = [];
+    for (let d = 0; d < 3; d++) if (stretched[d]) {
+        offset[d] = values.length / 4;
+        m.wide[d].forEach((w, i) => { const below = m.wide[d][Math.max(i - 1, 0)], above = m.wide[d][i + 1] ?? w; values.push(w, 0.5 * (below + w), m.middle[d][i], 1 / (0.5 * below + w + 0.5 * above)); });
+    }
+    const metrics = values.length ? { stretched, offset, values, count: values.length / 4, edge: [0, 1, 2].map(d => [m.wide[d][m.g[d]], m.wide[d][m.g[d] + m.n[d] - 1]]) } : null;
+    const config = { start, metrics, background: m.background && m.background.wgsl, n: m.n, g: m.g, N: m.N, s: m.s, h: m.h, active: m.active, size: m.size, boundary: m.boundary, courant: m.courant, limiter: m.limiter, floor: m.floor, friction: m.friction, gravity: m.gravity, fall: m.fall, edges: [0, 1, 2].map(d => [m.middle[d][m.g[d]], m.middle[d][m.g[d] + m.n[d] - 1]]), open: m.open, share: m.share,
         // radiation in code units: the losses' coefficient n_e n_H/ρ² over the rate unit (dt aside) and the heating rate over the rate
         // unit; heating maps, the added one's time and the share of the losses go as three arrays after the state (`maps`)
         radiation: r && { cooling: (u.ne ?? 1) * u.n0 ** 2 / u.rate, floor: r.floor ?? 2e4,
             heating: { rate: (heating.rate ?? 0) / u.rate, scale: heating.scale, axis: heating.axis, profile: heating.profile && Array.from(heating.profile, v => v / u.rate) },
             maps: maps ? { from: heating.added ? heating.added.from : null } : null },
         // conduction; TRAC with the bins of A_z the JS core fixed (from this state, if it has not yet), or one bin for a column
-        conduction: m.conduction && { kappa: m.heat.kappa, T0: m.heat.T0, saturation: m.heat.saturation, csat: m.heat.csat, stages: m.conduction.stages,
-            trac: m.trac && { fraction: m.trac.fraction, floor: m.trac.floor, ...(m.active[0] && m.active[1] ? (m.tracBins ?? (m.tracCutoff(), m.tracBins)) : { lo: 0, width: 1, count: 1 }) } },
+        conduction: m.conduction && { kappa: m.heat.kappa, T0: m.heat.T0, saturation: m.heat.saturation, csat: m.heat.csat, reach: m.heat.reach, stages: m.conduction.stages,
+            trac: m.trac && { fraction: m.trac.fraction, floor: m.trac.floor, local: m.trac.local, ...(m.trac.local ? {} : m.active[0] && m.active[1] ? (m.tracBins ?? (m.tracCutoff(), m.tracBins)) : { lo: 0, width: 1, count: 1 }) } },
         resistivity: m.ohm };
     // the GPU keeps the internal energy in place of the total: in single precision the difference of the total and the magnetic loses
     // the heat of a low-β plasma
@@ -43,6 +51,11 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
             for (let c = 0; c < m.size; c++) m.en[c] = m.rho[c] > 0 ? m.en[c] + rest(c) : 0;
             m.fill();
             m.primitives();
+        },
+        // the state of the GPU in the cells of a list alone: for each [ρ, ρv, e (internal), B on its low faces or at its center]
+        sample: async cells => {
+            const { arrays: [values] } = await page.call({ task: 'sample' }, [Float32Array.from(cells)]);
+            return Array.from({ length: cells.length }, (_, q) => values.subarray(8 * q, 8 * q + 8));
         },
         get time() { return time; },
         close: () => page.close(),

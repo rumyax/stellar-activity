@@ -31,6 +31,11 @@ memory, while other simulations held seven of the cores.
 | `node src/prominence2d-report.js runs/<start>-prominence2d` | the page and the video of a prominence run again from its files | under a minute |
 | `npm run trac-line -- --cells 39 --workers 1` | the check of TRAC: the field line of the prominence's arcade through 20 Mm in 1D on cells of 39 km, with and without TRAC, one after the other | 9 min (4.5 min a run) |
 | `npm run trac-line` | the same on 39, 20, 10 and 5 km (`tracLine` in config.json) | a run on n km takes ~(39/n)² × 4.5 min on a core: ~5.5 h on 5 km |
+| `npm run rope` | when a flux rope lets go: the threshold of one rope of `rope` in config.json by halves, five ropes on 0.5 million cells one after another on the GPU, then the page | 22 min on the integrated GPU (2–9 min a rope, 53 ms a step) |
+| `node src/rope-report.js runs/<start>-rope` | the page of these ropes again from its files | under a second |
+| `npm run eruption` | the eruption of a flux rope in 3D on the GPU (`eruption` in config.json, 74 × 82 × 84 cells of 3 Mm): 30 s of settling under friction and 10 minutes of the eruption; the measures, the lines of the field and the density and temperature of the box every 10 s, the state every 100 s, then the page and the video | 48 min on the integrated GPU (27 300 steps of 9 RKL2 stages on average), a few more for the page and the video |
+| `npm run eruption -- --resume runs/<start>-eruption [--until s] [--every s]` | an eruption carried on from its last snapshot | |
+| `node src/eruption-report.js runs/<start>-eruption` | the page and the video of an eruption again from its files | a few minutes |
 | `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
 | `npm run bench` | one 64³ MHD box on one thread, 6 timed steps | ~10 s |
 | `npm run bench:gpu` | the same box on the GPU in headless Chrome, 30 timed steps | ~5 s |
@@ -108,6 +113,15 @@ side by side, with and without TRAC (`"trac": false`), took ~2 hours each with t
 RKL2 stages, ~30 s of the card a simulated minute each — and 768 × 512 beside them 18 minutes; the pod ran 2.3 hours with two
 restarts from snapshots (a measure mended), $2.05. Copy back `config.json`, `history.json`, `frames.bin` (250 MB), `report.html`,
 `prominence2d.mp4` and the two states.
+
+The ropes and the eruption of stage 5g: 35 ropes with `"cell": 0.03125` in `rope` (2.3 million cells; the cases of the readme with
+`"within": 0.0125`), 5000–21 000 steps in 0.6–6 minutes each, one after another beside other runs; the eruption on 186 × 212 ×
+187 cells (`"cells": { "rope": 1, "low": 0.3, "wide": 50, "long": 65, "high": 110, "deep": 5, "growth": 0.05 }` in `eruption`),
+55 000 steps of 16 RKL2 stages on average, 57 minutes with other runs beside it, 52 ms a step; the same on 98 × 112 × 107
+(`"rope": 2, "low": 0.4`) 8 minutes, on the default 74 × 82 × 84 under 3. With the trials the pod ran 2.4 hours, $2.09. Copy back
+the run's directory: `state.bin` (255 MB) and `state.json`, `frames/` (220 MB), `ends/`, the small files; the page and the video
+can be drawn at home, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs started in
+the same second share a directory, so start them a few seconds apart.
 
 ## On a rented CPU machine
 
