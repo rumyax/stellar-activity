@@ -43,7 +43,7 @@ views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML
 | 2 PFSS | open and closed field, coronal holes, streamers | the current-free field: spherical harmonics and a Laplace solver on the grid |
 | 3 magnetofriction | free energy, flux ropes, the chirality of filaments, loss of equilibrium | ∂A/∂t = v × B − ηJ with v = J × B / νB² (van Ballegooijen et al. 2000; Yeates, Mackay & van Ballegooijen 2008) |
 | 4 thread thermodynamics | prominences by evaporation and condensation, coronal rain | field-aligned 1D hydrodynamics, implicit Spitzer conduction, optically thin losses Λ(T), TRAC (Luna, Karpen & DeVore 2012; Johnston & Bradshaw 2019) |
-| 5 local MHD | reconnection, plasmoids, flare loops, evaporation, eruptions by the torus and kink instabilities | finite volumes: HLLD + constrained transport, RK2, anisotropic conduction by super time stepping (RKL2), radiative losses, B0 splitting |
+| 5 local MHD | reconnection, plasmoids, flare loops, evaporation, eruptions by the torus and kink instabilities | finite volumes: states on the faces to the fifth order (MP5), HLLD + constrained transport, SSP-RK3, anisotropic conduction by super time stepping (RKL2), radiative losses, B0 splitting |
 | 6 global MHD | eruptions anywhere on the star, the wind | the same in a spherical shell (Yin–Yang grid), an Alfvén speed limiter |
 
 Where the disturbances come from: bipoles emerge at random times, places, sizes and tilts and the differential rotation shears
@@ -201,7 +201,13 @@ Each stage ends with a report checked against observations or the literature.
    over a chromosphere: on 186 × 212 × 187 cells (1 Mm; 57 minutes on a rented RTX 4090) it rises from 150 to 300 Mm at 1220
    km/s, throws out 3.9·10¹⁵ g with 6.7·10³⁰ erg and leaves a C2.2 flare; 2 and 3 Mm give the same mass and energy within 3%,
    the X-rays a quarter to a third weaker; 10 to 40 G of the spots' field there give 450 to 1740 km/s and flares from A4 to M6.
-   All of it with the trials $2.09. Three more mistakes of the core went on the way ([architecture.md](architecture.md)).
+   All of it with the trials $2.09. Three more mistakes of the core went on the way ([architecture.md](architecture.md)). Then,
+   for the ropes that the grid had worn down, the order of the scheme was raised in both cores (done 2026-12-25): the states on
+   the faces from quartics over five cells instead of lines, the time by SSP-RK3 in four stages. What turns smoothly within 32
+   cells now loses a hundred times less of its energy to the grid. And the energy of the field was tied to the EMFs that move it,
+   for at the edge of a rope more heat had come out than the field had lost ([architecture.md](architecture.md)). The flare on
+   512², run again, reconnects 23% more flux in its 150 s than it did by lines on 512² or 2048²: the agreement of those two grids
+   was not yet convergence.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

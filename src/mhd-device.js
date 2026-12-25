@@ -36,25 +36,32 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
     let time = start;
     return {
         adapter: header.adapter,
-        // on to the time `until`: { time, steps, seconds, stages (the mean RKL2 stages a step) }; a run whose state went non-finite or
-        // whose time stopped throws, the page still there for `pull`
-        run: async until => {
-            const { header: r } = await page.call({ task: 'run', until });
+        // on to the time `until`: { time, steps, seconds, stages (the mean RKL2 stages a step), mended (the cells, stage by stage,
+        // that needed the first order, since the start) }; a run whose state went non-finite or whose time stopped throws, the page
+        // still there for `pull`. `more`: other than usual { batch, patience } (mhd-gpu.js)
+        run: async (until, more = {}) => {
+            const { header: r } = await page.call({ task: 'run', until, ...more });
             time = r.time;
             if (r.failed) throw new Error(`the GPU run failed: ${r.failed}`);
             return r;
         },
-        // the state of the GPU into the arrays of the core, its primitives and cell field brought up to date
-        pull: async () => {
-            const { arrays } = await page.call({ task: 'state' });
+        // the state of the GPU into the arrays of the core, its primitives and cell field brought up to date. A state in which cells
+        // hold no matter or no numbers throws and leaves the core as it was, unless the `wreck` itself is asked for: then it comes,
+        // and with it what is broken: { count, box ([first, last] along each axis; null if nothing is), first (up to twenty cells) }
+        pull: async ({ wreck = false } = {}) => {
+            const { arrays } = await page.call({ task: 'state' }), broken = { count: 0, box: null, first: [] }, [gx, gy, gz] = m.g;
+            for (let k = 0; k < m.n[2]; k++) for (let j = 0; j < m.n[1]; j++) for (let i = 0; i < m.n[0]; i++) { const c = m.at(gx + i, gy + j, gz + k); if (arrays[0][c] > 0 && arrays.every(a => Number.isFinite(a[c]))) continue; broken.count++; broken.box = [i, j, k].map((p, q) => broken.box ? [Math.min(broken.box[q][0], p), Math.max(broken.box[q][1], p)] : [p, p]); if (broken.first.length < 20) broken.first.push([i, j, k]); }
+            if (broken.count && !wreck) throw new Error(`the GPU run failed: ${broken.count} cells without matter or numbers, the first at ${broken.first[0]}`);
             [m.rho, ...m.mom, m.en, ...m.B].forEach((a, q) => a.set(arrays[q]));
             for (let c = 0; c < m.size; c++) m.en[c] = m.rho[c] > 0 ? m.en[c] + rest(c) : 0;
             m.fill();
             m.primitives();
+            return broken;
         },
         // the state of the GPU in the cells of a list alone: for each [ρ, ρv, e (internal), B on its low faces or at its center]
         sample: async cells => {
-            const { arrays: [values] } = await page.call({ task: 'sample' }, [Float32Array.from(cells)]);
+            const { header, arrays: [values] = [] } = await page.call({ task: 'sample' }, [Float32Array.from(cells)]);
+            if (header.failed) throw new Error(`the GPU run failed: ${header.failed}`);
             return Array.from({ length: cells.length }, (_, q) => values.subarray(8 * q, 8 * q + 8));
         },
         get time() { return time; },

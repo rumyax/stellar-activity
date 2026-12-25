@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { deflateSync } from 'node:zlib';
@@ -6,6 +6,7 @@ import { axisHeight, eruption, measure, middleLine } from './eruption.js';
 import { goesClass } from './flare.js';
 import { follower } from './lines3d.js';
 import { mhdDevice } from './mhd-device.js';
+import { restore } from './state.js';
 
 // Stage 5g: the eruption of a flux rope in 3D (eruption.js) on the GPU, `npm run eruption [-- config.json]`. The plasma at the
 // top of the rope is followed every `sample` seconds; every `every` seconds up to `until` come the measures of eruption.js, the
@@ -35,14 +36,17 @@ const normalField = () => { const f = follower(m); return Array.from({ length: n
 let history = [], time = -(cfg.calm?.seconds ?? 0), track = { height: axisHeight(e), last: null };
 if (resume) {
     history = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
-    const saved = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')), state = readFileSync(join(dir, 'state.bin'));
+    const saved = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
     time = saved.time;
     track = saved.track;
     history = history.filter(row => row.time <= time + 1e-6);
-    const from = new Float32Array(state.buffer, state.byteOffset, state.byteLength / 4);
-    arrays.forEach((a, q) => a.set(from.subarray(q * m.size, (q + 1) * m.size)));
-    m.fill();
-    m.primitives();
+    restore(m, join(dir, 'state.bin'));
+    // what an earlier run wrote past the snapshot goes, and what it left of its failure
+    writeFileSync(join(dir, 'history.json'), JSON.stringify(history));
+    const rows = readFileSync(join(dir, 'track.csv'), 'utf8').trim().split('\n');
+    writeFileSync(join(dir, 'track.csv'), rows.filter((row, q) => q === 0 || parseFloat(row) <= time + 1e-6).join('\n') + '\n');
+    for (const part of ['frames', 'ends']) for (const file of readdirSync(join(dir, part))) if (parseInt(file, 10) > Math.round((time + (cfg.calm?.seconds ?? 0)) * 10)) rmSync(join(dir, part, file)); // (named by tenths of seconds from the start of the settling)
+    for (const file of ['failure.json', 'failure.bin']) rmSync(join(dir, file), { force: true });
 } else {
     writeFileSync(join(dir, 'grid.json'), JSON.stringify({ cells: m.n, middles, widths: [0, 1, 2].map(d => Array.from(m.wide[d].subarray(m.g[d], m.g[d] + m.n[d]), w => +(w * Mm).toFixed(5))), side: side * Mm, rope: { apex: cfg.rope.apex, R: rope.R * Mm, a: rope.a * Mm, d: rope.d * Mm, L: rope.L * Mm }, rows, net: { points: net.points, reach: net.reach * Mm, Bz: normalField() } }));
     writeFileSync(join(dir, 'track.csv'), 'seconds,height (Mm),speed (km/s)\n');
@@ -97,12 +101,13 @@ const look = (seconds, work) => {
 if (!resume) look(time);
 const whole = file => writeFileSync(join(dir, file), Buffer.concat(arrays.map(a => Buffer.from(Float32Array.from(a).buffer))));
 const started = performance.now(), sample = cfg.sample ?? 1;
+let mended = 0; // (how many times cells needed the first order, stage by stage, since this start)
 try {
     for (let next = time + every; next <= until + 1e-6; next += every) {
-        const work = { steps: 0, seconds: 0, stages: 0 }, pieces = Math.max(1, Math.round(every / sample)), dt = every / pieces / u.time;
+        const work = { steps: 0, seconds: 0, stages: 0, mended: 0 }, pieces = Math.max(1, Math.round(every / sample)), dt = every / pieces / u.time;
         for (let q = 1; q <= pieces; q++) {
             const run = await device.run((next - every + q * every / pieces) / u.time), now = line.profile(await device.sample(line.cells));
-            work.steps += run.steps; work.seconds += run.seconds; work.stages += run.stages * run.steps;
+            work.steps += run.steps; work.seconds += run.seconds; work.stages += run.stages * run.steps; work.mended += run.mended - mended; mended = run.mended;
             const v0 = track.last ? line.at(track.last, track.height) : 0, v1 = line.at(now, track.height + dt * v0);
             track = { height: track.height + dt * (v0 + v1) / 2, last: now };
             appendFileSync(join(dir, 'track.csv'), `${(next - every + q * every / pieces).toFixed(2)},${(track.height * Mm).toFixed(4)},${(v1 * u.velocity / 1e5).toFixed(3)}\n`);
@@ -111,23 +116,24 @@ try {
         await device.pull();
         look(next, work);
         if ((history.length - 1) % cfg.save === 0 || next + every > until + 1e-6) {
-            whole('state.part');
-            renameSync(join(dir, 'state.part'), join(dir, 'state.bin'));
-            writeFileSync(join(dir, 'state.json'), JSON.stringify({ time: next, track: { height: track.height, last: Array.from(track.last) } }));
+            // (the snapshot before is kept)
+            for (const file of ['state.bin', 'state.json']) if (existsSync(join(dir, file))) renameSync(join(dir, file), join(dir, file.replace('state', 'state-previous')));
+            whole('state.bin');
+            writeFileSync(join(dir, 'state.json'), JSON.stringify({ time: next, cells: m.n, ghosts: m.g, track: { height: track.height, last: Array.from(track.last) } }));
         }
     }
 } catch (error) {
     console.log(`  ${error.message}`);
-    await device.pull();
-    // where the state is not finite, or else the cells that hold the step down the most, and the state itself for a closer look
-    const first = [], quickest = [];
+    const broken = await device.pull({ wreck: true });
+    // where cells hold no matter or no numbers, or else the cells that hold the step down the most, and the state itself for a closer look
+    const first = broken.first.map(([i, j, k]) => [middles[0][i], middles[1][j], middles[2][k]]), quickest = [];
     for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
         const c = m.at(gx + i, gy + j, gz + k), at = [middles[0][i], middles[1][j], middles[2][k]];
-        if (arrays.some(a => !Number.isFinite(a[c]))) { if (first.length < 20) first.push(at); continue; }
+        if (arrays.some(a => !Number.isFinite(a[c]))) continue;
         const b2 = m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2, wave = Math.sqrt((m.eos.gamma * m.pr[c] + b2) / m.rho[c]), rate = Math.max(...[0, 1, 2].map(d => (Math.abs(m.vel[d][c]) + wave) / m.wide[d][m.g[d] + [i, j, k][d]]));
         if (quickest.length < 8 || rate > quickest.at(-1).rate) { quickest.push({ rate, at, n: m.rho[c] * u.n0, T: m.pr[c] / m.rho[c] * u.temperature, v: [0, 1, 2].map(d => m.vel[d][c] * u.velocity / 1e5), B: Math.sqrt(b2) * u.field }); quickest.sort((a, b) => b.rate - a.rate); quickest.length = Math.min(quickest.length, 8); }
     }
-    writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, first, quickest }, null, 1));
+    writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: broken.count, box: broken.box, first, quickest }, null, 1));
     whole('failure.bin');
     process.exitCode = 1;
 }

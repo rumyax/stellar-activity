@@ -1,19 +1,22 @@
 # References
 
-Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it
-gives to compare with. Collected on 2026-12-23. Every entry was found on arXiv or in Crossref, its title, authors and link
-checked there; the numbers come from the abstracts (from the whole paper for Zhou et al. 2021, Johnston et al. 2021, Chen, Kliem
-& Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010 and Török et al. 2004, in part for Kazachenko et al. 2017), so read a
-paper before leaning on it, and tune nothing to it: a mismatch is to be explained, on either side. Five have no abstract in
-those databases and are described from general knowledge and later papers: Schrijver & Title (2001), Mackay et al. (2004),
-Aulanier et al. (2010), Mikić et al. (2018), Cheung et al. (2019). The works the model is built on (Leighton 1964, van
-Ballegooijen et al. 2000 and the like) are cited where they are used and not repeated here.
+Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it gives
+to compare with. Collected on 2026-12-23, the works on the scheme of the core on 2026-12-25. Every entry was found on arXiv or in
+Crossref, its title, authors and link checked there; the numbers come from the abstracts (from the whole paper for Zhou et al.
+2021, Johnston et al. 2021, Chen, Kliem & Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010, Török et al. 2004, Martí 2015 and
+Rembiasz et al. 2017, in part for Kazachenko et al. 2017), so read a paper before leaning on it, and tune nothing to it: a
+mismatch is to be explained, on either side. Five have no abstract in those databases and are described from general knowledge and
+later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et al. (2010), Mikić et al. (2018), Cheung et al. (2019).
+The works the model is built on (Leighton 1964, van Ballegooijen et al. 2000 and the like) are cited where they are used and not
+repeated here, but for those on the scheme of the core.
 
 ★ marks what to check first. "In the docs" tells whether the readme or these pages use the work already.
 
 ## Where the model stands against them
 
-As of 2026-12-24, with the numbers of the [readme](../readme.md):
+As of 2026-12-25, with the numbers of the [readme](../readme.md). Those of the flare, the prominence, the ropes and the eruption
+are from runs by the older scheme of the core ("by lines"), except where the present one ("by quartics",
+[architecture.md](architecture.md)) is named:
 
 | Quantity | Model | Literature | What follows |
 |---|---|---|---|
@@ -24,9 +27,9 @@ As of 2026-12-24, with the numbers of the [readme](../readme.md):
 | Vorticity of the supergranules | 5·10⁻⁶ s⁻¹ at 30° (10⁻⁵ sin λ) | 2.5·10⁻⁶ gives the observed shares, at least 5·10⁻⁶ the rule at every latitude (Mackay et al. 2018) | consistent; weaker than theirs below 30° |
 | Eruptions | 15–59 in five years, counted as bursts of power | 1561 erupting flux ropes from June 1996 to February 2014, about 7 a month, and still fewer than the ejections observed (Lowder & Yeates 2017) | several times fewer, but the counts differ in kind: count flux ropes too |
 | Condensation in the arcade of Xia et al. (2012) | 72 min with TRAC on 39–156 km cells, 113 min without on 39 km | their 84 min, without TRAC; two of its three authors later wrote that those runs under-evaporated (Zhou et al. 2021) | the onset and the evaporated density settled by the check of TRAC; the mass to ~5% on one line, in the plane by the grids with TRAC agreeing |
-| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.36–1.39, a thick one 1.29–1.30 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 2–3% without a field along the rope; with one the grid lets go what ideal MHD holds, so a scheme that smears less is due before such ropes |
-| The ejecta of the eruption | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ordinary ejection |
-| Its peak acceleration | 11.7 km s⁻² over 20 s, 7.0 over 150 s | 0.02–6.8 km s⁻² (Bein et al. 2011) | at the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots |
+| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.36–1.39, a thick one 1.29–1.30 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 2–3% without a field along the rope; with one the grid lets go what ideal MHD holds, by quartics as by lines (one rope, on cells of 1/16 of its height), for a sheet two cells thick reconnects by itself: such ropes need finer cells there |
+| The ejecta of the eruption | 3.9·10¹⁵ g, 6.7·10³⁰ erg; 3.4·10¹⁵ and 8.3·10³⁰ on 3 Mm by quartics | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ordinary ejection |
+| Its peak acceleration | 11.7 km s⁻² over 20 s, 7.0 over 150 s; 16.3 and 9.4 on 3 Mm by quartics | 0.02–6.8 km s⁻² (Bein et al. 2011) | over the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots, and the less the grid holds it back the harder |
 | Its reconnected flux against its class | 6.7·10²¹ Mx, both signs, for a C2.2 | (5.4–21)·10²⁰ Mx in the flares from C1 up (Kazachenko et al. 2017) | some forty times too weak in X-rays for its flux: it reconnects at 46 G, theirs at 410–680; at twice the field four times |
 
 ## Reviews to start from
@@ -126,6 +129,18 @@ As of 2026-12-24, with the numbers of the [readme](../readme.md):
 | Liu et al. (2026), *Effects of the background magnetic field on flux rope eruptions*, [arXiv:2606.19546](https://arxiv.org/abs/2606.19546) | one region under three backgrounds: two ejections and a confined flare | the same choice of backgrounds | — |
 | Fan (2018), *MHD simulation of prominence eruption*, [arXiv:1806.06305](https://arxiv.org/abs/1806.06305), and Xing et al. (2025), [arXiv:2504.14876](https://arxiv.org/abs/2504.14876) | the weight of a prominence holds a rope down until it drains; the draining starts the slow rise | an eruption with the prominence of 5f in the rope | — |
 | Sen et al. (2024), *From eruption to post-flare rain: a 2.5D MHD model*, [arXiv:2405.10688](https://arxiv.org/abs/2405.10688) | erupting ropes, then rain condensing in the loops of the flare, 33 km cells | our 2.5D flare run on until its loops cool | — |
+
+The scheme of the core:
+
+| Work | Gives | Check against it | In the docs |
+|---|---|---|---|
+| ★ Rembiasz et al. (2017), *On the measurements of numerical viscosity and resistivity in Eulerian MHD codes*, [arXiv:1611.05858](https://arxiv.org/abs/1611.05858) | what a code smears as a viscosity and a resistivity N V L (h/L)^r: N = 42 ± 3, r = 4.95 for Alfvén waves by MP5 with HLLD, 14 and 3.05 for sound waves by lines; below the fifth order they could hardly keep a magnetic field in balance | ours: 37 and 4.90 by quartics on 8–32 cells a wave, 20 and 3.10 by lines on 16–64 | yes |
+| Suresh & Huynh (1997), *Accurate monotonicity-preserving schemes with Runge–Kutta time stepping*, [doi:10.1006/jcph.1997.5745](https://doi.org/10.1006/jcph.1997.5745) | MP5, the limiter of the states on the faces | ours, but for two factors: 2 instead of 4 between the second differences, 1.86 instead of 4 for how far the density and the pressure may go beyond the cell (architecture.md) | yes |
+| Fjordholm, Mishra & Tadmor (2013), *ENO reconstruction and ENO interpolation are stable*, [arXiv:1112.1131](https://arxiv.org/abs/1112.1131) | the jump between the two sides of a face has the sign of the difference between the cells in ENO at any order, not in WENO nor in lines but those of minmod | ours is made so for the field: without it the edge of a rope takes heat from the gas | yes |
+| Mignone & Del Zanna (2021), *Systematic construction of upwind constrained transport schemes for MHD*, [arXiv:2004.10542](https://arxiv.org/abs/2004.10542) | ways to the EMFs on the edges side by side: with HLLD and MP5 theirs smears a little less than that of Gardiner & Stone | tried in our core: hardly a difference | yes |
+| Lemaster & Stone (2009), *Dissipation and heating in supersonic hydrodynamic and MHD turbulence*, [doi:10.1088/0004-637X/691/2/1092](https://doi.org/10.1088/0004-637X/691/2/1092), and Stone et al. (2024), *AthenaK*, [arXiv:2409.16053](https://arxiv.org/abs/2409.16053) | first-order fluxes around a cell that would come out negative; the speeds of a code on GPUs | ours, for a cell that would lose three quarters of its mass or of its pressure | yes |
+| Martí (2015), *On the correction of conserved variables for numerical RMHD with staggered constrained transport*, [arXiv:1501.02697](https://arxiv.org/abs/1501.02697) | why the energy of the field by the fluxes and by the EMFs on the edges must agree once the magnetic pressure passes a hundred times the gas's, and the corrections cell by cell in use since Balsara & Spicer (1999) | ours mends the flux instead, so that the total energy stays conserved | yes |
+| Berta et al. (2024), *A 4th-order accurate finite volume method for ideal classical and special relativistic MHD based on pointwise reconstructions*, [arXiv:2310.11831](https://arxiv.org/abs/2310.11831) | the fourth order in every direction, from point values, with a fallback at discontinuities | the way on, should the errors of the second order across the axes ever matter | — |
 
 ## Stage 6: the global dynamic corona
 

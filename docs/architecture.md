@@ -82,10 +82,11 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
-| `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, PLM (MC), HLLD, constrained transport with upwinded EMFs, SSP-RK2, periodic, outflow, wall or hydrostatic boundaries, unequal cells, a steady potential field split off, gravity, optically thin radiation and heating, anisotropic conduction with TRAC, resistivity | `mhd` |
+| `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, the states on the faces by quartics to the fifth order (MP5) or by lines, HLLD, constrained transport with upwinded EMFs, SSP-RK3 in four stages, the first order where a cell would be emptied, periodic, outflow, wall or hydrostatic boundaries, unequal cells, a steady potential field split off, gravity, optically thin radiation and heating, anisotropic conduction with TRAC, resistivity | `mhd` |
 | `units.js` | code units from a length, a density, a temperature and the helium per hydrogen nucleus | `units` |
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
+| `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with | `restore` |
 | `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
 | `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0` |
 | `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids and resistivities, and their page | `gemReport`, `writeReport`, `references` |
@@ -292,19 +293,97 @@ one at a time to a pool of workers (`prominence-worker.js`), which run each from
 
 `mhd({ cells, extent, eos, boundary, courant, limiter })` holds ideal MHD on a Cartesian grid of 1–3 dimensions (a direction of one
 cell has no fluxes and its field component sits at cell centers), in units with p_B = B²/2. Cell arrays ρ, ρv, E and, in active
-directions, the field on the faces; two ghost cells per side, filled axis by axis (periodic, outflow, or a `wall`: the mirror
+directions, the field on the faces; three ghost cells per side, filled axis by axis (periodic, outflow, or a `wall`: the mirror
 image of the cells inside with the normal velocity and the normal field reversed, and no tangential E on the wall's edges — a
-closed, perfectly conducting wall along which the field lies). A step: the CFL limit from the fast speeds, then two SSP-RK2
-stages, each: ghosts, primitives (the cell field the mean of its faces, p from the equation of state), HLLD fluxes across the
-faces of every active direction between MC-limited linear states (the normal field from the face), the EMF on the edges from those
-fluxes upwinded by the mass flux (Gardiner & Stone 2005), then the cells by their fluxes and the faces by Stokes over the edges.
+closed, perfectly conducting wall along which the field lies). A step: the CFL limit from the fast speeds, then the four stages of
+SSP-RK3, each: ghosts, primitives (the cell field the mean of its faces, p from the equation of state), HLLD fluxes across the
+faces of every active direction between the states that quartics give there (below; the normal field from the face), the first
+order in their place around a cell that they would empty, the EMF on the edges from those fluxes upwinded by the mass flux
+(Gardiner & Stone 2005), the flux of the energy brought in line with these EMFs (below), then the cells by their fluxes and the
+faces by Stokes over the edges.
 The side of each EMF gradient is weighted as Athena++ weighs it, 1/2 + 1024 × the Courant number of the mass flux within [0, 1]:
 fully upwind for any real flow, an even mean where there is none. A hard choice by the sign of the flux would be made by round-off
 wherever the flux vanishes by symmetry, and broke the mirror symmetries of the GEM problem at 10⁻⁵ within ten steps; weighted,
-they hold to 10⁻¹¹. For the same reason the fast speed takes its discriminant as (a² − b²)² + 4a²b_t²/ρ, which has no cancellation
-where the sound and Alfvén speeds meet along the field. `set(state, potential)` starts it from functions of position, the face
-field as the curl of a vector potential so that ∇·B = 0 to round-off. The equation of state is all the core knows of the gas:
-`eos.js` gives p(ρ, e), e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as WGSL, so other gases plug in without touching the core.
+they hold to 10⁻¹¹ up to t = 10. For the same reason the fast speed takes its discriminant as (a² − b²)² + 4a²b_t²/ρ, which has no
+cancellation where the sound and Alfvén speeds meet along the field. `set(state, potential)` starts it from functions of position,
+the face field as the curl of a vector potential so that ∇·B = 0 to round-off. The equation of state is all the core knows of the
+gas: `eos.js` gives p(ρ, e), e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as WGSL, so other gases plug in without touching the core.
+
+### The order of the scheme
+
+Up to stage 5 the states on the faces came from lines under the MC limiter, with SSP-RK2 and two ghost cells; `limiter: 'mc'` (or
+`'vanLeer'`) still gives that, but for the flux of the energy (below), the first order around cells that a stage would empty and,
+in 3D, a step bounded over all axes together as well. What a scheme smears off a field comes from the jumps it leaves between the
+two sides of each face, and lines leave h³/4 times the third derivative of a smooth field: a force-free field that turns by θ a
+cell lost a quarter of θ⁴ of its energy with each cell it crossed, and one at rest as much with each cell that an Alfvén wave
+crosses. Now each variable on each side of a face comes from a polynomial of the fourth degree over five cells, (2a − 13b + 47c +
+27d − 3e)/60, under the monotonicity-preserving bounds of Suresh & Huynh (1997, MP5); the jump is h⁵/30 times the fifth
+derivative. In gravity the pressure is taken as its departure from the discrete balance carried out from the cell over those five,
+so an atmosphere stays at rest to round-off as before. On unequal cells the polynomial goes from cell to cell as if they were
+equal.
+
+| | by lines | by quartics |
+|---|---|---|
+| A force-free field that turns once in 32 cells, carried four turns: energy lost | 5.2% | 0.058% |
+| Flux ropes in balance on 32² cells, at rest for five Alfvén times / carried obliquely for two | 2.3% / 2.0% | 0.012% / 0.019% |
+| A force-free field in 3D on 24³, at rest for three / carried for one | 4.8% / 2.4% | 0.035% / 0.023% |
+| Circularly polarized Alfvén wave at 30° on 32 × 16 after a period, L1 error | 3.7·10⁻³ | 5.6·10⁻⁵ |
+| The same along (1, 1, 1) on 24³ | 8.8·10⁻³ | 3.0·10⁻³ |
+| The heat behind 15 shocks across 36–200 G at 200–3000 km/s, off by, on average / at most | 2.7% / 11% | 1.2% / 5.1% |
+| The flux the GEM problem has reconnected by t = 40 on 64 × 32, 0.511 on fine grids | 0.439 | 0.493 |
+
+The scheme as a whole stays of the second order, for it takes the velocity and the pressure of a cell from the means of what is
+conserved, the fluxes from the middles of the faces and the field of a cell as the mean of its two faces. The wave along (1, 1, 1)
+shows it in 3D, in 1D a sound wave that is not small (orders 2.5 to 2.1 at an amplitude of 0.2 on 16 to 128 cells). But these
+errors shift a wave and hardly wear a field down.
+
+What the grid takes from the field turns to heat in the two cells beside each face, as the jump between the two sides of the face
+times the difference between the cells. By quartics the two need not have one sign. Where the field drops within a cell, as at the
+edge of a rope, some jumps ran against the difference and took the heat of the gas instead, in a plasma of low β nearly all of it
+within a few steps, while the cells beside got as much more. So the jump of the field is kept between none and the difference of
+the cells. ENO reconstructions have this property by themselves, WENO and the lines of MC have not (Fjordholm, Mishra & Tadmor
+2013). It takes next to nothing from the smooth fields of the table (a rope at rest loses 0.012% of its energy instead of 0.010%)
+and 3% more from a loop of field with a sharp edge. To spread the heat among the neighbors instead did not do: well inside the
+rope cells still lost theirs, for the scheme fed the field with it. With the rule, round-off breaks the mirror symmetries of the
+GEM problem on 64 × 32 at 10⁻⁵ by t = 40, instead of 10⁻¹⁰; applied to the velocity as well, the rule made nothing better and
+raised that to 2·10⁻⁴.
+
+A step has four stages instead of two, each dearer, but it may span up to 1.75 times as much time (less where conduction or the
+flow sets it). Side by side a unit of time takes the integrated GPU a fifth to a quarter more than by lines, the JS core half as
+much again in 3D and 70% more in 2D. Cells half as wide would take 8 to 16 times as long.
+
+What was tried on the way, all on the same problems:
+
+- *Other polynomials.* The piecewise parabolic method with its first limiter cuts smooth extrema off and saved only a factor of 5
+  to 14; with the later one, which keeps them, it smeared least of all, but decides by comparisons that round-off can tip, and
+  lost the mirror symmetries of the GEM problem at once. WENO-Z smears as little as MP5, but overshot a hundredfold jump of the
+  density by a quarter, where MP5 overshoots by 1%, and got the heat of the shocks above wrong by 6%.
+- *The bounds of MP5.* They weigh the second differences of neighboring cells against each other, by a factor of 4 in the
+  original, and hand the noise of the neighbors on more than five times as strong. The sheet of the GEM problem, two cells thick,
+  began to flutter by itself, up to 10⁻³. With a factor of 2 it does not, and nothing else is lost. Another factor of 4 bounds how
+  far a face may lie beyond the cell by the difference behind it; a profile carried over ν of a cell in a stage stays monotonic
+  only if ν times one more than that factor is at most 1, and a stage here crosses up to 0.35 of a cell. With 4 the thin gas
+  beside a dense slab came out up to 40% too thin. The density and the pressure have 1.86 now, which keeps the slab exactly; the
+  velocity and the field keep 4, for with less the shocks across a strong field heat the gas worse (1.9% off on average instead of
+  1.2%). The ν that counts is the sum over the axes: a dense ball carried along a diagonal, faster than the waves of the gas
+  around it, still left that gas up to 41% too thin, until the step was held so that the flow by itself crosses no more than 0.7
+  of a cell over all the axes together. With that the gas keeps its density within 0.2%, by balls of 30 to 1000 times its own at
+  Mach 1.1 to 22.
+- *Time.* SSP-RK2 feeds the waves that the quartics no longer damp: a field carried across the grid gained energy. The SSP-RK3 of
+  four halves of a step (Kraaijevanger 1991; Spiteri & Ruuth 2002) keeps a monotonic profile monotonic at twice the step of the
+  common one of three whole ones (in the linear theory it bears 1.74 cells in 1D against 1.43). A signal may cross 0.7 of a cell a
+  step along any axis and twice that over all of them (the flow alone 0.7, see above): the linear theory allows 0.99 along each
+  axis on the diagonal of a 3D grid, but from 0.8 on the shocks overshoot, and where the field holds thousands of times the
+  pressure that is too much heat behind them.
+- *The EMFs on the edges.* The upwind constrained transport of Mignone & Del Zanna (2021), with a reconstruction of its own to the
+  edges, changed none of the numbers above by more than a tenth, so Gardiner & Stone's EMFs stayed.
+- *Thin cells beside dense ones.* On the face between them a high order sees much of the dense one's density, and a flow through it
+  can carry more out of the thin one than there is: clumps a hundred times denser than what they fly through broke every run
+  within a few steps. And in flows faster than the waves a cell could lose all its heat, which the floor of the pressure hid. So a
+  stage whose fluxes would take more than three quarters of its mass or of its pressure out of a cell works the fluxes on all faces
+  of that cell out again from the means of the cells (Lemaster & Stone 2009; AthenaK has it too, for cells that would come out
+  negative). In the standard tests this never happens; runs with clumps a thousand times denser than what they fly through need it
+  for some hundreds of cells and go through.
 
 Where flows converge on a cell, the slope of the normal velocity moves its faces inward, at v against its middle, while HLLD lets
 the cell's total pressure P = p + b_t²/2 move them outward at (P − P*)/(ρ(v + c_f)) at most (P* the pressure around it, c_f the
@@ -318,25 +397,26 @@ maximum of the pressure ordinary shocks, inside which it is monotonic, lost thei
 field grew 2.5 times.
 
 What the total energy leaves after the magnetic and the kinetic is the heat of the gas only while they are not many times larger:
-whatever the grid smears off the field and the flow as it carries them ends there. A force-free field that turns by θ a cell loses
-0.27 θ⁴ of its energy with each cell it crosses (measured at 32, 64 and 128 cells a turn), 5% over four turns at 32 cells a turn,
-and that alone took plasma of 1 MK and 10⁹ cm⁻³ to 7 MK at 36 G and to 50 MK at 100 G, and broke flux ropes of 100 G at rest down
-within a minute, in double precision as in single. So each stage also carries the internal energy by its own equation, ∂e/∂t =
-−∇·(e v) − p ∇·v, with HLLD's mass flux and the velocity of its contact at the faces, and where the pressure is less than `share`
-= 1/8 of the magnetic and kinetic energy of the cell or a neighbor, that equation gives the internal energy and the total follows
-it. What the grid smears off there is then lost from the budget instead of heating the gas. Elsewhere the total energy gives it as
-before. The remedy is an old one: Enzo keeps such a dual energy for hypersonic flows (Bryan et al. 2014), and MURaM does without
-the total energy for the sake of the low-β corona (Rempel 2017). It is the internal energy and not the entropy that is carried
-because a cell where two gases of one pressure mix keeps e but not p/ρ^γ: at the edge of a prominence a hundred times denser than
-the corona it would get seven times the pressure.
+whatever the grid smears off the field and the flow as it carries them ends there. A force-free field that turns by θ a cell lost
+0.27 θ⁴ of its energy by lines with each cell it crossed (measured at 32, 64 and 128 cells a turn), 5% over four turns at 32 cells
+a turn, and that alone took plasma of 1 MK and 10⁹ cm⁻³ to 7 MK at 36 G and to 50 MK at 100 G, and broke flux ropes of 100 G at
+rest down within a minute, in double precision as in single. So each stage also carries the internal energy by its own equation,
+∂e/∂t = −∇·(e v) − p ∇·v, with HLLD's mass flux and the velocity of its contact at the faces, and where the pressure is less than
+`share` = 1/8 of the magnetic and kinetic energy of the cell or a neighbor, that equation gives the internal energy and the total
+follows it. What the grid smears off there is then lost from the budget instead of heating the gas. Elsewhere the total energy
+gives it as before. The remedy is an old one: Enzo keeps such a dual energy for hypersonic flows (Bryan et al. 2014), and MURaM
+does without the total energy for the sake of the low-β corona (Rempel 2017). It is the internal energy and not the entropy that
+is carried because a cell where two gases of one pressure mix keeps e but not p/ρ^γ: at the edge of a prominence a hundred times
+denser than the corona it would get seven times the pressure.
 
 Where energy is truly lost to heat the total energy must still give it. `watch` finds such cells at the start of a step from the
 differences across each, and they and the cells beside them keep what the total leaves (unless that is colder both than the other
 equation gives and than half the coldest neighbor):
 
 - A shock across the field. A weak one of velocity jump Δv turns about Δv³/4c_f per mass into heat; the flow is taken for one
-  where that is more than about a hundredth of what the gas has, (Δv/c_s)² Δv/c_f > 0.01, and more than the grid smears while it
-  passes, ρΔv³ > 1.6 B² θ⁴ |v|. Without the second half the noise of a coarse grid passed for shocks at 100 G and more.
+  where that is more than about a hundredth of what the gas has, (Δv/c_s)² Δv/c_f > 0.01, and more than lines smear while it
+  passes, ρΔv³ > 1.6 B² θ⁴ |v| (quartics smear 40 to 90 times less; the bound was kept, on the safe side). Without the second half
+  the noise of a coarse grid passed for shocks at 100 G and more.
 - A shock along the field: over the cell the flow runs into itself along the field line by more than a tenth of the sound speed,
   and the pressure changes along it, beyond the weight of the gas, by more than a fifth. Along it, for across it a pressure held
   by the field may jump with no shock.
@@ -344,16 +424,33 @@ equation gives and than half the coldest neighbor):
   against the gas, (|∇B| h)² > 0.01 p. The ratio is 2/w² in a sheet of half-width w cells, whatever field runs along it, θ² in a
   field that turns smoothly by θ a cell, and next to nothing at a null, where the field is steep and any current noise. The angle
   alone, tried first, lost up to half of the heat of sheets with a strong field along them, for that field dilutes it, and took
-  ropes of 25 cells a turn for sheets; with |J| in place of |∇B| the nulls were marked too. At 0.2 the flow and the heat get
-  100–104% of what the field of a sheet loses that only the grid reconnects, with no field along it or one twice as strong; at 0.4
-  they miss up to a tenth.
+  ropes of 25 cells a turn for sheets; with |J| in place of |∇B| the nulls were marked too. At 0.2 the flow and the heat get 102%
+  of what the field of a sheet loses that only the grid reconnects, with no field along it, and 107% with one twice as strong (by
+  lines 103 and 104%); at 0.4 they miss up to a tenth.
 
-Shocks across, along and at an angle to fields of 10–100 G then heat the gas within 1% of their jump conditions (4% across 100 G,
-as before), and a sheet reconnected by explicit resistivity heats it as the total energy alone did to a few parts in 10⁴. Two
-costs remain. A field that turns within fewer than about 20 cells is still taken for a sheet and heated as before, and in spots
-one of 24 cells. And just above the threshold, at β = 0.13–0.3, the total energy still warms the gas by what the grid smears, by
-up to a quarter over 100 Mm at 32 cells a turn. All the tests compare pressures and not energies, for the zero of the internal
-energy, once it includes the ionization, is a choice.
+Shocks across, along and at an angle to fields of 10–100 G then heat the gas within 1% of their jump conditions (2% across 100 G,
+by lines 4%), and a sheet reconnected by explicit resistivity heats it as the total energy alone did to a few parts in 10⁴. Two
+costs remain. A field that turns within fewer than about 16 cells is still taken for a sheet and heated by what the grid smears
+off it (by lines within 20, and in spots 24). And just above the threshold, at β = 0.13–0.3, the total energy still warms the gas
+by what the grid smears: over 100 Mm at 32 cells a turn by up to a quarter with the lines, by 0.1% with the quartics. All the
+tests compare pressures and not energies, for the zero of the internal energy, once it includes the ionization, is a choice.
+
+The energy has to travel with the field that holds it. The EMFs on the edges move the field, but the flux of the total energy
+across a face carried the EMF of that face's own Riemann problem. The two differ by no more than the errors of the scheme and its
+smearing where the field jumps; the energy they carry, though, is that difference times B itself, and where the field holds
+hundreds of times the heat of the gas that is enough to boil one cell and leave the next with less than none. No cell is left with
+less than none, so those were lifted and the excess stayed: heat out of nothing. The cross-section of a rope of Titov & Démoulin,
+at rest in a plasma of β 4·10⁻⁴, whose field along it ends at an edge that no grid resolves, came out with 2.1, 2.5, 4.3 and 6.8
+times as much heat as its field had lost there, on 48², 64², 128² and 256² cells. The inconsistency is known: Martí (2015) holds
+it against such schemes wherever the magnetic pressure passes a hundred times that of the gas. The usual cure adds to the energy of
+each cell, after the step, the difference between the magnetic energy that the fluxes of the faces would have given it and what it
+has (Balsara & Spicer 1999; Tóth 2000; Mignone & Bodo 2006), at the price of the total, conserved no longer. Here the flux itself is
+mended (`poynting`): it gets [(Ē − E) × B̄]ₙ more, E the EMF of the face, Ē the mean of those on its edges, B̄ the field of the two
+cells beside it on average, less any background. The total stays conserved to round-off, and the difference heats the gas only by
+itself times the jump of B. With the jumps of the field kept from running the wrong way (above), the edge of that rope now gives
+93–101% on the four grids, and the gas beside it, which had lost up to 99% of its heat, keeps at least 30% in every cell while the
+rope rests; beside a rope pushed at a quarter of the Alfvén speed a few cells still fall to 7%. The mended flux costs the GPU 5%
+more time in 2D and 8% in 3D.
 
 Gravity is uniform (`gravity`, code units); along it the pressure is rebuilt about the trapezoidal hydrostatic balance, as in
 thread.js, and the source uses the same ρ of the cell, so that a stratified atmosphere stays at rest to round-off (HLLD keeps
@@ -380,72 +477,111 @@ each RKL2 stage with its coefficients in a uniform of its own; currents, resisti
 at 8 and 10, and the diffusive limit found by a second atomic maximum.
 
 `mhd-gpu.js` is the same scheme in WGSL, single precision, written for the grid it is given: only its active directions get
-kernels, and the boundaries, the limiter and the equation of state's WGSL are spliced in. The variables share five storage
-buffers (U: ρ, ρv, the internal energy, B; U0: U at the start of the step; W: v, p and the cell field, then the internal energy
-per mass crossing each face, the internal energy by its own equation and the marks of `watch`; F: the fluxes of each direction and
-the velocity at each face; E: the edge EMFs) besides the parameters, the state of the step and the stage, so no kernel binds more
-than eight. The state holds the internal energy and not the total, which each stage makes up from it and settles again at its end:
-in single precision the difference of the total and the magnetic energy would lose the heat of a low-β plasma, while so a static
+kernels, and the boundaries, the limiter and the equation of state's WGSL are spliced in. The variables share five storage buffers
+(U: ρ, ρv, the internal energy, B; U0: U at the start of the step; W: v, p and the cell field, then the internal energy per mass
+crossing each face, the internal energy by its own equation and the marks of `watch`; F: the fluxes of each direction and the
+velocity at each face; E: the edge EMFs) besides the parameters, the state of the step and the stage, so no kernel binds more than
+eight. The state holds the internal energy and not the total, which each stage makes up from it and settles again at its end: in
+single precision the difference of the total and the magnetic energy would lose the heat of a low-β plasma, while so a static
 corona keeps its temperature to round-off in any field (`mhd-device.js` turns one into the other both ways, so the JS core and the
 saved states hold the total). A step is a copy U → U0 and one compute pass: ghosts and primitives, the fastest signal over the
 cells by an atomic maximum of the bits of positive floats, the step itself (also on the GPU, clamped to the time asked for), the
-marks of `watch`, then two stages of fluxes, edge EMFs, cells, faces and the settling of the internal energy. A run submits 25
-steps at a time and reads back only the time; a run whose time stops moving fails instead of hanging, and any kernel bound wrongly
-fails at the start (a validation error scope), since WebGPU would otherwise drop the work without a word. `mhd-device.js` drives
-it from Node through browser.js, starting from the state of a JS core set up with `set` and pulling the result back into that
-core's arrays, so the JS core measures what the GPU computed.
+marks of `watch`, then the stages of fluxes, the search for cells they would empty and the first order around those, edge EMFs and
+the energy they carry, cells, faces and the settling of the internal energy. A run goes in groups of up to 25 steps, ten with
+conduction, each in submissions of about a quarter of a second, and reads the time back after each; a run whose time stops moving
+fails instead of hanging, and any kernel bound wrongly fails at the start (a validation error scope), since WebGPU would otherwise
+drop the work without a word. The kernels of the fluxes take one variable at a time, and HLLD works out only the side of the
+contact on which the face lies: written as in JS, with all six cells of a face and both sides of the fan at once, they ran out of
+registers on an integrated GPU, whose driver then keeps the rest in memory, and were a quarter slower. `mhd-device.js` drives it
+from Node through browser.js, starting from the state of a JS core set up with `set` and pulling the result back into that core's
+arrays, so the JS core measures what the GPU computed.
+
+A run on the GPU repeats to the last bit, and `checks:gpu` holds it to that: a box with tied, outflow, hydrostatic and open ends
+and a GEM sheet between its walls run twice in four calls, first with every step sent to the GPU alone, as a slow one gets them,
+then in whole groups. With the third ghost cell it did not at first. The ghosts at the low end of an axis were written twice, once
+as copies of the last cell and once in balance, and the two parts of the kernel numbered them from opposite ends, so that the copy
+of one thread could land on what another had already put right. With two ghosts both writes fall within one group of threads,
+whose writes come out in order on the GPU tried: the code of stage 5 repeats there. Each ghost is written once now. The number of
+RKL2 stages is chosen for groups of ten steps, no longer for as many as the pace of the machine puts into one submission, and
+every group is run to its end: a step past the time asked for leaves the state alone, but it takes anew the resistivity, the
+cutoffs of TRAC and the ratio of the two steps, from which the next call starts.
+
+Once runs could be repeated, ropes tied to their walls at β 10⁻⁴, which had seemed to break at random, broke at the same step each
+time. The ghosts under a photosphere continue the atmosphere at the temperature of the last cell, and a cell whose heat had fallen
+below the rounding of its magnetic energy held exactly none: its density in the ghosts was 0/0. They take the pressure with its
+floor now. The run had not noticed either, for the maximum of WGSL passes over what is no number; the search for the fastest
+signal now tests the sums themselves, and every state that comes back is looked through before it is measured or saved. A heat
+that is no number, as the super steps of conduction may make of a cell next to empty, used to be taken in both cores for one under
+the floor of the pressure and set to the floor; now it stays, and stops the run. And as in JS the floors are applied at the end of
+each step and before the resistivity, the conduction and the losses, not only at the start of a stage; where a floor acts the two
+cores had parted by up to some percent.
+
+By quartics the flare on 512² broke down at 128 s, at its open top. The ghosts copied the field there. The arched field lines of a
+plasmoid pull their plasma back, and inside the plasmoid the magnetic pressure, falling off outward, holds against that; beyond
+the last cell nothing fell off, so the plasma there was pulled down. The ghosts copied its velocity too, and so plasma came in
+from outside, faster and faster, up to 2900 km/s, until the last cells were empty. With a field that leaves the end at right
+angles (`open.straight`) the plasmoid goes out. With the field copied but nothing let in the run goes on, but the plasmoid hangs
+on at the top, its field pressed to 117 G. Neither end lets out what rises slowly: of a flux rope in balance carried up at 0.3 of
+its Alfvén speed 64% of the energy of its field in the plane is still there after three times as long as it needs, with a straight
+field 86%; at its Alfvén speed it leaves whole through both, as does one twenty times denser than the gas around it. The
+eruption's top copies the field, for the rope comes to it at some 900 km/s: 80 and 110 s after that all of the plasma at the top
+moves out.
 
 Added for the flares (stage 5e): a boundary may differ at the two ends of an axis (`[low, high]`); besides `hydrostatic` two more
 kinds continue the atmosphere in balance through the ghosts: `linetied`, a photosphere the plasma sticks to (all of the velocity
 mirrored and reversed) and the field is tied to (no tangential E on it, from the EMFs or the resistivity, so the field through it
-never changes), and `open`, the velocity carried out as outflow does. The resistivity is η per cell — a uniform part, a trigger
-η₀ (2(r/R)³ − 3(r/R)² + 1) within R of a point until a time, and from a time an anomalous part α (v_d/v_c − 1) up to a cap where the
-drift speed v_d = |J|/ρ (code units) passes v_c, weighted by a Gaussian in height (Yokoyama & Shibata 2001; Ruan, Xia & Keppens
-2020) — from |J| at cell centers; E = ηJ on each edge with the mean η of the cells around it; the step is kept within the explicit
-limit of the largest η of the step before (the GPU finds it by an atomic maximum). RKL2 takes the fewest stages that carry the
-step, up to `conduction.stages`: in JS each step, on the GPU each submission, from the ratio of the hydrodynamic step to the
-diffusive limit read back with the time (the stage coefficients that do not depend on the number of stages stay in uniforms; the
-weight 4/(s² + s − 2) comes from the parameters). A heating may come as a profile along an axis (a uniform buffer on the GPU).
-`conduction.trac` turns on TRAC (Johnston & Bradshaw 2019; Johnston et al. 2020) along every field line, as thread.js has it along
-its one: the cutoff T_c of a line is the hottest temperature at which the grid fails to put two cells across T/|b·∇T|, at most a
-fifth of the line's hottest and never below the losses' floor; below it κ stays κ(T_c) — at the faces, against the cutoffs of the
-two cells — and the losses and the heating are scaled by (T/T_c)^{5/2}. The lines: a column (1D) is one; in a plane (x, y) with z
-invariant they are the contours of A_z, which is summed up from the faces (along the bottom from B_y, then up each column from
-B_x) and binned in 4 max(n_x, n_y) bins fixed from the first state (two lines mirror to each other share a bin). The cutoffs come
-from the state after the hydrodynamic and resistive parts of a step and serve its conduction and radiation and the next step's
-limit. On the GPU one invocation per column of cells walks up it, sums A_z, and hands each run of cells in one bin to the bins by
-atomic maxima of float bits (`tracbottom`, `traccolumns`, `traccutoff`; `tracline` for a column); X gets two more slots, the
-cutoff and the bin of each cell.
-HLLD falls back to HLL where the wave speeds would put the contact outside the fan or the total pressure below zero (star states
-of negative density). A GPU run whose state goes non-finite or whose time stops returns a failure with the page still serving,
-so that Node can pull the state and see where it broke.
+never changes), and `open`, the velocity carried out as outflow does (and with `open.straight` the field leaves it at right
+angles, as at the top of Ruan, Xia & Keppens 2020: its part along the end, in the plane of the grid, is turned over in the
+ghosts). The resistivity is η per cell — a uniform part, a trigger η₀ (2(r/R)³ − 3(r/R)² + 1) within R of a point until a time,
+and from a time an anomalous part α (v_d/v_c − 1) up to a cap where the drift speed v_d = |J|/ρ (code units) passes v_c, weighted
+by a Gaussian in height (Yokoyama & Shibata 2001; Ruan, Xia & Keppens 2020) — from |J| at cell centers; E = ηJ on each edge with
+the mean η of the cells around it; the step is kept within the explicit limit of the largest η of the step before (the GPU finds
+it by an atomic maximum). RKL2 takes the fewest stages that carry the step, up to `conduction.stages`: in JS each step, on the GPU
+every ten steps, from the ratio of the hydrodynamic step to the diffusive limit read back with the time (the stage coefficients
+that do not depend on the number of stages stay in uniforms; the weight 4/(s² + s − 2) comes from the parameters). A heating may
+come as a profile along an axis (a uniform buffer on the GPU). `conduction.trac` turns on TRAC (Johnston & Bradshaw 2019; Johnston
+et al. 2020) along every field line, as thread.js has it along its one: the cutoff T_c of a line is the hottest temperature at
+which the grid fails to put two cells across T/|b·∇T|, at most a fifth of the line's hottest and never below the losses' floor;
+below it κ stays κ(T_c) — at the faces, against the cutoffs of the two cells — and the losses and the heating are scaled by
+(T/T_c)^{5/2}. The lines: a column (1D) is one; in a plane (x, y) with z invariant they are the contours of A_z, which is summed
+up from the faces (along the bottom from B_y, then up each column from B_x) and binned in 4 max(n_x, n_y) bins fixed from the
+first state (two lines mirror to each other share a bin). The cutoffs come from the state after the hydrodynamic and resistive
+parts of a step and serve its conduction and radiation and the next step's limit. On the GPU one invocation per column of cells
+walks up it, sums A_z, and hands each run of cells in one bin to the bins by atomic maxima of float bits (`tracbottom`,
+`traccolumns`, `traccutoff`; `tracline` for a column); X gets two more slots, the cutoff and the bin of each cell. HLLD falls back
+to HLL where the wave speeds would put the contact outside the fan or the total pressure below zero (star states of negative
+density). A GPU run whose state goes non-finite, whose time stops or whose step shrinks so far that ten million more would not do
+returns a failure with the page still serving, so that Node can pull the state and see where it broke.
 
 Added for the prominence (stage 5f): the core's clock may start at any time (`start`, so a run can relax before its t = 0); a
 heating may come as a map over the cells, with `added`, a second map from a time on (`from`), and `losses`, the share of the
 losses left in each cell — on the GPU the three arrays travel after the state and share one storage buffer, the time of the added
 map baked into the shader and compared with the step's end, as JS does; `units({ helium })` counts the helium in the density, the
 pressure and the electrons, so the losses are n_e n_H Λ and the saturated flux uses n_e; `linetied` serves on any axis (with no
-gravity along it the ghosts keep the edge's pressure). A GPU run's target counts as reached to a millionth of max(|t|, 1):
-relative to the target alone, a negative time could never arrive.
+gravity along it the ghosts keep the edge's pressure). A GPU run's target counts as reached to a millionth of the way from the
+time the call started at: relative to the target itself, a negative time could never arrive.
 
 Added for the eruption in 3D (stage 5g), in both cores:
 
 - Unequal cells. An axis may be given by the `widths` of its cells; `axis.js` makes them, about a given size within each of its
-  zones and wider by a constant share of the way out of them. The slopes are still taken from cell to cell as if the cells were
-  equal, which keeps the second order where the widths change smoothly (in 3D, over cells that differ threefold, an Alfvén wave
-  converges with the orders 2.3 and 2.0 on 16³, 32³ and 48³); divergences take the width of the cell, gradients the way between
-  the middles of the cells, the balance under gravity the weight of each half cell, so an atmosphere stays at rest on them to
-  round-off too. An axis of equal cells gives what it gave, to the last bit. On the GPU the measures of the stretched axes come
-  in a uniform buffer at 14, by the index along each axis, and cost nothing that can be measured.
+  zones and wider by a constant share of the way out of them. The reconstruction goes from cell to cell as if the cells were
+  equal, which keeps the second order where the widths change smoothly (over cells that differ threefold an Alfvén wave converges
+  by lines in 3D with the orders 2.3 and 2.0 on 16³, 32³ and 48³, by quartics in 2D with 2.9 and 2.7); divergences take the width
+  of the cell, gradients the way between the middles of the cells (so do the weights of the edge EMFs: with the width of one of
+  the two cells, as at first, ropes lost their symmetry on symmetric grids), the balance under gravity the weight of each half
+  cell, so an atmosphere stays at rest on them to round-off too. An axis of equal cells gives what it gave, to the last bit. On
+  the GPU the measures of the stretched axes come in a uniform buffer at 14, by the index along each axis, and cost nothing that
+  can be measured.
 - A background field. `background` = { field, wgsl } is a potential field that does not change, the sunspots' under a corona; B
   then holds what is added to it and the energy B²/2 of that alone (Tanaka 1994). At each face both sides get the same
   background, so the slopes are those of the added field; HLLD gets the whole field, and its fluxes are then rid of the
   background's own stress, (B₀²/2) n − B₀ B₀ₙ, whose divergence is zero, and of the work on it, E × B₀. The errors of the steep
   slopes of a strong field therefore push and heat nothing. In an arcade that falls by e over 4.4 cells, at β = 10⁻⁴ at its
   foot, plasma at rest used to be set in motion and heated 2500 times within a time in which sound crosses a third of a cell; it
-  now stays at rest to 10⁻¹⁴, and a pulse in a smooth arcade comes 4 to 200 times nearer to the converged answer, at the second
-  order instead of the first. The GPU works the background out from its formula wherever it is needed, so it takes no memory. A
-  uniform background split off changes nothing: in 1D to round-off.
+  now stays at rest to 10⁻¹⁴, and a pulse in a smooth arcade comes, by lines, 4 to 200 times nearer to the converged answer, at
+  the second order instead of the first. The GPU works the background out from its formula wherever it is needed, so it takes no
+  memory. A uniform background split off changes nothing in the fluxes, to round-off; only the search for the cells where energy
+  is lost to heat (`share`) weighs what the grid smears against the added field alone.
 - TRAC cell by cell (`trac: { local: true }`; Johnston et al. 2021), for in 3D the lines of the field have no shortcut like the
   contours of A_z. Each cell takes the conductivity κ′ at which the gradient that carries the enthalpy of the flow along the
   field and what the losses take beyond the heating, dT/ds = (a + √(a² + 4 (κ/T)(n²Λ − H))) / (2κ/T) with a = (5/2)(p/T)|v∥|,
@@ -468,7 +604,8 @@ Added for the eruption in 3D (stage 5g), in both cores:
   `sample` reads the state in single cells back from the GPU, to follow a run closely at no cost.
 - The GPU gets its steps in portions of about a quarter of a second by the pace of the last one, not 25 at a time: it shares the
   machine's screen, and a portion of over 10 s made Linux give up waiting for it and hand back zeros, which looked like a broken
-  state. A readback of nothing but zeros is now asked for again.
+  state. A readback of nothing but zeros is asked for again. The time is summed up on the GPU only from the start of each call,
+  and from call to call in double precision: over some hundred thousand steps single precision would lose up to 0.7% of it.
 
 Three mistakes of the core came to light on the way. The ghosts of an `outflow` boundary copied the total energy of the last
 cell while their normal field is that of the outer face, so that half a cell's change of a strong field became pressure; they
@@ -512,7 +649,7 @@ first settles under a friction of 0.5 per Alfvén time for 12 of them. The plasm
 the middle of the box from samples of the four columns around it, until it has passed `stop` (the rope leaves), has sunk by
 `fall` below its start, or the time is over. The threshold comes by halving the range between a distance at which the rope
 leaves and one at which it does not. The cells matter more than for anything else here: on 1/16 of the height a rope with a =
-0.55 and L = 1.2, far inside the unstable range, falls back, on 1/32 it leaves.
+0.55 and L = 1.2, far inside the unstable range, fell back by lines; by quartics it leaves there too, as by lines on 1/32.
 
 ## The eruption (`eruption.js`, `eruption-run.js`, `eruption-report.js`, `lines3d.js`, `scene.js`)
 

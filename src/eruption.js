@@ -50,7 +50,7 @@ export const eruption = (cfg, { relax = true, passive = true } = {}) => {
     const row = z => { let lo = 0, hi = nz - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (z > middle[mid] + 0.499 * up[mid]) lo = mid + 1; else hi = mid; } return { rho: rho[lo], p: p[lo] }; }; // the state of the cell at a height
     const from = cfg.heating?.from ?? base, heating = T0.map((T, k) => T < from ? 0 : (rho[k] * u.n0) ** 2 * losses(T));
 
-    const physics = d => ({ eos, fall, courant: cfg.courant ?? 0.4, radiation: { units: u, floor: Tch, heating: { profile: heating, axis: d } },
+    const physics = d => ({ eos, fall, courant: cfg.courant ?? undefined, radiation: { units: u, floor: Tch, heating: { profile: heating, axis: d } },
         conduction: { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, reach: (cfg.conduction.reach ?? 0) / L0, trac: { local: true } } });
     if (relax && cfg.relax > 0) { // the column of the same rows, the field along it, until it stands still under the same physics
         const column = mhd({ cells: [nz], widths: [up], boundary: [['linetied', 'open']], gravity: [g0, 0, 0], ...physics(0) }), end = cfg.relax / u.time;

@@ -6,8 +6,8 @@
 // binds more than eight; the measures of stretched axes come in a uniform buffer, a background field is worked out in place. The
 // state holds the internal energy e and not the total, which a stage makes up from it: in single precision the difference of the
 // total and the magnetic energy would lose the heat of a low-β plasma. The step is found on the GPU (the fastest signal by an
-// atomic maximum) and nothing comes back until a run ends. Tasks from Node: init (the grid and the state), run (on to a time),
-// state (U back), sample (U in some cells), close
+// atomic maximum), and until a run ends only the time and what tells a broken state come back. Tasks from Node: init (the grid and
+// the state), run (on to a time), state (U back), sample (U in some cells), close
 
 const decode = buffer => {
     const view = new DataView(buffer), length = view.getUint32(0, true), header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
@@ -31,13 +31,25 @@ const onConductor = (kinds, d, i, g, n, name) => {
     return at.length ? `    { let i = ${i}; if (${at.join(' || ')}) { ${name} = 0.0; } } // no tangential E on a conductor\n` : '';
 };
 
-// the WGSL of a grid: active [bool × 3], boundary ['periodic' | 'outflow' | 'wall' | 'hydrostatic' × 3], limiter 'mc' | 'vanLeer',
-// eos (WGSL source)
-export const source = ({ active, boundary, limiter, eos, gravity = [0, 0, 0], fall = 0, edges = null, radiation = null, conduction = null, resistivity = 0, open = null, share = 0.125, metrics = null, background = null, alfven = 0, friction = null }) => {
+// the WGSL of a grid: active [bool × 3], boundary ['periodic' | 'outflow' | 'wall' | 'hydrostatic' × 3], limiter 'mp5' | 'mc' |
+// 'vanLeer', eos (WGSL source)
+export const source = ({ active, boundary, limiter, eos, gravity = [0, 0, 0], fall = 0, edges = null, radiation = null, conduction = null, resistivity = 0, open = null, share = 0.125, metrics = null, background = null, alfven = 0, friction = null, courant = 0.7 }) => {
+    const careful = Math.min(4, 2 / courant - 1); // the bound of the quartics for ρ and p (as mhd.js)
     const dirs = [0, 1, 2].filter(d => active[d]), S = ['1', 'P.sy', 'P.sz'], n = ['P.nx', 'P.ny', 'P.nz'], g = ['P.gx', 'P.gy', 'P.gz'], N = ['P.Nx', 'P.Ny', 'P.Nz'], h = ['P.hx', 'P.hy', 'P.hz'];
-    const lim = limiter === 'mc'
-        ? 'fn limit(a: f32, b: f32) -> f32 { if (a * b <= 0.0) { return 0.0; } return sign(a) * min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b)); }'
-        : 'fn limit(a: f32, b: f32) -> f32 { if (a * b <= 0.0) { return 0.0; } return 2.0 * a * b / (a + b); }';
+    const fifth = limiter === 'mp5', reach = fifth ? 3 : 2; // the cells on either side of a face that its states are made from
+    const lim = `fn limit(a: f32, b: f32) -> f32 { if (a * b <= 0.0) { return 0.0; } return ${limiter === 'vanLeer' ? '2.0 * a * b / (a + b)' : 'sign(a) * min(min(2.0 * abs(a), 2.0 * abs(b)), 0.5 * abs(a + b))'}; }
+${fifth ? `// the value on a face of a cell less its mean, by a quartic under the limiter of Suresh & Huynh (1997), as mhd.js has it: from the
+// differences to the cell of those two and one behind it, one and two ahead, and the bound on what lies behind
+fn least(a: f32, b: f32, c: f32, d: f32) -> f32 { return max(0.0, min(min(a, b), min(c, d))) + min(0.0, max(max(a, b), max(c, d))); }
+fn quartic(A: f32, B: f32, D: f32, E: f32, bound: f32) -> f32 {
+    let here = B + D; let after = E - 2.0 * D; let flat = 0.5 * (D - least(2.0 * here - after, 2.0 * after - here, here, after));
+    let before = A - 2.0 * B; let steep = 4.0 / 3.0 * least(2.0 * here - before, 2.0 * before - here, here, before) - 0.5 * B; let back = -bound * B;
+    let low = max(min(0.0, min(D, flat)), min(0.0, min(back, steep))); let high = min(max(0.0, max(D, flat)), max(0.0, max(back, steep)));
+    return min(max((2.0 * A - 13.0 * B + 27.0 * D - 3.0 * E) / 60.0, low), high);
+}
+fn sides(a: f32, b: f32, c: f32, d: f32, e: f32, f: f32, bound: f32) -> vec2<f32> { // from the six cells about the face, from the lowest up
+    return vec2<f32>(c + quartic(a - c, b - c, d - c, e - c, bound), d + quartic(f - d, e - d, c - d, b - d, bound));
+}` : `fn sides(b: f32, c: f32, d: f32, e: f32, bound: f32) -> vec2<f32> { return vec2<f32>(c + 0.5 * limit(c - b, d - c), d + 0.5 * limit(d - e, c - d)); } // by lines, from the four cells about the face`}`;
     // the measures of the grid at the cell c: of an axis of equal cells constants, of a stretched one read from G by the index
     // along it, (the width of the cell, the way to its middle from that of the cell below, its middle, one over the way between
     // the middles of its two neighbors); `grid` reads them in a kernel, once it has c, into g0, g1 and g2, their indices into i0,
@@ -56,6 +68,7 @@ fn behind(c: i32) -> vec3<f32> { let i = place(c); return background(vec3<f32>($
 ${dirs.map(d => `fn behindFace${d}(c: i32) -> vec3<f32> { let i = place(c); return background(vec3<f32>(${[0, 1, 2].map(q => q === d ? `${center(q, `i[${q}]`)} - 0.5 * ${width(q, `i[${q}]`)}` : center(q, `i[${q}]`)).join(', ')})); }`).join('\n')}` : '';
     // gravity in the i-th cell along d: uniform, or falling with the height, the ghosts' that of the last cell
     const weight = (d, i) => fall && gravity[d] ? `(${f(gravity[d])} / sq(1.0 + clamp(${center(d, i)}, ${f(edges[d][0])}, ${f(edges[d][1])}) / ${f(fall)}))` : f(gravity[d]);
+    const periodic = boundary.map(b => (Array.isArray(b) ? b[0] : b) === 'periodic');
     const axes = { S, g, n, h, stretched, index, measure, grid, wide, gap, central, middle, background };
     // the linear index of an invocation over a range [lo, lo + ext) per axis, or −1 past its end
     const range = (name, lo, ext) => `
@@ -78,45 +91,75 @@ fn ${name}(id: vec3<u32>) -> i32 {
         ranges.push(range(`edgeIndex${e}`, inner.map(r => r[0]), inner.map((r, q) => q === a || q === b ? `${r[1]} + 1` : r[1])));
     }
 
+    // the states on the two sides of the faces normal to d and the fluxes across them. The variables are taken one by one, so that a
+    // thread never holds all the cells about its face at once: kernels that did ran out of registers on an integrated GPU, kept the
+    // rest in memory and took a quarter longer
     const flux = d => {
-        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, more = background ? ', b0' : '', normal = background ? ` + b0[${d}]` : '';
+        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, sd = S[d], pulled = !!gravity[d], uneven = stretched[d] || (fall && pulled), all = Array.from({ length: 2 * reach }, (_, i) => i);
+        const more = background ? ', b0: vec3<f32>' : '', b0 = background ? ', b0' : '', plus = q => background ? ` + b0[${q}]` : '', cell = i => i === reach ? 'c' : `c ${i < reach ? '-' : '+'} ${Math.abs(i - reach)} * sd`;
+        const value = { rho: i => `U[${i}]`, vn: i => `W[${d} * size + ${i}]`, vt1: i => `W[${t1} * size + ${i}]`, vt2: i => `W[${t2} * size + ${i}]`, p: i => `W[3 * size + ${i}]`, bt1: i => `W[${4 + t1} * size + ${i}]`, bt2: i => `W[${4 + t2} * size + ${i}]`, bn: i => `W[${4 + d} * size + ${i}]` };
+        // the weight of a cell (per area): its density times gravity and its width
+        const heavy = (i, o) => `${value.rho(i)} * ${uneven ? `${weight(d, `(at${o})`)} * ${width(d, `at${o}`)}` : `${f(gravity[d])} * ${h[d]}`}`, offset = i => i === reach ? '' : ` ${i < reach ? '-' : '+'} ${Math.abs(i - reach)}`;
+        const inner = [reach - 2, reach - 1, reach, reach + 1]; // the four cells whose total pressures decide whether the middle two are held in
+        const block = (name, slot, extra = '') => `    { ${all.map(i => `let q${i} = ${value[name](cell(i))};`).join(' ')} let q = sides(${all.map(i => `q${i}`).join(', ')}, ${name === 'rho' || name === 'p' ? f(careful) : '4.0'}); l.${slot} = q.x; r.${slot} = q.y;${extra} }`;
+        // the pressure about the balance carried out from the cell, each neighbor half its weight and half that of the next further
+        // on (as mhd.js); up the axis for the side below the face, down it for the one above
+        const balanced = `    { ${all.map(i => `let q${i} = ${value.p(cell(i))};`).join(' ')} press = vec4<f32>(${inner.map(i => `q${i}`).join(', ')});
+        let own = vec2<f32>(q${reach - 1}, q${reach}); let half = vec2<f32>(0.5 * g${reach - 1}, -0.5 * g${reach});
+        let B = vec2<f32>(q${reach - 2}, q${reach + 1}) - own + half + vec2<f32>(0.5 * g${reach - 2}, -0.5 * g${reach + 1}); let D = vec2<f32>(q${reach}, q${reach - 1}) - own - half - vec2<f32>(0.5 * g${reach}, -0.5 * g${reach - 1});
+${fifth ? `        let A = vec2<f32>(q0, q5) - own + half + vec2<f32>(g1 + 0.5 * g0, -(g4 + 0.5 * g5)); let E = vec2<f32>(q4, q1) - own - half - vec2<f32>(g3 + 0.5 * g4, -(g2 + 0.5 * g1));
+        let q = own + half + vec2<f32>(quartic(A.x, B.x, D.x, E.x, ${f(careful)}), quartic(A.y, B.y, D.y, E.y, ${f(careful)}));` : '        let q = own + half + 0.5 * vec2<f32>(limit(-B.x, D.x), limit(-B.y, D.y));'} l.w.x = q.x; r.w.x = q.y; }`;
+        const field = (name, slot, q) => block(name, slot, ` let whole = vec4<f32>(${inner.map(i => `q${i}`).join(', ')})${plus(q)}; press += 0.5 * whole * whole;${fifth ? ` step.${name === 'bt1' ? 'x' : 'y'} = q${reach} - q${reach - 1};` : ''}`);
+        const finish = `${background ? `    l.w.y += b0[${t1}]; l.w.z += b0[${t2}]; r.w.y += b0[${t1}]; r.w.z += b0[${t2}];
+` : ''}    let heat = vec2<f32>(eosEnergy(l.u.x, l.w.x) / l.u.x, eosEnergy(r.u.x, r.w.x) / r.u.x); // what crosses with the mass
+    ${background ? 'var' : 'let'} out = hlld(l, r, U[${5 + d} * size + c]${plus(d)});${background ? `
+    // less the stress of the background alone, whose divergence is zero, and the work on it, E × B₀ (as mhd.js)
+    out.u.y -= 0.5 * (b0[${t1}] * b0[${t1}] + b0[${t2}] * b0[${t2}] - b0[${d}] * b0[${d}]); out.u.z += b0[${d}] * b0[${t1}]; out.u.w += b0[${d}] * b0[${t2}];
+    out.w.x -= out.w.y * b0[${t1}] + out.w.z * b0[${t2}];` : ''}
+    let base = ${d * 8} * size;
+    F[base + c] = out.u.x; F[base + ${1 + d} * size + c] = out.u.y; F[base + ${1 + t1} * size + c] = out.u.z; F[base + ${1 + t2} * size + c] = out.u.w;
+    F[base + 4 * size + c] = out.w.x; F[base + ${5 + t1} * size + c] = out.w.y; F[base + ${5 + t2} * size + c] = out.w.z; F[base + ${5 + d} * size + c] = out.w.w;
+    W[${7 + d} * size + c] = select(heat.y, heat.x, out.u.x > 0.0);`;
+        const start = `    let sd = ${sd}; let size = P.size;${background ? ` let b0 = behindFace${d}(c);` : ''}${pulled && uneven ? ` let at = ${index[d]};` : ''}`;
         return `
-fn state${d}(c: i32${background ? ', b0: vec3<f32>' : ''}) -> array<f32, 7> {
-    let s = P.size;
-    return array<f32, 7>(U[c], W[${d} * s + c], W[${t1} * s + c], W[${t2} * s + c], W[3 * s + c], W[${4 + t1} * s + c]${background ? ` + b0[${t1}]` : ''}, W[${4 + t2} * s + c]${background ? ` + b0[${t2}]` : ''});
-}
-fn side${d}(c: i32, high: bool${background ? ', b0: vec3<f32>' : ''}) -> array<f32, 7> {
-    let sd = ${S[d]};
-    var wm = state${d}(c - sd${more}); var w0 = state${d}(c${more}); var wp = state${d}(c + sd${more}); var w: array<f32, 7>;
-    let half = select(-0.5, 0.5, high);
-    for (var q = 0; q < 7; q++) { w[q] = w0[q] + half * limit(w0[q] - wm[q], wp[q] - w0[q]); }
-    let v = -0.5 * limit(w0[1] - wm[1], wp[1] - w0[1]); let pressed = push(w0);
-    if (v > 0.0 && pressed > 1.001 * max(push(wm), push(wp))) { // no slope in v_n that would hold the cell in (as mhd.js, held)
-        let s = P.size; let bn = ${4 + d} * s + c;
-        let cf = max(max(fastSpeed(wm[0], wm[4], W[bn - sd]${normal}, wm[5], wm[6]), fastSpeed(w0[0], w0[4], W[bn]${normal}, w0[5], w0[6])), fastSpeed(wp[0], wp[4], W[bn + sd]${normal}, wp[5], wp[6]));
-        if (2.0 * w0[0] * v * (v + cf) > pressed) { w[1] = w0[1]; }
-    }
-${gravity[d] ? `${stretched[d] || fall ? `    let at = ${index[d]}; let gh = ${weight(d, 'at')} * ${width(d, 'at')};
-    let up = wp[4] - w0[4] - (w0[0] * gh + wp[0] * ${weight(d, '(at + 1)')} * ${width(d, 'at + 1')}) / 2.0; let down = wm[4] - w0[4] + (wm[0] * ${weight(d, '(at - 1)')} * ${width(d, 'at - 1')} + w0[0] * gh) / 2.0;`
-        : `    let gh = ${f(gravity[d])} * ${h[d]};
-    let up = wp[4] - w0[4] - (w0[0] + wp[0]) * gh / 2.0; let down = wm[4] - w0[4] + (wm[0] + w0[0]) * gh / 2.0;`}
-    w[4] = w0[4] + half * (w0[0] * gh + limit(-down, up));` : ''}
-    if (!(w[0] > 0.0 && w[4] > 0.0)) { w = w0; }
-    return w;
-}
+fn mean${d}(c: i32) -> Side { let size = P.size; return Side(vec4<f32>(${['rho', 'vn', 'vt1', 'vt2'].map(q => value[q]('c')).join(', ')}), vec4<f32>(${['p', 'bt1', 'bt2'].map(q => value[q]('c')).join(', ')}, 0.0)); }
+fn signal${d}(c: i32${more}) -> f32 { let size = P.size; return fastSpeed(${value.rho('c')}, ${value.p('c')}, ${value.bn('c')}${plus(d)}, ${value.bt1('c')}${plus(t1)}, ${value.bt2('c')}${plus(t2)}); }
+// whether a slope in v_n would hold the cell in, its faces closing in at v on a middle pressed harder than both its neighbors (as
+// mhd.js, held)
+fn holds${d}(c: i32, v: f32, pressed: f32${more}) -> bool { return 2.0 * U[c] * v * (v + max(max(signal${d}(c - ${sd}${b0}), signal${d}(c${b0})), signal${d}(c + ${sd}${b0}))) > pressed; }
 @compute @workgroup_size(64)
 fn flux${d}(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = fluxIndex${d}(id);
     if (c < 0) { return; }
-    let sd = ${S[d]}; let s = P.size; let base = ${d * 8} * s;
-    ${background ? `let b0 = behindFace${d}(c);
-    ` : ''}let l = side${d}(c - sd, true${more}); let r = side${d}(c, false${more}); ${background ? 'var' : 'let'} out = hlld(l, r, U[${5 + d} * s + c]${normal});${background ? `
-    // less the stress of the background alone, whose divergence is zero, and the work on it, E × B₀ (as mhd.js)
-    out[1] -= 0.5 * (b0[${t1}] * b0[${t1}] + b0[${t2}] * b0[${t2}] - b0[${d}] * b0[${d}]); out[2] += b0[${d}] * b0[${t1}]; out[3] += b0[${d}] * b0[${t2}];
-    out[4] -= out[5] * b0[${t1}] + out[6] * b0[${t2}];` : ''}
-    F[base + c] = out[0]; F[base + ${1 + d} * s + c] = out[1]; F[base + ${1 + t1} * s + c] = out[2]; F[base + ${1 + t2} * s + c] = out[3];
-    F[base + 4 * s + c] = out[4]; F[base + ${5 + t1} * s + c] = out[5]; F[base + ${5 + t2} * s + c] = out[6]; F[base + ${5 + d} * s + c] = out[7];
-    if (out[0] > 0.0) { W[${7 + d} * s + c] = eosEnergy(l[0], l[4]) / l[0]; } else { W[${7 + d} * s + c] = eosEnergy(r[0], r[4]) / r[0]; }
+${start}
+    var l: Side; var r: Side; var press: vec4<f32>; var closing: vec2<f32>;${fifth ? ' var step: vec2<f32>;' : ''}
+${pulled ? `    ${all.map(i => `let g${i} = ${heavy(cell(i), offset(i))};`).join(' ')}\n` : ''}${block('rho', 'u.x')}
+${pulled ? balanced : block('p', 'w.x', ` press = vec4<f32>(${inner.map(i => `q${i}`).join(', ')});`)}
+${field('bt1', 'w.y', t1)}
+${field('bt2', 'w.z', t2)}
+${block('vn', 'u.y', ` closing = 0.5 * vec2<f32>(-limit(q${reach - 1} - q${reach - 2}, q${reach} - q${reach - 1}), limit(q${reach} - q${reach + 1}, q${reach - 1} - q${reach}));`)}
+${block('vt1', 'u.z')}
+${block('vt2', 'u.w')}
+    if (closing.x > 0.0 && press.y > 1.001 * max(press.x, press.z)) { if (holds${d}(c - sd, closing.x, press.y${b0})) { l.u.y = ${value.vn('c - sd')}; } }
+    if (closing.y > 0.0 && press.z > 1.001 * max(press.y, press.w)) { if (holds${d}(c, closing.y, press.z${b0})) { r.u.y = ${value.vn('c')}; } }
+    if (!(l.u.x > 0.0 && l.w.x > 0.0)) { l = mean${d}(c - sd); }
+    if (!(r.u.x > 0.0 && r.w.x > 0.0)) { r = mean${d}(c); }
+${fifth ? `    { let jump = r.w.yz - l.w.yz; let kept = clamp(jump, min(step, vec2<f32>()), max(step, vec2<f32>())); let middle = 0.5 * (l.w.yz + r.w.yz); // the field's, kept within the difference between the cells (as mhd.js)
+    let left = select(middle - 0.5 * kept, l.w.yz, kept == jump); let right = select(middle + 0.5 * kept, r.w.yz, kept == jump); l.w.y = left.x; l.w.z = left.y; r.w.y = right.x; r.w.z = right.y; }
+` : ''}${finish}
+}
+// the fluxes again at the first order, from the means of the cells, the pressure with half their weight, through the faces of the
+// cells that drained() has found
+@compute @workgroup_size(64)
+fn mend${d}(@builtin(global_invocation_id) id: vec3<u32>) {
+    let c = fluxIndex${d}(id);
+    if (c < 0) { return; }
+    if (!(isDrained(c) || isDrained(c - ${sd}))) { return; }
+${start}
+    var l = mean${d}(c - sd); var r = mean${d}(c);
+${pulled ? `    { let p = l.w.x + 0.5 * ${heavy('c - sd', ' - 1')}; if (p > 0.0) { l.w.x = p; } }
+    { let p = r.w.x - 0.5 * ${heavy('c', '')}; if (p > 0.0) { r.w.x = p; } }
+` : ''}${finish}
 }`;
     };
 
@@ -129,7 +172,7 @@ fn center${e}(c: i32) -> f32 { let s = P.size;${background ? ' let b0 = behind(c
 fn emf${e}(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = edgeIndex${e}(id);
     if (c < 0) { return; }
-${grid}    let s = P.size; let sa = ${S[a]}; let sb = ${S[b]}; let ha = ${wide(a)}; let hb = ${wide(b)};
+${grid}    let s = P.size; let sa = ${S[a]}; let sb = ${S[b]}; let ha = ${gap(a)}; let hb = ${gap(b)};
     let fa = ${a * 8} * s; let fb = ${b * 8} * s;
     let ea1 = -F[fa + ${5 + b} * s + c]; let ea0 = -F[fa + ${5 + b} * s + c - sb];
     let eb1 = F[fb + ${5 + a} * s + c]; let eb0 = F[fb + ${5 + a} * s + c - sa];
@@ -144,9 +187,27 @@ ${[a, b].map(d => onConductor(boundary[d], d, index[d], g[d], n[d], 'emf')).join
 }`;
     };
 
+    // the energy of the field carried across the faces normal to d by the EMFs on their edges, which move the field, instead of
+    // those of the faces themselves (as mhd.js)
+    const poynting = d => {
+        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, sd = S[d];
+        if (!active[t1] && !active[t2]) return '';
+        const other = (t, e, sign) => active[t] ? `    more ${sign}= (0.5 * (E[${e} * s + c] + E[${e} * s + c + ${S[t]}]) ${sign === '-' ? '+' : '-'} F[${d * 8 + 5 + t} * s + c]) * 0.5 * (W[${4 + t} * s + c - ${sd}] + W[${4 + t} * s + c]);\n` : '';
+        return `
+@compute @workgroup_size(64)
+fn poynting${d}(@builtin(global_invocation_id) id: vec3<u32>) {
+    let c = faceIndex${d}(id);
+    if (c < 0) { return; }
+    let s = P.size; var more = 0.0;
+${other(t1, t2, '-')}${other(t2, t1, '+')}    F[${d * 8 + 4} * s + c] += more;
+}`;
+    };
+
     // the ghosts of one end of axis d: periodic copies, a mirror for a wall, the nearest cell and face otherwise; then, for the
     // stratified kinds, the atmosphere continued in balance at the temperature (p/ρ) of the last active cell, the velocity of the
-    // mirror cell with its normal part reversed (hydrostatic) or all of it (linetied), or that of the last cell (open)
+    // mirror cell with its normal part reversed (hydrostatic) or all of it (linetied), or that of the last cell (open). Each ghost
+    // is written once: at the low end the two parts of this kernel number the ghosts from opposite ends, and what one thread
+    // wrote for another's ghost would stand or not by which came last
     const ghosts = d => {
         const [a, b] = [0, 1, 2].filter(q => q !== d), [low, high] = Array.isArray(boundary[d]) ? boundary[d] : [boundary[d], boundary[d]], periodic = low === 'periodic';
         const cellArrays = [0, 1, 2, 3, 4, ...[0, 1, 2].filter(q => q !== d).map(q => 5 + q)];
@@ -156,14 +217,14 @@ ${[a, b].map(d => onConductor(boundary[d], d, index[d], g[d], n[d], 'emf')).join
             const fromFace = periodic ? (lo ? 'lo + nd * sd' : 'top - nd * sd') : wall ? (lo ? 'base + (2 * gd - q) * sd' : 'base + (gd + nd - 1 - q) * sd') : (lo ? 'base + gd * sd' : 'base + (gd + nd) * sd');
             return `    {
         let origin = ${from}; // ('from' is reserved in WGSL)
-${cellArrays.map(v => `        U[${v} * s + ${cell}] = ${wall && v === 1 + d ? '-' : ''}U[${v} * s + origin];`).join('\n')}
+${cellArrays.filter(v => v > 4 || !stratified(kind)).map(v => kind === 'open' && open?.straight && v > 4 && active[v - 5] ? `        U[${v} * s + ${cell}] = -U[${v} * s + ${lo ? 'base + (2 * gd - 1 - q) * sd' : 'base + (gd + nd - 1 - q) * sd'}]; // (straight out, as mhd.js)`
+    : `        U[${v} * s + ${cell}] = ${wall && v === 1 + d ? '-' : ''}U[${v} * s + origin];`).join('\n')}
         U[${5 + d} * s + ${face}] = ${wall ? '-' : ''}U[${5 + d} * s + ${fromFace}];
     }`;
         };
         const balance = (side, kind) => { const own = stretched[d] ? f(metrics.edge[d][side < 0 ? 0 : 1]) : h[d], pull = f(fall && gravity[d] ? gravity[d] / (1 + edges[d][side < 0 ? 0 : 1] / fall) ** 2 : gravity[d]); return `    {
         let edge = base + ${side < 0 ? 'gd' : '(gd + nd - 1)'} * sd; let ghost = edge + ${side} * (q + 1) * sd; let mirror = ${kind === 'open' ? 'edge' : `edge - ${side} * q * sd`};
-        let p0 = eosPressure(U[edge], U[4 * s + edge]);
-        let theta = p0 / U[edge];${kind === 'open' && open ? `
+        let p0 = max(eosPressure(U[edge], U[4 * s + edge]), P.pFloor); let theta = p0 / max(U[edge], P.rhoFloor); // (the stage may have left the cell under the floors, and 0/0 would be no number)${kind === 'open' && open?.above ? `
         // (as mhd.js: an open end hotter than ${f(open.above)} lets its ghosts' temperature fall off as θ (1 − s/${f(open.scale)}))
         let falls = theta > ${f(open.above)}; let half = ${side}.0 * ${pull} * ${own} / 2.0;
         var p = p0; var before = theta; var tq = theta;
@@ -199,9 +260,11 @@ struct Params {
 }
 // the step and the time; the fastest signal and the explicit limit of conduction found over the cells (atomic maxima of float
 // bits); the largest η of the last resistive pass; the hydrodynamic step over the diffusive limit, by which Node picks the RKL2
-// stages; the step as it would be with no time to stop at, by which it tells how many are left
-struct State { dt: f32, time: f32, speed: atomic<u32>, diffusive: atomic<u32>, eta: atomic<u32>, ratio: f32, bad: atomic<u32>, free: f32 }
-struct Stage { keep: f32, a: f32, b: f32, c: f32 }
+// stages; the step as it would be with no time to stop at, by which it tells how many are left; the cells, stage by stage, that
+// needed the first order; the time since the start of the run and that start: steps summed up into the time itself would lose a part
+// of each to its rounding, up to 0.7% over some hundred thousand
+struct State { dt: f32, time: f32, speed: atomic<u32>, diffusive: atomic<u32>, eta: atomic<u32>, ratio: f32, bad: atomic<u32>, free: f32, mended: atomic<u32>, since: f32, base: f32 }
+struct Stage { keep: f32, part: f32, last: f32, c: f32 } // X = keep X₀ + (1 − keep)(X + part dt L(X)); last: 1 in the last stage of a step
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> U: array<f32>;
 @group(0) @binding(2) var<storage, read> U0: array<f32>;
@@ -222,7 +285,7 @@ ${stretched.some(Boolean) ? `struct Grid { v: array<vec4<f32>, ${metrics.count}>
 ${conduction?.trac && !conduction.trac.local ? '@group(0) @binding(11) var<storage, read_write> TB: array<atomic<u32>>; // TRAC: the cutoffs and the peaks of the bins, A_z along the bottom' : ''}
 ${eos}
 ${lim}
-fn push(w: array<f32, 7>) -> f32 { return w[4] + 0.5 * (w[5] * w[5] + w[6] * w[6]); } // the total pressure across a face
+struct Side { u: vec4<f32>, w: vec4<f32> } // the state on one side of a face: (ρ, vn, vt1, vt2), (p, bt1, bt2, –)
 // the side of an EMF gradient by the mass flux across a face, weighted as in mhd.js (and Athena++): 1/2 + 1024 × its Courant number
 fn sq(x: f32) -> f32 { return x * x; } // (pow of a negative base is undefined in WGSL)
 fn upwind(flux: f32, density: f32, hd: f32, left: f32, right: f32) -> f32 {
@@ -245,7 +308,7 @@ ${[0, 1, 2].map(d => active[d]
     let vx = U[s + c] / r; let vy = U[2 * s + c] / r; let vz = U[3 * s + c] / r;
     W[c] = vx; W[s + c] = vy; W[2 * s + c] = vz;
     var p = eosPressure(r, U[4 * s + c]);
-    if (!(p > P.pFloor)) { p = P.pFloor; U[4 * s + c] = eosEnergy(r, p); }
+    if (p <= P.pFloor) { p = P.pFloor; U[4 * s + c] = eosEnergy(r, p); } // (what is no number stays, for speeds() to notice)
     W[3 * s + c] = p;
 }
 
@@ -261,10 +324,12 @@ fn speeds(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id);
     if (c < 0) { return; }
 ${grid}    let s = P.size; let r = U[c]; let p = W[3 * s + c];
-    var fastest = 0.0;${background ? ' let b = cellB(c) + behind(c);' : ''}
-${dirs.map(d => `    fastest = max(fastest, (abs(W[${d} * s + c]) + fastSpeed(r, p, ${[0, 1, 2].map(q => background ? `b[${(d + q) % 3}]` : `W[${4 + (d + q) % 3} * s + c]`).join(', ')})) / ${wide(d)});`).join('\n')}
+    var fastest = 0.0; var flow = 0.0; var waves = 0.0;${background ? ' let b = cellB(c) + behind(c);' : ''} // (as mhd.js: along each axis, half of it over all of them, and the flow alone over all of them)
+${dirs.map(d => `    { let v = abs(W[${d} * s + c]) / ${wide(d)}; let q = fastSpeed(r, p, ${[0, 1, 2].map(q => background ? `b[${(d + q) % 3}]` : `W[${4 + (d + q) % 3} * s + c]`).join(', ')}) / ${wide(d)}; fastest = max(fastest, v + q); flow += v; waves += q * q; }`).join('\n')}
+    fastest = max(fastest, max(flow, 0.5 * (flow + sqrt(waves))));
     atomicMax(&T.speed, bitcast<u32>(fastest));
-    if (!(fastest < 3.0e38)) { atomicStore(&T.bad, 1u); } // a non-finite cell (NaN fails every comparison) stops the run
+    // a cell that holds no numbers stops the run (NaN fails every comparison, but max() passes over it: so the sums are tested)
+    if (!(r > 0.0 && p > 0.0 && flow + waves < 3.0e38)) { atomicStore(&T.bad, 1u); }
 ${conduction ? `    let tp = eosTemperature(r, p) / ${f(conduction.T0)}; let cv = (eosEnergyT(r, ${f(conduction.T0)} * tp * 1.001) - eosEnergyT(r, ${f(conduction.T0)} * tp)) / (tp * 0.001);
     let tk = ${conduction.trac ? 'max(tp, X[6 * s + c])' : 'tp'}; // (TRAC: κ at the cutoff below it)
     var rate = 2.0 * ${f(conduction.kappa)} * pow(tk, 2.5) / cv * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')});
@@ -287,70 +352,79 @@ ${conduction ? `    let diffusive = bitcast<f32>(atomicLoad(&T.diffusive)); let 
 ${resistive(resistivity) ? `    let etaLast = bitcast<f32>(atomicLoad(&T.eta)); // η of the last step bounds this one
     if (etaLast > 0.0) { dt = min(dt, 0.45 / (etaLast * (${dirs.map(d => `1.0 / (${h[d]} * ${h[d]})`).join(' + ')}))); }
     atomicStore(&T.eta, 0u);` : ''}
-    T.free = dt; dt = min(dt, max(P.stopAt - T.time, 0.0));
-    T.dt = dt; T.time = T.time + dt;
+    T.free = dt; dt = min(dt, max(P.stopAt - T.since, 0.0)); // (stopAt from the start of the run as well)
+    T.dt = dt; T.since = T.since + dt; T.time = T.base + T.since;
     atomicStore(&T.speed, 0u);
 }
 
-// HLLD (Miyoshi & Kusano 2005): l, r = [ρ, vn, vt1, vt2, p, bt1, bt2], bn the normal field; the fluxes of [ρ, mn, mt1, mt2, E, bt1, bt2]
-// and the velocity at the face
-fn physical(w: array<f32, 7>, bn: f32) -> array<f32, 7> {
-    let pt = w[4] + 0.5 * (bn * bn + w[5] * w[5] + w[6] * w[6]); let vb = w[1] * bn + w[2] * w[5] + w[3] * w[6];
-    let e = eosEnergy(w[0], w[4]) + 0.5 * w[0] * (w[1] * w[1] + w[2] * w[2] + w[3] * w[3]) + 0.5 * (bn * bn + w[5] * w[5] + w[6] * w[6]);
-    return array<f32, 7>(w[0] * w[1], w[0] * w[1] * w[1] + pt - bn * bn, w[0] * w[2] * w[1] - bn * w[5], w[0] * w[3] * w[1] - bn * w[6],
-        (e + pt) * w[1] - bn * vb, w[1] * w[5] - w[2] * bn, w[1] * w[6] - w[3] * bn);
+// HLLD (Miyoshi & Kusano 2005) as mhd.js has it, but only for the side of the contact on which the face lies: bn the normal field;
+// the fluxes u of (ρ, mn, mt1, mt2) and w of (E, bt1, bt2), and in w.w the velocity at the face
+fn total(q: Side, bn: f32) -> f32 { return q.w.x + 0.5 * (bn * bn + dot(q.w.yz, q.w.yz)); } // the total pressure
+fn energy(q: Side, bn: f32) -> f32 { return eosEnergy(q.u.x, q.w.x) + 0.5 * q.u.x * dot(q.u.yzw, q.u.yzw) + 0.5 * (bn * bn + dot(q.w.yz, q.w.yz)); }
+fn physical(q: Side, bn: f32) -> Side { // the fluxes of a state, its own velocity at the end
+    let pt = total(q, bn); let m = q.u.x * q.u.y;
+    return Side(vec4<f32>(m, m * q.u.y + pt - bn * bn, m * q.u.zw - bn * q.w.yz), vec4<f32>((energy(q, bn) + pt) * q.u.y - bn * (q.u.y * bn + dot(q.u.zw, q.w.yz)), q.u.y * q.w.yz - q.u.zw * bn, q.u.y));
 }
-fn conserved(w: array<f32, 7>, bn: f32) -> array<f32, 7> {
-    let e = eosEnergy(w[0], w[4]) + 0.5 * w[0] * (w[1] * w[1] + w[2] * w[2] + w[3] * w[3]) + 0.5 * (bn * bn + w[5] * w[5] + w[6] * w[6]);
-    return array<f32, 7>(w[0], w[0] * w[1], w[0] * w[2], w[0] * w[3], e, w[5], w[6]);
+fn starred(q: Side, sx: f32, sm: f32, bn: f32) -> vec4<f32> { // the velocity and the field along the face beyond the fast wave
+    let den = q.u.x * (sx - q.u.y) * (sx - sm) - bn * bn; let own = q.u.x * (sx - q.u.y) * (sx - q.u.y);
+    if (!(abs(den) > 1e-6 * (own + bn * bn))) { return vec4<f32>(q.u.zw, q.w.yz); }
+    return vec4<f32>(q.u.zw - q.w.yz * (bn * (sm - q.u.y) / den), q.w.yz * ((own - bn * bn) / den));
 }
-struct Star { u: array<f32, 7>, vt1: f32, vt2: f32, bt1: f32, bt2: f32, vb: f32 }
-fn star(w: array<f32, 7>, u: array<f32, 7>, sx: f32, sm: f32, pt: f32, bn: f32) -> Star {
-    let rs = w[0] * (sx - w[1]) / (sx - sm); let den = w[0] * (sx - w[1]) * (sx - sm) - bn * bn;
-    var vt1 = w[2]; var vt2 = w[3]; var bt1 = w[5]; var bt2 = w[6];
-    if (abs(den) > 1e-6 * (w[0] * (sx - w[1]) * (sx - w[1]) + bn * bn)) {
-        let fv = bn * (sm - w[1]) / den; let fb = (w[0] * (sx - w[1]) * (sx - w[1]) - bn * bn) / den;
-        vt1 = w[2] - w[5] * fv; vt2 = w[3] - w[6] * fv; bt1 = w[5] * fb; bt2 = w[6] * fb;
-    }
-    let vb = w[1] * bn + w[2] * w[5] + w[3] * w[6]; let vbs = sm * bn + vt1 * bt1 + vt2 * bt2;
-    let e = ((sx - w[1]) * u[4] - (w[4] + 0.5 * (bn * bn + w[5] * w[5] + w[6] * w[6])) * w[1] + pt * sm + bn * (vb - vbs)) / (sx - sm);
-    return Star(array<f32, 7>(rs, rs * sm, rs * vt1, rs * vt2, e, bt1, bt2), vt1, vt2, bt1, bt2, vbs);
-}
-fn hlld(l: array<f32, 7>, r: array<f32, 7>, bn: f32) -> array<f32, 8> {
-    var ul = conserved(l, bn); var ur = conserved(r, bn); var fl = physical(l, bn); var fr = physical(r, bn);
-    let cf = max(fastSpeed(l[0], l[4], bn, l[5], l[6]), fastSpeed(r[0], r[4], bn, r[5], r[6]));
-    let sl = min(l[1], r[1]) - cf; let sr = max(l[1], r[1]) + cf;
-    var out: array<f32, 8>;
-    if (sl >= 0.0) { for (var q = 0; q < 7; q++) { out[q] = fl[q]; } out[7] = l[1]; return out; }
-    if (sr <= 0.0) { for (var q = 0; q < 7; q++) { out[q] = fr[q]; } out[7] = r[1]; return out; }
-    let ptl = l[4] + 0.5 * (bn * bn + l[5] * l[5] + l[6] * l[6]); let ptr = r[4] + 0.5 * (bn * bn + r[5] * r[5] + r[6] * r[6]);
-    let dl = (sl - l[1]) * l[0]; let dr = (sr - r[1]) * r[0];
-    let sm = (dr * r[1] - dl * l[1] - ptr + ptl) / (dr - dl); let pt = (dr * ptl - dl * ptr + dl * dr * (r[1] - l[1])) / (dr - dl);
+fn hlld(l: Side, r: Side, bn: f32) -> Side {
+    let cf = max(fastSpeed(l.u.x, l.w.x, bn, l.w.y, l.w.z), fastSpeed(r.u.x, r.w.x, bn, r.w.y, r.w.z));
+    let sl = min(l.u.y, r.u.y) - cf; let sr = max(l.u.y, r.u.y) + cf;
+    if (sl >= 0.0) { return physical(l, bn); }
+    if (sr <= 0.0) { return physical(r, bn); }
+    let ptl = total(l, bn); let ptr = total(r, bn); let dl = (sl - l.u.y) * l.u.x; let dr = (sr - r.u.y) * r.u.x;
+    let sm = (dr * r.u.y - dl * l.u.y - ptr + ptl) / (dr - dl); let pt = (dr * ptl - dl * ptr + dl * dr * (r.u.y - l.u.y)) / (dr - dl);
     if (!(sm > sl && sm < sr && pt > 0.0)) { // star states of negative density: the HLL flux instead, as in mhd.js
-        for (var q = 0; q < 7; q++) { out[q] = (sr * fl[q] - sl * fr[q] + sl * sr * (ur[q] - ul[q])) / (sr - sl); }
-        out[7] = out[0] / select(r[0], l[0], out[0] > 0.0);
+        let fl = physical(l, bn); let fr = physical(r, bn); let jump = sl * sr;
+        var out = Side((sr * fl.u - sl * fr.u + jump * (r.u.x * vec4<f32>(1.0, r.u.yzw) - l.u.x * vec4<f32>(1.0, l.u.yzw))) / (sr - sl),
+            (sr * fl.w - sl * fr.w + jump * vec4<f32>(energy(r, bn) - energy(l, bn), r.w.yz - l.w.yz, 0.0)) / (sr - sl));
+        out.w.w = out.u.x / select(r.u.x, l.u.x, out.u.x > 0.0);
         return out;
     }
-    let L = star(l, ul, sl, sm, pt, bn); let R = star(r, ur, sr, sm, pt, bn);
-    var SL = L.u; var SR = R.u;
-    let ql = sqrt(SL[0]); let qr = sqrt(SR[0]); let sg = sign(bn); let ssl = sm - abs(bn) / ql; let ssr = sm + abs(bn) / qr;
-    out[7] = sm;
-    if (sl <= 0.0 && ssl >= 0.0) { for (var q = 0; q < 7; q++) { out[q] = fl[q] + sl * (SL[q] - ul[q]); } return out; }
-    if (ssr <= 0.0 && sr >= 0.0) { for (var q = 0; q < 7; q++) { out[q] = fr[q] + sr * (SR[q] - ur[q]); } return out; }
-    let v1 = (ql * L.vt1 + qr * R.vt1 + (R.bt1 - L.bt1) * sg) / (ql + qr); let v2 = (ql * L.vt2 + qr * R.vt2 + (R.bt2 - L.bt2) * sg) / (ql + qr);
-    let b1 = (ql * R.bt1 + qr * L.bt1 + ql * qr * (R.vt1 - L.vt1) * sg) / (ql + qr); let b2 = (ql * R.bt2 + qr * L.bt2 + ql * qr * (R.vt2 - L.vt2) * sg) / (ql + qr);
-    let vbb = sm * bn + v1 * b1 + v2 * b2;
-    if (ssl <= 0.0 && sm >= 0.0) {
-        var u2 = array<f32, 7>(SL[0], SL[0] * sm, SL[0] * v1, SL[0] * v2, SL[4] - ql * (L.vb - vbb) * sg, b1, b2);
-        for (var q = 0; q < 7; q++) { out[q] = fl[q] + ssl * u2[q] - (ssl - sl) * SL[q] - sl * ul[q]; }
-        return out;
+    // the side of the face, its fast wave; way: 1 on the left, −1 on the right
+    let left = sm >= 0.0; let way = select(-1.0, 1.0, left); let sx = select(sr, sl, left);
+    let own = Side(select(r.u, l.u, left), select(r.w, l.w, left)); let ptx = select(ptr, ptl, left); let d1 = select(dr, dl, left);
+    let rs = d1 / (sx - sm); let ts = starred(own, sx, sm, bn);
+    let vbs = sm * bn + dot(ts.xy, ts.zw); let e = energy(own, bn);
+    let es = ((sx - own.u.y) * e - ptx * own.u.y + pt * sm + bn * (own.u.y * bn + dot(own.u.zw, own.w.yz) - vbs)) / (sx - sm);
+    var out = physical(own, bn);
+    out.u += sx * (rs * vec4<f32>(1.0, sm, ts.xy) - own.u.x * vec4<f32>(1.0, own.u.yzw));
+    out.w = vec4<f32>(out.w.xyz + sx * (vec3<f32>(es, ts.zw) - vec3<f32>(e, own.w.yz)), sm);
+    let q = sqrt(rs); let sa = sm - way * abs(bn) / q; // the Alfvén wave of that side
+    if (way * sa < 0.0) { // the face lies beyond it, where the field and the velocity along it are one on both sides of the contact
+        let so = select(sl, sr, left); let other = Side(select(l.u, r.u, left), select(l.w, r.w, left)); let to = starred(other, so, sm, bn);
+        let qo = sqrt(select(dl, dr, left) / (so - sm)); let sg = way * sign(bn);
+        let v = (q * ts.xy + qo * to.xy + (to.zw - ts.zw) * sg) / (q + qo); let b = (q * to.zw + qo * ts.zw + q * qo * (to.xy - ts.xy) * sg) / (q + qo);
+        out.u += sa * rs * vec4<f32>(0.0, 0.0, v - ts.xy);
+        out.w += sa * vec4<f32>(-q * (vbs - sm * bn - dot(v, b)) * sg, b - ts.zw, 0.0);
     }
-    var u2 = array<f32, 7>(SR[0], SR[0] * sm, SR[0] * v1, SR[0] * v2, SR[4] + qr * (R.vb - vbb) * sg, b1, b2);
-    for (var q = 0; q < 7; q++) { out[q] = fr[q] + ssr * u2[q] - (ssr - sr) * SR[q] - sr * ur[q]; }
     return out;
 }
 ${dirs.map(flux).join('\n')}
+// the cells out of which these fluxes would take more than three quarters of their mass or of their pressure within the stage,
+// marked in W[10] (as mhd.js, mend), which the stage fills only later; and whether a cell, or the one it repeats beyond a periodic
+// end, is one of them
+@compute @workgroup_size(64)
+fn drained(@builtin(global_invocation_id) id: vec3<u32>) {
+    let c = innerIndex(id);
+    if (c < 0) { return; }
+${grid}    let s = P.size; let p = W[3 * s + c]; var left = U[c]; var heat = U[4 * s + c];
+${dirs.map(d => `    { let u = c + ${S[d]}; let m = F[${d * 8} * s + u]; let m0 = F[${d * 8} * s + c]; let per = K.part * T.dt / ${wide(d)};
+      left -= (m - m0) * per; heat -= (m * W[${7 + d} * s + u] - m0 * W[${7 + d} * s + c] + p * (F[${d * 8 + 5 + d} * s + u] - F[${d * 8 + 5 + d} * s + c])) * per; }`).join('\n')}
+    let much = !(left > 0.25 * U[c] && eosPressure(left, heat) > 0.25 * p);
+    W[10 * s + c] = select(0.0, 1.0, much);
+    if (much) { atomicAdd(&T.mended, 1u); }
+}
+fn isDrained(c: i32) -> bool {
+${dirs.some(d => periodic[d]) ? `    var i = vec3<i32>(c % P.sy, (c / P.sy) % (P.Ny + 1), c / P.sz);
+${dirs.filter(d => periodic[d]).map(d => `    i[${d}] = ${g[d]} + (i[${d}] - ${g[d]} + ${n[d]}) % ${n[d]};`).join('\n')}
+    return W[10 * P.size + i.x + P.sy * i.y + P.sz * i.z] > 0.5;` : '    return W[10 * P.size + c] > 0.5;'}
+}
 ${[0, 1, 2].map(emf).join('\n')}
+${dirs.map(poynting).join('\n')}
 
 // where energy is truly lost to heat (as mhd.js: a shock across the field, a shock along it, a current sheet as thin as the grid),
 // into W[11] with the largest magnetic and kinetic energy of the cell and its neighbors, negative in such a cell
@@ -394,18 +468,20 @@ ${dirs.map(d => `        bend += (curlAt(c + ${S[d]}) - 2.0 * J + curlAt(c - ${S
     W[11 * s + c] = select(most, -most, ${friction ? `T.time > ${f(friction.until)} && (across || along || sheet)` : 'across || along || sheet'});
 }
 
-// one stage of SSP-RK2 on the cells: X = keep X₀ + (1 − keep)(X + dt L(X)). U[4], the internal energy, holds the total energy from
-// here to settle: made up from the state, with the field as it was, and carried on by its fluxes; the internal energy by its own
-// equation, ∂e/∂t = −∇·(e v) − p ∇·v, goes to W[10]
+// one stage of SSP-RK3 (or 2) on the cells: X = keep X₀ + (1 − keep)(X + part dt L(X)), as Y + keep (X₀ − Y) with Y = X + part dt L(X):
+// the products of the first form, rounded each by itself, lost 6·10⁻⁹ of the mass a step. U[4], the internal energy, holds the
+// total energy from here to settle: made up from the state, with the field as it was, and carried on by its fluxes; the internal
+// energy by its own equation, ∂e/∂t = −∇·(e v) − p ∇·v, goes to W[10]. A step of no length, past the time asked for, leaves all as it is
+fn blend(now: f32, start: f32) -> f32 { return now + K.keep * (start - now); }
 @compute @workgroup_size(64)
 fn cells(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id);
-    if (c < 0) { return; }
-${grid}    let s = P.size; let dt = T.dt; let keep = K.keep;
+    if (c < 0 || T.dt <= 0.0) { return; }
+${grid}    let s = P.size; let dt = K.part * T.dt;
     let r = U[c]; let m = vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c]); let e = U[4 * s + c];
     let b = vec3<f32>(${[0, 1, 2].map(q => active[q] ? `0.5 * (U[${5 + q} * s + c] + U[${5 + q} * s + c + ${S[q]}])` : `U[${5 + q} * s + c]`).join(', ')});
     var before = 0.0; // the total energy at the start of the step
-    if (keep > 0.0) {
+    if (K.keep > 0.0) {
         let m0 = vec3<f32>(U0[s + c], U0[2 * s + c], U0[3 * s + c]);
         let b0 = vec3<f32>(${[0, 1, 2].map(q => active[q] ? `0.5 * (U0[${5 + q} * s + c] + U0[${5 + q} * s + c + ${S[q]}])` : `U0[${5 + q} * s + c]`).join(', ')});
         before = U0[4 * s + c] + 0.5 * (dot(m0, m0) / U0[c] + dot(b0, b0));
@@ -416,14 +492,14 @@ ${grid}    let s = P.size; let dt = T.dt; let keep = K.keep;
         var rate = 0.0;
 ${dirs.map(d => `        rate -= (F[(${d * 8} + v) * s + c + ${S[d]}] - F[(${d * 8} + v) * s + c]) / ${wide(d)};`).join('\n')}
         if (v < 5) { rate += gravity[v]; }
-        if (v == 4) { U[4 * s + c] = keep * before + (1.0 - keep) * (e + 0.5 * (dot(m, m) / r + dot(b, b)) + dt * rate); continue; }
-        U[v * s + c] = keep * U0[v * s + c] + (1.0 - keep) * (U[v * s + c] + dt * rate);
+        if (v == 4) { U[4 * s + c] = blend(e + 0.5 * (dot(m, m) / r + dot(b, b)) + dt * rate, before); continue; }
+        U[v * s + c] = blend(U[v * s + c] + dt * rate, U0[v * s + c]);
     }
     var inflow = 0.0; var div = 0.0;
 ${dirs.map(d => `    inflow -= (F[${d * 8} * s + c + ${S[d]}] * W[${7 + d} * s + c + ${S[d]}] - F[${d * 8} * s + c] * W[${7 + d} * s + c]) / ${wide(d)}; div += (F[${d * 8 + 5 + d} * s + c + ${S[d]}] - F[${d * 8 + 5 + d} * s + c]) / ${wide(d)};`).join('\n')}
-    W[10 * s + c] = keep * U0[4 * s + c] + (1.0 - keep) * (e + dt * (inflow - W[3 * s + c] * div));
-${friction ? `    if (keep > 0.0 && T.time <= ${f(friction.until)}) { // friction, once a step
-        let calm = exp(-${f(friction.rate)} * dt); let flow = vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c]);
+    W[10 * s + c] = blend(e + dt * (inflow - W[3 * s + c] * div), U0[4 * s + c]);
+${friction ? `    if (K.last > 0.5 && T.time <= ${f(friction.until)}) { // friction, once a step
+        let calm = exp(-${f(friction.rate)} * T.dt); let flow = vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c]);
         U[4 * s + c] -= 0.5 * dot(flow, flow) / U[c] * (1.0 - calm * calm); for (var v = 1; v < 4; v++) { U[v * s + c] *= calm; }
     }
 ` : ''}}
@@ -433,7 +509,7 @@ ${friction ? `    if (keep > 0.0 && T.time <= ${f(friction.until)}) { // frictio
 @compute @workgroup_size(64)
 fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id);
-    if (c < 0) { return; }
+    if (c < 0 || T.dt <= 0.0) { return; }
     let s = P.size; let r = U[c]; let m = vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c]);
     let b = vec3<f32>(${[0, 1, 2].map(q => active[q] ? `0.5 * (U[${5 + q} * s + c] + U[${5 + q} * s + c + ${S[q]}])` : `U[${5 + q} * s + c]`).join(', ')});
     let rest = 0.5 * (dot(m, m) / r + dot(b, b)); let left = U[4 * s + c] - rest; let p = eosPressure(r, left);
@@ -448,12 +524,12 @@ ${dirs.map(d => {
 @compute @workgroup_size(64)
 fn faces${d}(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = faceIndex${d}(id);
-    if (c < 0) { return; }
-${grid}    let s = P.size; let dt = T.dt; let keep = K.keep;
+    if (c < 0 || T.dt <= 0.0) { return; }
+${grid}    let s = P.size; let dt = K.part * T.dt;
     var rate = 0.0;
 ${active[d1] ? `    rate -= (E[${d2} * s + c + ${S[d1]}] - E[${d2} * s + c]) / ${wide(d1)};` : ''}
 ${active[d2] ? `    rate += (E[${d1} * s + c + ${S[d2]}] - E[${d1} * s + c]) / ${wide(d2)};` : ''}
-    U[${5 + d} * s + c] = keep * U0[${5 + d} * s + c] + (1.0 - keep) * (U[${5 + d} * s + c] + dt * rate);
+    U[${5 + d} * s + c] = blend(U[${5 + d} * s + c] + dt * rate, U0[${5 + d} * s + c]);
 }`;
     }).join('\n')}
 ${dirs.map(ghosts).join('\n')}
@@ -496,7 +572,7 @@ ${trigger ? `    if (when < ${f(Number.isFinite(trigger.until) ? trigger.until :
         // (a distance from squares and a root, never pow of a negative number, and in 1D the absolute value: a compiler has been seen
         // to fold sqrt(pow(x, 2)) into x)
         let r = ${active.filter(Boolean).length === 1 ? `abs(${x(active.indexOf(true))} - ${f(trigger.center[active.indexOf(true)] ?? 0)})` : `sqrt(${[0, 1, 2].filter(d => active[d]).map(d => `sq(${x(d)} - ${f(trigger.center[d] ?? 0)})`).join(' + ')})`} / ${f(trigger.radius)};
-        if (r < 1.0) { value += ${f(trigger.eta)} * (2.0 * r * r * r - 3.0 * r * r + 1.0); }
+        if (r < 1.0) { value += ${f(trigger.eta)} * (1.0 - r) * (1.0 - r) * (1.0 + 2.0 * r); } // 2r³ − 3r² + 1, never below zero by rounding (the maximum is taken of the bits)
     }` : ''}
     J[3 * s + c] = value;
     atomicMax(&T.eta, bitcast<u32>(value));
@@ -623,7 +699,9 @@ ${grid}    let s = P.size; let t = X[c]; X[6 * s + c] = t;
     if (!(size > 0.0) || t <= ${f(1.001 * floor)}) { return; }
     b = b / size;
     let along = ${dirs.map(d => `b[${d}] * (X[c + ${S[d]}] - X[c - ${S[d]}]) * ${central(d)}`).join(' + ')};
-    let way = 1.0 / sqrt(${dirs.map(d => `sq(b[${d}] / ${wide(d)})`).join(' + ')});
+    let inverse = ${dirs.map(d => `sq(b[${d}] / ${wide(d)})`).join(' + ')};
+    if (!(inverse > 0.0)) { return; } // the field runs across the grid
+    let way = 1.0 / sqrt(inverse);
     let r = U[c]; let flow = dot(b, vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c])) / r; let p = max(eosPressure(r, U[4 * s + c]), P.pFloor);
     let both = sources(c); let lost = max(0.0, both.y * lambda(t * ${f(T0)}).x - both.x);
     let a = select(2.5 * p / t * abs(flow), 0.0, way * abs(along) < 0.25 * t);
@@ -724,9 +802,10 @@ fn radNet(r: f32, e0: f32, heat: f32, cool: f32, Tc: f32, t: f32) -> vec2<f32> {
 @compute @workgroup_size(64)
 fn radiate(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id);
-    if (c < 0) { return; }
+    if (c < 0 || T.dt <= 0.0) { return; }
     let s = P.size; let dt = T.dt; let r = U[c];
-    let e0 = U[4 * s + c]; let both = sources(c); let heat = both.x * dt; let cool = both.y * dt;
+    let e0 = U[4 * s + c]; if (!(abs(e0) < 3.0e38)) { return; } // (what is no number stays)
+    let both = sources(c); let heat = both.x * dt; let cool = both.y * dt;
     let Tc = ${tracT0 ? `X[6 * s + c] * ${f(tracT0)}` : '0.0'};
     var lo = ${f(floor)}; var hi = max(eosTemperature(r, eosPressure(r, e0)), lo) * (1.0 + heat / max(e0, 1e-30)) + lo;
     var t = clamp(eosTemperature(r, eosPressure(r, e0)), lo, hi);
@@ -745,21 +824,25 @@ fn radiate(@builtin(global_invocation_id) id: vec3<u32>) {
 }`;
 
 // the page's side: the device, the buffers, the pipelines, and the tasks
-let device, buffers, pipelines = {}, groups = {}, counts = {}, config, params;
+let device, buffers, pipelines = {}, groups = {}, counts = {}, config, params, trouble = ''; // (trouble: what the device itself complained of, a lost device or an error nobody asked for)
 
 const init = async ({ header: { config: c, eos }, arrays }) => {
     config = c;
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('no WebGPU adapter');
     device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBuffersPerShaderStage: Math.min(8, adapter.limits.maxStorageBuffersPerShaderStage) } });
+    device.lost.then(({ message }) => { trouble = `the device was lost: ${message}`; });
+    device.addEventListener('uncapturederror', event => { trouble ||= event.error.message; });
     const { n, g, N, s, h, active, size, courant, floor } = config, usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     const make = count => device.createBuffer({ size: 4 * count, usage });
-    buffers = { 1: make(8 * size), 2: make(8 * size), 3: make(12 * size), 4: make(24 * size), 5: make(3 * size), 6: make(8) };
+    buffers = { 1: make(8 * size), 2: make(8 * size), 3: make(12 * size), 4: make(24 * size), 5: make(3 * size), 6: make(12) };
     buffers[0] = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    buffers.keep0 = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    buffers.keep1 = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(buffers.keep0, 0, new Float32Array([0, 0, 0, 0]));
-    device.queue.writeBuffer(buffers.keep1, 0, new Float32Array([0.5, 0, 0, 0]));
+    config.turns = config.limiter === 'mp5' ? [[0, 1 / 2], [0, 1 / 2], [2 / 3, 1 / 2], [0, 1 / 2]] : [[0, 1], [1 / 2, 1]]; // the stages of a step, as mhd.js: SSP-RK3 for the quartics, SSP-RK2 for the lines
+    buffers.turns = config.turns.map(([keep, part], q) => {
+        const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        device.queue.writeBuffer(buffer, 0, new Float32Array([keep, part, q === config.turns.length - 1 ? 1 : 0, 0]));
+        return buffer;
+    });
     params = new ArrayBuffer(80);
     const ints = new Int32Array(params, 0, 12), floats = new Float32Array(params, 48, 8);
     ints.set([...n, ...g, ...N, s[1], s[2], size]);
@@ -767,6 +850,7 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     device.queue.writeBuffer(buffers[0], 0, params);
     arrays.slice(0, 8).forEach((a, q) => device.queue.writeBuffer(buffers[1], 4 * q * size, a));
     if (config.radiation?.maps) { buffers[13] = make(3 * size); arrays.slice(8, 11).forEach((a, q) => device.queue.writeBuffer(buffers[13], 4 * q * size, a)); }
+    clock = config.start ?? 0;
     // the state: no step yet; η of the start (its uniform part and the trigger) bounds the first step
     const ohm = typeof config.resistivity === 'number' ? { uniform: config.resistivity } : config.resistivity ?? {};
     device.queue.writeBuffer(buffers[6], 0, new Float32Array([0, config.start ?? 0, 0, 0, (ohm.uniform ?? 0) + (ohm.trigger?.eta ?? 0), 0, 0, 0]));
@@ -782,7 +866,7 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
         device.queue.writeBuffer(buffers[14], 0, new Float32Array(metrics.values));
     }
     device.pushErrorScope('validation'); // a kernel bound wrongly must fail here, not leave the steps silently undone
-    const module = device.createShaderModule({ code: source({ active, boundary: config.boundary, limiter: config.limiter, eos, gravity: config.gravity, fall: config.fall, edges: config.edges, radiation: config.radiation, conduction: config.conduction, resistivity: config.resistivity, open: config.open, share: config.share, metrics, background: config.background, alfven: config.floor.alfven ?? 0, friction: config.friction }) });
+    const module = device.createShaderModule({ code: source({ active, boundary: config.boundary, limiter: config.limiter, eos, gravity: config.gravity, fall: config.fall, edges: config.edges, radiation: config.radiation, conduction: config.conduction, resistivity: config.resistivity, open: config.open, share: config.share, metrics, background: config.background, alfven: config.floor.alfven ?? 0, friction: config.friction, courant: config.courant }) });
     const info = await module.getCompilationInfo();
     const errors = info.messages.filter(m => m.type === 'error');
     if (errors.length) throw new Error(errors.map(m => `${m.lineNum}:${m.linePos} ${m.message}`).join('\n'));
@@ -792,9 +876,10 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     const kernels = { prims: [[0, 1, 3], size, 256], speeds: [[0, 1, 3, 6, ...(trac ? [8] : [])], n[0] * n[1] * n[2], 64], timestep: [[0, 6], 1, 1] };
     for (const d of dirs) {
         kernels[`ghosts${d}`] = [[0, 1], [0, 1, 2].filter(q => q !== d).reduce((m, q) => m * (N[q] + 1), 1) * g[d], 64];
-        kernels[`flux${d}`] = [[0, 1, 3, 4], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : wide(q)), 1), 64];
+        kernels[`flux${d}`] = kernels[`mend${d}`] = [[0, 1, 3, 4], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : wide(q)), 1), 64];
         kernels[`faces${d}`] = [active[(d + 1) % 3] || active[(d + 2) % 3] ? [0, 1, 2, 5, 6, 7] : [0, 1, 2, 6, 7], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
     }
+    if (dirs.length > 1) for (const d of dirs) kernels[`poynting${d}`] = [[0, 3, 4, 5], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
     for (let e = 0; e < 3; e++) {
         const a = (e + 1) % 3, b = (e + 2) % 3;
         if (active[a] && active[b]) kernels[`emf${e}`] = [[0, 1, 3, 4, 5, 6], [0, 1, 2].reduce((m, q) => m * (q === a || q === b ? n[q] + 1 : n[q]), 1), 64];
@@ -802,7 +887,8 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     kernels.curls = [[0, 3, 4], [0, 1, 2].reduce((m, q) => m * wide(q), 1), 64];
     kernels.watch = [[0, 1, 3, 4, ...(config.friction ? [6] : [])], [0, 1, 2].reduce((m, q) => m * wide(q), 1), 64];
     kernels.cells = [[0, 1, 2, 3, 4, 6, 7], n[0] * n[1] * n[2], 64];
-    kernels.settle = [[0, 1, 3], n[0] * n[1] * n[2], 64];
+    kernels.drained = [[0, 1, 3, 4, 6, 7], n[0] * n[1] * n[2], 64];
+    kernels.settle = [[0, 1, 3, 6], n[0] * n[1] * n[2], 64];
     if (config.radiation) kernels.radiate = [[0, 1, 6, ...(trac ? [8] : []), ...(config.radiation.maps ? [13] : config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
     if (resistive(config.resistivity)) {
         buffers[10] = make(4 * size);
@@ -845,11 +931,10 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     }
     for (const [name, [bindings, count, size2]] of Object.entries(kernels)) {
         // the layout written out, so that every kernel may be handed the measures of the grid whether it reads them or not
-        if (metrics) bindings.push(14);
-        const layout = device.createBindGroupLayout({ entries: bindings.map(b => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: [0, 7, 9, 12, 14].includes(b) ? 'uniform' : [2, 13].includes(b) ? 'read-only-storage' : 'storage' } })) });
+        const bound = metrics ? [...bindings, 14] : bindings, layout = device.createBindGroupLayout({ entries: bound.map(b => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: [0, 7, 9, 12, 14].includes(b) ? 'uniform' : [2, 13].includes(b) ? 'read-only-storage' : 'storage' } })) });
         pipelines[name] = device.createComputePipeline({ layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), compute: { module, entryPoint: name } });
-        const group = (keep, stage = 0) => device.createBindGroup({ layout, entries: bindings.map(b => ({ binding: b, resource: { buffer: b === 7 ? buffers[keep] : b === 9 ? buffers.rkl[stage] : buffers[b] } })) });
-        groups[name] = bindings.includes(7) ? [group('keep0'), group('keep1')] : bindings.includes(9) ? buffers.rkl.map((_, q) => group(null, q)) : [group()];
+        const group = (stage = 0) => device.createBindGroup({ layout, entries: bound.map(b => ({ binding: b, resource: { buffer: b === 7 ? buffers.turns[stage] : b === 9 ? buffers.rkl[stage] : buffers[b] } })) });
+        groups[name] = (bindings.includes(7) ? buffers.turns : bindings.includes(9) ? buffers.rkl : [null]).map((_, q) => group(q));
         const total = Math.ceil(count / size2);
         counts[name] = total > 65535 ? [65535, Math.ceil(total / 65535)] : [total, 1];
     }
@@ -859,24 +944,28 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     return { header: { ok: true, adapter: [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' / ') } };
 };
 
-// the dispatches of one step: save U, ghosts, primitives, the step, then two stages; resistivity, conduction in `stages` RKL2 stages,
-// radiation
+// the dispatches of one step: save U, ghosts, primitives, the step, then its stages; resistivity, conduction in `stages` RKL2 stages,
+// radiation. As in mhd.js the floors are applied after the stages, before anything else works on the state, and at the end: the start
+// of the next step is saved with them
 const step = (encoder, stages) => {
     encoder.copyBufferToBuffer(buffers[1], 0, buffers[2], 0, buffers[1].size);
     const pass = encoder.beginComputePass(), { dirs, active } = config;
     const go = (name, stage = 0) => { pass.setPipeline(pipelines[name]); pass.setBindGroup(0, groups[name][stage]); pass.dispatchWorkgroups(...counts[name]); };
     const refresh = () => { for (const d of dirs) go(`ghosts${d}`); go('prims'); };
     refresh(); go('speeds'); go('timestep');
-    for (const stage of [0, 1]) {
-        if (stage) refresh(); else { go('curls'); go('watch'); }
+    for (let turn = 0; turn < config.turns.length; turn++) {
+        if (turn) refresh(); else { go('curls'); go('watch'); }
         for (const d of dirs) go(`flux${d}`);
+        go('drained', turn);
+        for (const d of dirs) go(`mend${d}`);
         for (let e = 0; e < 3; e++) if (active[(e + 1) % 3] && active[(e + 2) % 3]) go(`emf${e}`);
-        go('cells', stage);
-        for (const d of dirs) go(`faces${d}`, stage);
+        if (dirs.length > 1) for (const d of dirs) go(`poynting${d}`);
+        go('cells', turn);
+        for (const d of dirs) go(`faces${d}`, turn);
         go('settle');
     }
+    if (resistive(config.resistivity) || config.conduction || config.radiation) refresh();
     if (resistive(config.resistivity)) {
-        for (const d of dirs) go(`ghosts${d}`);
         go('eta');
         for (let e = 0; e < 3; e++) go(`current${e}`);
         for (const d of dirs) go(`resistflux${d}`);
@@ -899,7 +988,7 @@ const step = (encoder, stages) => {
         for (let j = 2; j <= stages; j++) { rate('heatrate'); go('rkl', j - 1); }
     }
     if (config.radiation) go('radiate');
-    for (const d of dirs) go(`ghosts${d}`);
+    refresh();
     pass.end();
 };
 
@@ -920,44 +1009,54 @@ const readOnce = async (buffer, count) => {
     return out;
 };
 
-// on to the time `until`, up to `batch` steps a submission and no more than take about `patience` seconds by the pace of the last
-// one (a longer one would keep the GPU from the screen and, past 10 s, outlast the patience of the system), the time read back
-// after each; near the end a submission holds only the steps still needed and one more (steps past `until` do nothing), so that
-// `steps` counts at most one idle step. With conduction each submission gets the fewest RKL2 stages that carry the hydrodynamic
-// step of the last one (a tenth to spare; the step itself is kept within what they carry), at most `conduction.stages`
-let pace = 0; // seconds for a unit of work: a step is 20 of them and one for each RKL2 stage
-const run = async ({ header: { until, batch = 25, patience = 0.25 } }) => {
+// on to the time `until`, in groups of up to `batch` steps, a group in as many submissions as it takes to keep each to about
+// `patience` seconds by the pace of the last one (a longer one would keep the GPU from the screen and, past 10 s, outlast the
+// patience of the system), the time read back after each; the last group holds only the steps still needed. With conduction each
+// group gets the fewest RKL2 stages that carry the hydrodynamic step of the last one (a tenth to spare; the step itself is kept
+// within what they carry), at most `conduction.stages`. The groups do not depend on the pace and each is run to its end, though the
+// time may be reached before it: a step past `until` leaves the state alone, but takes anew the ratio, η and the cutoffs from which
+// the next call starts. So a run gives the same answer to the last bit however fast it goes
+let pace = 0, clock = 0; // seconds for a unit of work: each stage of a step is 10 of them and each RKL2 stage one; the time the state stands at
+const run = async ({ header: { until, batch = config.conduction ? 10 : 25, patience = 0.25 } }) => {
     const floats = new Float32Array(params, 48, 8), most = config.conduction?.stages ?? 0;
     const stagesFor = ratio => Number.isFinite(ratio) ? Math.min(most, Math.max(2, Math.ceil((-1 + Math.sqrt(9 + 17.6 * ratio)) / 2))) : most;
-    floats[6] = until;
-    const [, start, , , , ratio0, , last] = await read(buffers[6], 8);
-    let steps = 0, time = start, count = last > 0 ? Math.max(1, Math.min(batch, Math.ceil((until - time) / last) + 1)) : batch;
-    const allowed = stages => pace > 0 ? Math.max(1, Math.floor(patience / (pace * (20 + stages)))) : 1;
-    const near = until - 1e-6 * Math.max(Math.abs(until), 1); // reached, to the rounding of a float32 time (which may be negative)
+    const start = clock; // (in double precision, and the state does not go back)
+    until = Math.max(until, start);
+    const span = until - start;
+    floats[6] = span;
+    const [, , , , , ratio0, , last] = await read(buffers[6], 8);
+    device.queue.writeBuffer(buffers[6], 4 * 9, new Float32Array([0, start]));
+    let steps = 0, mended = 0, time = start, group = last > 0 ? Math.max(1, Math.min(batch, Math.ceil((until - time) / last))) : 1; // (the first step of all alone tells how long they are)
+    const work = stages => 10 * config.turns.length + stages, allowed = stages => pace > 0 ? Math.max(1, Math.floor(patience / (pace * work(stages)))) : 1;
+    const near = until - 1e-6 * span; // reached, to the rounding of a float32 time
     let stages = ratio0 > 0 ? stagesFor(ratio0) : most, stageSteps = 0;
     const started = performance.now();
     for (;;) {
         floats[7] = stages;
-        count = Math.min(count, allowed(stages));
-        const submitted = performance.now();
+        const count = Math.min(group, allowed(stages)), submitted = performance.now();
         device.queue.writeBuffer(buffers[0], 0, params);
         const encoder = device.createCommandEncoder();
         for (let q = 0; q < count; q++) step(encoder, stages);
         device.queue.submit([encoder.finish()]);
         steps += count;
         stageSteps += count * stages;
-        const state = await read(buffers[6], 8), [dt, now, , , , ratio, , free] = state, bad = new Uint32Array(state.buffer)[6];
-        pace = (performance.now() - submitted) / 1e3 / count / (20 + stages);
+        const state = await read(buffers[6], 10), [dt, , , , , ratio, , free, , since] = state, bits = new Uint32Array(state.buffer), bad = bits[6], now = start + since;
+        mended = bits[8];
+        pace = (performance.now() - submitted) / 1e3 / count / work(stages);
         // a run that stops moving, or whose state went non-finite (NaN compares false with everything), must not hang its caller; it
         // fails with the page still serving, so that the state can be pulled and looked into
+        if (trouble) return { header: { ok: false, failed: trouble, time } };
         if (bad || !Number.isFinite(now) || !Number.isFinite(dt)) return { header: { ok: false, failed: `the state went non-finite within ${count} steps after the time ${time}`, time } };
         if (!(now > time) && now < near) return { header: { ok: false, failed: `the time stopped at ${now} (dt ${dt}) after ${steps} steps`, time } };
-        time = now;
-        if (time >= near) break;
-        count = Math.max(1, Math.min(batch, Math.ceil((until - time) / free) + 1));
+        if (now < near && !((until - now) / free < 1e7)) return { header: { ok: false, failed: `the step has shrunk to ${free} at the time ${now}`, time } };
+        clock = time = now >= near ? until : now;
+        group -= count;
+        if (group > 0) continue;
+        if (time >= until) break;
+        group = Math.max(1, Math.min(batch, Math.ceil((until - time) / free)));
         if (most) stages = stagesFor(ratio);
     }
-    return { header: { ok: true, time, steps, seconds: (performance.now() - started) / 1e3, stages: most ? stageSteps / steps : 0 } };
+    return { header: { ok: true, time, steps, seconds: (performance.now() - started) / 1e3, stages: most ? stageSteps / steps : 0, mended } }; // (`mended` since the start)
 };
 
 // one step and everything back, for looking into the kernels: the state of the step, W, U (and J with η)
@@ -969,7 +1068,8 @@ const probe = async () => {
     return { header: { ok: true }, arrays: [t, w, u, ...(buffers[10] ? [await read(buffers[10], 4 * config.size)] : [])] }; // (and J, η with resistivity)
 };
 
-// the state in the cells of a list alone, eight numbers for each: to follow a run closely without the cost of the whole
+// the state in the cells of a list alone, eight numbers for each: to follow a run closely without the cost of the whole. No cell is
+// without matter: where one comes back so, or not a number, the state is broken, and the run fails with the page still serving
 let sampler = null;
 const sample = async ({ arrays: [cells] }) => {
     if (!sampler) {
@@ -987,11 +1087,13 @@ const sample = async ({ arrays: [cells] }) => {
     device.queue.submit([encoder.finish()]);
     const values = await read(out, 8 * cells.length);
     list.destroy(); out.destroy();
-    return { header: { ok: true }, arrays: [values] };
+    const good = cells.every((_, q) => values[8 * q] > 0) && values.every(Number.isFinite);
+    return good && !trouble ? { header: { ok: true }, arrays: [values] } : { header: { ok: false, failed: trouble || 'cells without matter or numbers among the samples' } };
 };
 
 const state = async () => {
     const all = await read(buffers[1], 8 * config.size), size = config.size;
+    if (trouble && !all.some(v => v !== 0)) throw new Error(trouble); // (else the state is there to be looked into, and `run` tells of the trouble)
     return { header: { ok: true }, arrays: Array.from({ length: 8 }, (_, q) => all.slice(q * size, (q + 1) * size)) };
 };
 

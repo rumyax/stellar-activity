@@ -9,10 +9,19 @@ import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
 import { k, mp } from './constants.js';
 import { units } from './units.js';
 
+// every line is for the eye, with the JS core or what it should be beside it; but a line with a number that is none fails the suite
+const say = console.log;
+console.log = line => { say(line); if (/NaN|Infinity|undefined/.test(line)) process.exitCode = 1; };
+
 // The MHD core on the GPU against the JS core (`npm run checks:gpu`, Chrome with WebGPU): the same problems from the same states,
 // the GPU in single precision. Brio–Wu (1D), the Orszag–Tang vortex (2D), the field loop (2D) and a circularly polarized Alfvén
 // wave along (1, 1, 1) on 16³, 32³ and 64³ (3D), which must converge as h² on the GPU too
 
+const typical = (a, b, array) => { // the mean of |a − b| over the active cells, over the largest |a|
+    let sum = 0, top = 0;
+    for (let k = 0; k < a.n[2]; k++) for (let j = 0; j < a.n[1]; j++) for (let i = 0; i < a.n[0]; i++) { sum += Math.abs(a.value(a[array], i, j, k) - b.value(b[array], i, j, k)); top = Math.max(top, Math.abs(a.value(a[array], i, j, k))); }
+    return sum / (a.n[0] * a.n[1] * a.n[2]) / top;
+};
 const until = (m, t) => { const t0 = performance.now(); while (m.time < t - 1e-12) m.step(t - m.time); return (performance.now() - t0) / 1e3; };
 const difference = (a, b, array) => { // the largest |a − b| over the active cells, over the largest |a|
     let worst = 0, top = 0;
@@ -44,7 +53,7 @@ const ot = await pair(() => {
     m.set((x, y) => ({ rho: 25 / (36 * Math.PI), p: 5 / (12 * Math.PI), vx: -Math.sin(tp * y), vy: Math.sin(tp * x) }), (x, y) => [0, 0, B0 * (Math.cos(tp * y) / tp + Math.cos(2 * tp * x) / (2 * tp))]);
     return m;
 }, 0.5);
-console.log(`  Orszag–Tang, 128², t = 0.5: ρ within ${difference(ot.cpu, ot.gpu, 'rho').toExponential(1)}, p within ${difference(ot.cpu, ot.gpu, 'pr').toExponential(1)}, ∇·B ${ot.gpu.divergence().toExponential(1)}; ` +
+console.log(`  Orszag–Tang, 128², t = 0.5: ρ within ${typical(ot.cpu, ot.gpu, 'rho').toExponential(1)} on average and ${difference(ot.cpu, ot.gpu, 'rho').toExponential(1)} in the worst cell, at a shock, ∇·B ${ot.gpu.divergence().toExponential(1)}; ` +
     `${ot.run.seconds.toFixed(2)} s against ${ot.cpuSeconds.toFixed(1)} s in JS`);
 
 const loop = await pair(() => {
@@ -64,7 +73,7 @@ for (const N of [16, 32, 64]) {
     await device.pull();
     await device.close();
     let err = 0;
-    for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + 2, j + 2, z + 2); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
+    for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + m.g[0], j + m.g[1], z + m.g[2]); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
     waves.push({ N, err, div: m.divergence(), ns: run.seconds / run.steps / N ** 3 * 1e9 });
 }
 console.log(`  the Alfvén wave along (1, 1, 1) after a period: L1 errors ${waves.map(w => `${w.err.toExponential(2)} on ${w.N}³`).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q].err / w.err).toFixed(2)).join(', ')}), ` +
@@ -162,7 +171,7 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
 
 // TRAC along a column (the flare above runs it in a plane): the flare's atmosphere on 256 cells for 20 s, saturated conduction
 {
-    const atm = flare({ ...cfg, cells: [2, 256] }, { relax: false }), au = atm.u, rows = 256, height = cfg.height * 1e8 / au.length;
+    const atm = flare({ ...cfg, cells: [4, 256] }, { relax: false }), au = atm.u, rows = 256, height = cfg.height * 1e8 / au.length;
     const col = await pair(() => {
         const m = mhd({ cells: [rows], extent: [height], eos: atm.eos, boundary: [['linetied', 'open']], gravity: [-cfg.gravity * au.length / au.velocity ** 2, 0, 0],
             radiation: { units: au, floor: cfg.chromosphere.temperature, heating: { profile: atm.heating, axis: 0 } },
@@ -255,27 +264,65 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tma
         `the flow and the heat get ${found[0]} that the field of a sheet torn by the grid loses, ${found[1]} with a field along it`);
 }
 
+// cold clumps a thousand times denser than what they fly through (as checks.js), in which the first order must step in for the same
+// cells as in JS
+{
+    const clumps = [[0.2, 0.3, 0.09, 2, 1], [0.7, 0.25, 0.06, -3, 2], [0.45, 0.7, 0.08, 1, -3], [0.8, 0.8, 0.05, -2, -1]], wrap = d => d - Math.round(d);
+    let start = 0;
+    const both = await pair(() => {
+        const m = mhd({ cells: [48, 48], extent: [1, 1] });
+        m.set((x, y) => { const c = clumps.find(([a, b, r]) => Math.hypot(wrap(x - a - 39 / 48), wrap(y - b - 33 / 48)) < r); return { rho: c ? 1000 : 1, p: 0.05, vx: c?.[3], vy: c?.[4], bz: 0.03 }; }, (x, y) => [0, 0, 0.1 * (0.8 * y - 0.6 * x)]);
+        start = m.total(c => m.rho[c]);
+        return m;
+    }, 0.02);
+    console.log(`  clumps a thousand times denser than what they fly through, ${both.run.steps} steps: ρ within ${difference(both.cpu, both.gpu, 'rho').toExponential(1)}, the mass kept to ${(both.gpu.total(c => both.gpu.rho[c]) / start - 1).toExponential(1)}, the first order needed ${both.run.mended} times (JS ${both.cpu.mended})`);
+}
+
+// the floors at work: an arcade tied to its walls in which the largest Alfvén speed raises the density of a third of the cells at the
+// start, and of a fifth to a tenth of them again after every step. Both cores must raise it at the same point of a step
+{
+    const arcade = { field: (x, y) => [8 * Math.cos(5 * x) * Math.exp(-5 * y), -8 * Math.sin(5 * x) * Math.exp(-5 * y), 1], wgsl: 'fn background(x: vec3<f32>) -> vec3<f32> { let e = 8.0 * exp(-5.0 * x.y); return vec3<f32>(e * cos(5.0 * x.x), -e * sin(5.0 * x.x), 1.0); }' };
+    const both = await pair(() => {
+        const m = mhd({ cells: [32, 32], extent: [1, 1], boundary: ['linetied', 'linetied', 'periodic'], background: arcade, floor: { rho: 1e-8, p: 0.02, alfven: 2 } });
+        m.set((x, y) => ({ rho: 1, p: 0.03, vx: 0.5 * Math.sin(6 * y), vy: 0.8 * Math.cos(5 * x) }), (x, y) => [0, 0, 0.3 * Math.exp(-(((x - 0.5) ** 2 + (y - 0.4) ** 2) / 0.02))]);
+        return m;
+    }, 0.1), raised = both.cpu.total(c => +((both.cpu.cb[0][c] ** 2 + both.cpu.cb[1][c] ** 2 + both.cpu.cb[2][c] ** 2) / both.cpu.rho[c] > 3.99));
+    console.log(`  floors at work, ${both.run.steps} steps, ${(100 * raised).toFixed(0)}% of the cells at the largest Alfvén speed: ρ within ${difference(both.cpu, both.gpu, 'rho').toExponential(1)}, p within ${difference(both.cpu, both.gpu, 'pr').toExponential(1)} of JS`);
+}
+
 // what the eruption in 3D asks of the core (before stage 5g), all of it at once against JS: unequal cells on every axis, a potential
 // arcade split off the state, a stratified atmosphere tied to a photosphere, resistivity, losses and heating; then one step with
-// conduction and TRAC cell by cell; and the state read back in single cells
+// conduction and TRAC cell by cell; and the state read back in single cells. And the same box twice on more cells, each time in four
+// calls, first with every step sent to the GPU alone, as a slow one gets them, then in whole groups, which must come out the same to
+// the last bit: where two threads of a kernel write to one place, or one reads what another writes, the answer hangs on which of them
+// comes first. So the ghosts at the low end of an axis, while they were written twice, were wrong now and then, and no run could be
+// repeated. GEM does the same for walls and a periodic axis
 {
     const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature }), g = -27400 * cu.length / cu.velocity ** 2, tau = 2 * Math.PI;
     const uneven = (n, L, by) => { const w = Array.from({ length: n }, (_, i) => 1 + by * Math.sin(tau * (i + 0.5) / n)), sum = w.reduce((a, b) => a + b); return w.map(v => v * L / sum); };
     const arcade = { field: (x, y, z) => [8 * Math.cos(5 * x) * Math.exp(-5 * z), 0.3, -8 * Math.sin(5 * x) * Math.exp(-5 * z)],
         wgsl: 'fn background(x: vec3<f32>) -> vec3<f32> { let e = 8.0 * exp(-5.0 * x.z); return vec3<f32>(e * cos(5.0 * x.x), 0.3, -e * sin(5.0 * x.x)); }' };
-    const up = axis({ high: 1.3, zones: [{ to: 0.2, cell: 0.04 }] });
-    const box = more => { const m = mhd({ cells: [16, 18, up.length], widths: [uneven(16, 1, 0.3), uneven(18, 1.1, 0.4), up], eos: ceos, gravity: [0, 0, g], background: arcade, floor: { rho: 1e-10, p: 1e-12, alfven: 20 },
+    const box = (more, nx = 16, ny = 18, cell = 0.04) => { const up = axis({ high: 1.3, zones: [{ to: 0.2, cell }] }), m = mhd({ cells: [nx, ny, up.length], widths: [uneven(nx, 1, 0.3), uneven(ny, 1.1, 0.4), up], eos: ceos, gravity: [0, 0, g], background: arcade, floor: { rho: 1e-10, p: 1e-12, alfven: 20 },
         boundary: [['linetied', 'outflow'], 'hydrostatic', ['linetied', 'open']], open: { above: 1.1, scale: 2 }, radiation: { units: cu, floor: 1e4, heating: { rate: 1e-3, scale: 1, axis: 2 } }, ...more });
         m.set((x, y, z) => { const T = 0.02 + 1.2 / (1 + Math.exp((0.35 - z) / 0.05)), p = Math.exp(-0.3 * z); return { rho: p / T, p, vx: 0.3 * Math.sin(tau * y), vy: 0.1, vz: 0.4 * Math.exp(-(((z - 0.4) / 0.2) ** 2)) }; },
             (x, y, z) => [0.1 * y, 0.6 * Math.exp(-(((x - 0.5) ** 2 + (z - 0.5) ** 2) / 0.05)), 0.1 * Math.sin(tau * y)]);
         return m; };
     const ohm = { uniform: 0.001, anomalous: { coefficient: 1e-3, threshold: 1, max: 0.02, from: 0, height: { axis: 2, center: 0.5, scale: 1 } } };
     const off = p => Math.max(...['rho', 'pr'].map(a => difference(p.cpu, p.gpu, a)), ...[0, 1, 2].flatMap(q => [['vel', q], ['cb', q]]).map(([a, q]) => { p.cpu.one = p.cpu[a][q]; p.gpu.one = p.gpu[a][q]; return difference(p.cpu, p.gpu, 'one'); }));
-    const long = await pair(() => box({ resistivity: ohm }), 0.05), step = await pair(() => box({ resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }), 3e-4);
+    const long = await pair(() => box({ resistivity: ohm, open: { above: 1.1, scale: 2, straight: true } }), 0.05), step = await pair(() => box({ resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }), 3e-4);
     const chilled = await pair(() => { const m = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }); m.set(x => { const p = Math.exp(-2 * x); return { rho: 2 * p, p: x < 0.4 ? 0.3 * p : p, bx: 0.05 }; }); return m; }, 1);
     const m = box(), device = await mhdDevice(m), list = [m.at(5, 6, 7), m.at(12, 3, 15)], cells = await device.sample(list);
     await device.close();
     const apart = Math.max(...list.map((c, q) => Math.abs(cells[q][0] / m.rho[c] - 1) + Math.abs(cells[q][3] / m.mom[2][c] - 1) + Math.abs(cells[q][5] / m.B[0][c] - 1)));
     console.log(`  a 3D box of unequal cells, 16×18×${m.n[2]}, over an arcade split off, with gravity, resistivity, losses and heating, to t = 0.05 (${long.run.steps} steps): every quantity within ${off(long).toExponential(1)} of JS, ∇·B ${long.gpu.divergence().toExponential(1)}; ` +
         `a step with conduction and TRAC cell by cell within ${off(step).toExponential(1)}; two cells read back alone to ${apart.toExponential(1)}; a cell over the photosphere too cold to bear its own weight, a sound time on: ρ within ${difference(chilled.cpu, chilled.gpu, 'rho').toExponential(1)}`);
+    const all = { resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }, arrays = m => [m.rho, ...m.mom, m.en, ...m.B], said = [];
+    for (const [name, make, t] of [['the same box with all of it', () => box(all, 28, 30, 0.03), 0.05], ['GEM between its walls', () => gem({ cells: [96, 48], resistivity: 0.005 }), 1]]) {
+        const [first, second] = await (async () => { const out = []; for (let q = 0; q < 2; q++) { const m = make(), device = await mhdDevice(m); m.steps = 0; for (let part = 1; part <= 4; part++) m.steps += (await device.run(part / 4 * t, { patience: q ? 1e9 : 0 })).steps; await device.pull(); await device.close(); out.push(m); } return out; })();
+        let unlike = 0;
+        for (let k = 0; k < first.n[2]; k++) for (let j = 0; j < first.n[1]; j++) for (let i = 0; i < first.n[0]; i++) { const c = first.at(i + first.g[0], j + first.g[1], k + first.g[2]), theirs = arrays(second); if (arrays(first).some((a, q) => a[c] !== theirs[q][c])) unlike++; }
+        if (unlike) process.exitCode = 1;
+        said.push(`${name}, ${first.n.join('×')}, ${first.steps} steps: ${unlike ? `${unlike} CELLS DIFFER` : 'the same to the last bit'}`);
+    }
+    console.log(`  run twice, a step at a time and in groups: ${said.join('; ')}`);
 }

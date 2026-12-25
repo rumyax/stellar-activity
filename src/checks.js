@@ -12,6 +12,10 @@ import { mhd } from './mhd.js';
 import { elliptic, titovDemoulin } from './rope.js';
 import { units } from './units.js';
 
+// every line is for the eye, with what it should be beside it; but a line with a number that is none fails the suite
+const say = console.log;
+console.log = line => { say(line); if (/NaN|Infinity|undefined/.test(line)) process.exitCode = 1; };
+
 // Checks of the solvers: `npm run checks`. The surface transport (stage 1): diffusion alone must damp a spherical harmonic Y_l^m as
 // exp(−l(l+1) η t / R²), whatever m, the poles included; a uniform rotation must turn a pattern exactly; the flow and the
 // regions must keep the net flux at zero; and the answer must converge as the grid and the step shrink
@@ -312,7 +316,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         const before = Float64Array.from(m.cb[2]);
         until(m, 1);
         let err = 0;
-        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + 2, j + 2, 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
+        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + m.g[0], j + m.g[1], 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
         waves.push([err, m.divergence()]);
     }
     const kh = [1, 1, 1].map(v => v / Math.sqrt(3)), e1 = [1, -1, 0].map(v => v / Math.sqrt(2)), e2 = [1, 1, -2].map(v => v / Math.sqrt(6)), K = Math.PI * Math.sqrt(3), cubes = [];
@@ -323,7 +327,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         const before = [0, 1, 2].map(q => Float64Array.from(m.cb[q]));
         until(m, 2 / Math.sqrt(3));
         let err = 0;
-        for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + 2, j + 2, z + 2); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
+        for (let z = 0; z < N; z++) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const c = m.at(i + m.g[0], j + m.g[1], z + m.g[2]); for (let q = 0; q < 3; q++) err += Math.abs(m.cb[q][c] - before[q][c]) / N ** 3; }
         cubes.push([err, m.divergence()]);
     }
     console.log(`  Alfvén waves after a period: at 30° on 16×8, 32×16, 64×32 the L1 error of B_z ${waves.map(w => w[0].toExponential(2)).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q][0] / w[0]).toFixed(2)).join(', ')}); ` +
@@ -419,7 +423,8 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // resistivity that varies (stage 5e): B = (0, −sin 2πx, cos 2πx) in a heavy, hot plasma that barely moves, η = 0.002 plus a trigger
 // of 0.01 within 0.1 of x = 0.5, must follow ∂B/∂t = ∂_x(η ∂_x B) (solved on 800 points) as h², with the energy kept to round-off;
 // and an isothermal atmosphere of 8 scale heights under a potential arcade, tied to a photosphere below (no velocity, no tangential
-// E) and open above, must stay at rest, and when kicked keep the field through the photosphere
+// E) and open above, must stay at rest, and when kicked keep the field through the photosphere. A flux rope in balance, carried up
+// at its Alfvén speed, must leave through the open end, the field copied beyond it or leaving it straight
 {
     const cubic = r => r < 1 ? 2 * r ** 3 - 3 * r * r + 1 : 0, etaOf = x => 0.002 + 0.01 * cubic(Math.abs(x - 0.5) / 0.1), until = 2, M = 800, hM = 1 / M;
     const ref = [Float64Array.from({ length: M }, (_, i) => -Math.sin(2 * Math.PI * (i + 0.5) * hM)), Float64Array.from({ length: M }, (_, i) => Math.cos(2 * Math.PI * (i + 0.5) * hM))];
@@ -449,17 +454,24 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const arcade = (kick, vertical = false) => {
         const m = mhd({ cells: [nx, ny], extent: [1, 8], boundary: ['periodic', ['linetied', 'open'], 'periodic'], gravity: [0, gy, 0], resistivity: { trigger: { eta: 0.002, center: [0.5, 0.3], radius: 0.4, until: Infinity } } });
         m.set((x, y) => { const r = rows[Math.min(ny - 1, Math.floor(y / hy))]; return { rho: r, p: r, vx: kick * Math.sin(k * x) * Math.exp(-4 * y) }; }, (x, y) => [0, 0, vertical ? -0.5 * x : 0.5 * Math.cos(k * x) * Math.exp(-k * y) / k]);
-        const before = Float64Array.from({ length: nx }, (_, i) => m.B[1][m.at(i + 2, 2, 0)]);
+        const before = Float64Array.from({ length: nx }, (_, i) => m.B[1][m.at(i + m.g[0], m.g[1], 0)]);
         while (m.time < 5 - 1e-12) m.step(5 - m.time);
         let fastest = 0, moved = 0;
         for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) fastest = Math.max(fastest, Math.hypot(m.value(m.vel[0], i, j), m.value(m.vel[1], i, j)));
-        for (let i = 0; i < nx; i++) moved = Math.max(moved, Math.abs(m.B[1][m.at(i + 2, 2, 0)] - before[i]));
+        for (let i = 0; i < nx; i++) moved = Math.max(moved, Math.abs(m.B[1][m.at(i + m.g[0], m.g[1], 0)] - before[i]));
         return { fastest, moved };
     };
     const still = arcade(0, true), kicked = arcade(0.1);
+    const left = open => { // A_z = A₀ (1 − r²/a²)³, the B_z that balances it, β 0.1 and no field in the plane outside: the share of the energy of the field in the plane after twice the time that the rope needs
+        const a = 0.2, A0 = 0.12, q = (x, y) => Math.max(0, 1 - ((x - 0.5) ** 2 + (y - 1.5) ** 2) / a ** 2), m = mhd({ cells: [32, 64], extent: [1, 2], boundary: ['periodic', ['outflow', 'open'], 'periodic'], open });
+        m.set((x, y) => ({ rho: 1, p: 0.05, vy: 1, bz: Math.sqrt(1 + (A0 / a) ** 2 * (7.2 * q(x, y) ** 5 - 36 * (1 - q(x, y)) * q(x, y) ** 4)) }), (x, y) => [0, 0, A0 * q(x, y) ** 3]);
+        const plane = () => m.total(c => m.cb[0][c] ** 2 + m.cb[1][c] ** 2), before = plane();
+        while (m.time < 1.4 - 1e-12) m.step(1.4 - m.time);
+        return `${(100 * plane() / before).toFixed(2)}%`;
+    };
     console.log(`  resistivity varying in space: errors ${errors.map(e => e.toExponential(2)).join(', ')} on 32, 64, 128 cells (orders ${errors.slice(1).map((e, q) => Math.log2(errors[q] / e).toFixed(2)).join(', ')}), ` +
         `energy kept to ${kept.toExponential(1)}; an atmosphere under a vertical field, tied to a photosphere and open above, after 5 sound times: |v| ≤ ${still.fastest.toExponential(1)}; ` +
-        `a potential arcade over it kicked at its foot (0.1 of the sound speed): the field through the photosphere moved by ${kicked.moved.toExponential(1)}`);
+        `a potential arcade over it kicked at its foot (0.1 of the sound speed): the field through the photosphere moved by ${kicked.moved.toExponential(1)}; of a flux rope that leaves through an open end at its Alfvén speed ${left(null)} of the field's energy stays behind, ${left({ straight: true })} with the field straight there`);
 }
 
 // the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against
@@ -481,7 +493,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 
     const { flare } = await import('./flare.js');
     const fcfg = JSON.parse((await import('node:fs')).readFileSync('config.json', 'utf8')).flare;
-    const atmosphere = flare({ ...fcfg, cells: [2, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
+    const atmosphere = flare({ ...fcfg, cells: [4, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
     const column = mhd({ cells: [ny], extent: [fy * 1e8 / atmosphere.u.length], eos: atmosphere.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * atmosphere.u.length / atmosphere.u.velocity ** 2, 0, 0],
         radiation: { units: atmosphere.u, floor: fcfg.chromosphere.temperature, heating: { profile: atmosphere.heating, axis: 0 } },
         conduction: { units: atmosphere.u, coefficient: fcfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
@@ -544,8 +556,8 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 
 // the pressure at strong field (the MHD core, before stage 5g): plasma of 1 MK and 10⁹ cm⁻³ in fields that hold up to fifteen
 // hundred times its pressure. A force-free field that turns once in 25 Mm, carried 100 Mm at 200 km/s over cells of 0.78 Mm, must
-// leave the temperature as it is, though the grid smears off 5% of its energy, all of which the total energy would give to the gas
-// (7.4 and 50 MK at 36 and 100 G); shocks across and along the field must heat it as their jump conditions say; and the resistive
+// leave the temperature as it is, though the total energy would give the gas all that the grid smears off the field (1.03 and 1.23 MK
+// at 36 and 100 G; by lines, which smear off 5% of its energy on the way, 7.4 and 50 MK); shocks across and along the field must heat it as their jump conditions say; and the resistive
 // decay of the field, by just what the field loses
 {
     const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), wave = 25e8 / u.length, k = 2 * Math.PI / wave, G = u.field;
@@ -572,8 +584,56 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         `across 100 G at 1000 km/s ${shock(1000, 100, true)}, along 100 G at 50 and 300 km/s ${[50, 300].map(q => shock(q, 100, false)).join(', ')}; 4% of the energy of 100 G lost to resistivity heats it to ${heated.toFixed(2)} (${exact.toFixed(2)})`);
 }
 
+// the order of the scheme (before stage 6), by quartics against by lines. What the grid smears off: flux ropes in balance, A_z ∝ cos kx
+// + cos ky with B_z = k A_z, on 32² cells, at rest for five of the times in which an Alfvén wave crosses the box and carried
+// obliquely for two, must keep their energy. And cold clumps a thousand times denser than what they fly through: on the face
+// between a thin cell and a dense one the quartics see much of the dense one's density, and without the first order in the cells
+// that would lose more than three quarters of their mass or of their pressure at once every such run broke down within a few steps,
+// or cells fell to the floor of the pressure. And a ball a hundred times denser than the gas that moves with it, along a diagonal at
+// 5.5 times the speed of sound, all at one pressure: the gas must keep its density, and lost a quarter of it beside the ball while
+// the flow could cross 0.7 of a cell along each axis at once
+{
+    const tau = 2 * Math.PI, az = (x, y) => (Math.cos(tau * x) + Math.cos(tau * y)) / (2 * tau), until = (m, t) => { let n = 0; while (m.time < t - 1e-12) { m.step(t - m.time); n++; } return n; };
+    const lost = (limiter, v, time) => {
+        const m = mhd({ cells: [32, 32], extent: [1, 1], limiter }), field = () => m.total(c => 0.5 * (m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2));
+        m.set((x, y) => ({ rho: 1, p: 0.01, vx: v, vy: v / 2, bz: tau * az(x, y) }), (x, y) => [0, 0, az(x, y)]);
+        const before = field();
+        until(m, time);
+        return `${(100 * (1 - field() / before)).toPrecision(2)}%`;
+    };
+    const clumps = [[0.2, 0.3, 0.09, 2, 1], [0.7, 0.25, 0.06, -3, 2], [0.45, 0.7, 0.08, 1, -3], [0.8, 0.8, 0.05, -2, -1]], N = 48, m = mhd({ cells: [N, N], extent: [1, 1] });
+    const wrap = d => d - Math.round(d), within = (x, y) => clumps.find(([a, b, r]) => Math.hypot(wrap(x - a - 39 / 48), wrap(y - b - 33 / 48)) < r); // (one of them across the edges of the box)
+    m.set((x, y) => { const c = within(x, y); return { rho: c ? 1000 : 1, p: 0.05, vx: c?.[3], vy: c?.[4], bz: 0.03 }; }, (x, y) => [0, 0, 0.1 * (0.8 * y - 0.6 * x)]);
+    const mass = m.total(c => m.rho[c]);
+    let least = Infinity, most = 0, coldest = Infinity, steps = 0;
+    while (m.time < 0.4 - 1e-12) { m.step(0.4 - m.time); steps++; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) coldest = Math.min(coldest, m.value(m.pr, i, j) / m.value(m.rho, i, j) / 5e-5); }
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const r = m.value(m.rho, i, j); least = Math.min(least, r); most = Math.max(most, r); }
+    const ball = mhd({ cells: [32, 32], extent: [1, 1] }), v = 5.5 * Math.sqrt(5 / 6);
+    ball.set((x, y) => ({ rho: Math.hypot(x - 0.5, y - 0.5) < 0.2 ? 100 : 1, p: 1, vx: v, vy: v }));
+    let thinnest = 1;
+    while (ball.time < 0.5 / v - 1e-12) { ball.step(0.5 / v - ball.time); for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) thinnest = Math.min(thinnest, ball.value(ball.rho, i, j)); }
+    console.log(`  the order of the scheme: flux ropes in balance on 32² lose ${lost('mp5', 0, 5)} of their energy at rest and ${lost('mp5', 1, 2)} in flight (by lines ${lost('mc', 0, 5)} and ${lost('mc', 1, 2)}); clumps a thousand times denser than what they fly through: ` +
+        `ρ ${least.toFixed(1)} to ${most.toFixed(0)}, the mass kept to ${(m.total(c => m.rho[c]) / mass - 1).toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}, the coldest cell ever at ${coldest.toFixed(2)} of the clumps' temperature, the first order needed ${m.mended} times in ${steps} steps of ${N * N} cells; beside a dense ball carried along a diagonal the gas keeps ${thinnest.toFixed(3)} of its density`);
+}
+
+// the energy of the field (before stage 6): the EMFs on the edges move the field and must carry its energy too. The cross-section of
+// a rope of Titov & Démoulin, B along it √(B₁² + 2 (1 − r²/a²)) within r < a, whose edge no grid resolves, lies at rest between tied
+// walls in a plasma of β 4·10⁻⁴: what the field loses to the grid at that edge must come out as heat, and no cell may lose the heat
+// it has. With the energy carried by the EMFs of the faces themselves, and jumps of the field across a face that ran against the
+// difference between its cells, twice as much heat came out as the field had lost, and cells beside the edge froze
+{
+    const N = 48, a = 7 / 64, m = mhd({ cells: [N, N], extent: [1, 1], boundary: ['linetied', 'linetied', 'periodic'] }), A = r => r < a ? -0.5 * r * r / a : -0.5 * a - a * Math.log(r / a), from = (x, y) => Math.hypot(x - 0.5, y - 0.5);
+    m.set((x, y) => ({ rho: 1, p: 5e-4, bz: Math.sqrt(0.25 + 2 * Math.max(0, 1 - (from(x, y) / a) ** 2)) }), (x, y) => [0, 0, A(from(x, y))]);
+    const sums = () => [m.total(c => 0.5 * (m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2)), m.total(c => m.eos.energy(m.rho[c], m.pr[c])), m.total(c => 0.5 * (m.mom[0][c] ** 2 + m.mom[1][c] ** 2 + m.mom[2][c] ** 2) / m.rho[c])], before = sums();
+    while (m.time < 0.3 - 1e-12) m.step(0.3 - m.time);
+    const now = sums();
+    let coldest = Infinity;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) coldest = Math.min(coldest, m.value(m.pr, i, j) / m.value(m.rho, i, j) / 5e-4);
+    console.log(`  the edge of a flux rope at rest, β 4·10⁻⁴, on 48²: the field loses ${(100 * (1 - now[0] / before[0])).toFixed(3)}% of its energy, and ${(100 * (now[1] + now[2] - before[1] - before[2]) / (before[0] - now[0])).toFixed(0)}% of that is found as heat and motion (100% it should be); the coldest cell keeps ${coldest.toFixed(2)} of its temperature`);
+}
+
 // what the eruption in 3D asks of the core (before stage 5g). Axes of unequal cells: an Alfvén wave at 30° over cells that differ
-// threefold in width must come back with an error falling as h², and an atmosphere of 8 scale heights on cells that grow twelvefold
+// threefold in width must come back with an error falling as h², and an atmosphere of 8 scale heights on cells that grow fifteenfold
 // stay at rest; ghosts under a cell too cold for its weight must still be matter. A steady potential field split off: plasma at rest in an arcade that falls by e over 4.4 cells, β down to 10⁻⁴, must
 // stay so (with the whole field in the state, the errors of its steep slopes set it in motion and heat it 2500 times), and a pulse in
 // a smooth arcade on 16² and 32² come up to the run on 64² as h². TRAC cell by cell (Johnston et al. 2021): half a loop of 50 Mm
@@ -591,24 +651,24 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         const before = Float64Array.from(m.cb[2]);
         until(m, 1);
         let err = 0;
-        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + 2, j + 2, 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
+        for (let j = 0; j < ny; j++) for (let i = 0; i < 2 * ny; i++) { const c = m.at(i + m.g[0], j + m.g[1], 0); err += Math.abs(m.cb[2][c] - before[c]) / (2 * ny * ny); }
         waves.push([err, m.divergence()]);
     }
     const rows = axis({ high: 8, zones: [{ to: 0.1, cell: 0.025 }], growth: 0.045 }), n = rows.length, rho = [1];
     for (let j = 1; j < n; j++) rho.push(rho[j - 1] * (1 - rows[j - 1] / 2) / (1 + rows[j] / 2));
     const air = mhd({ cells: [8, n], extent: [1], widths: [null, rows], boundary: ['periodic', 'hydrostatic'], gravity: [0, -1, 0] });
-    air.set((x, y) => { let j = 0; while (j < n - 1 && y > air.middle[1][j + 2] + 0.499 * rows[j]) j++; return { rho: rho[j], p: rho[j], bx: 0.05 }; });
+    air.set((x, y) => { let j = 0; while (j < n - 1 && y > air.middle[1][j + air.g[1]] + 0.499 * rows[j]) j++; return { rho: rho[j], p: rho[j], bx: 0.05 }; });
     until(air, 5);
     let drift = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < 8; i++) drift = Math.max(drift, Math.abs(air.value(air.vel[1], i, j)));
     console.log(`  unequal cells: the Alfvén wave at 30° over cells 1 to 3 wide, 16×8, 32×16, 64×32: ${waves.map(w => w[0].toExponential(2)).join(', ')} (orders ${waves.slice(1).map((w, q) => Math.log2(waves[q][0] / w[0]).toFixed(2)).join(', ')}), ∇·B ≤ ${Math.max(...waves.map(w => w[1])).toExponential(1)}; ` +
         `the atmosphere on ${n} cells of ${rows[0].toFixed(3)} to ${rows.at(-1).toFixed(2)} scale heights: |v| ≤ ${drift.toExponential(1)}`);
     // on cells of 0.8 of a scale height the lowest gone cold, to 0.3 of the temperature: it outweighs its pressure (k = 1.33)
-    const chilled = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }), under = () => [1, 0].map(i => chilled.rho[i] / chilled.rho[2]);
+    const chilled = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }), deep = chilled.g[0], under = () => Array.from({ length: deep }, (_, q) => chilled.rho[deep - 1 - q] / chilled.rho[deep]);
     chilled.set(x => { const p = Math.exp(-2 * x); return { rho: 2 * p, p: x < 0.4 ? 0.3 * p : p, bx: 0.05 }; });
     const before = under();
     until(chilled, 5);
-    console.log(`  a cell over the photosphere too cold to bear its own weight: the ghosts under it ${before.map(v => v.toFixed(0)).join(' and ')} times as dense; after 5 sound times ${under().map(v => v.toFixed(2)).join(' and ')}, its temperature ${(chilled.value(chilled.pr, 0) / chilled.value(chilled.rho, 0)).toFixed(3)} of 0.5`);
+    console.log(`  a cell over the photosphere too cold to bear its own weight: the ghosts under it, from the nearest down, ${before.map(v => v.toFixed(0)).join(', ')} times as dense; after 5 sound times ${under().map(v => v.toFixed(1)).join(', ')}, its temperature ${(chilled.value(chilled.pr, 0) / chilled.value(chilled.rho, 0)).toFixed(3)} of 0.5`);
     const arcade = (k, B) => ({ field: (x, y) => [B * Math.cos(k * x) * Math.exp(-k * y), -B * Math.sin(k * x) * Math.exp(-k * y), 0] });
     const steep = mhd({ cells: [32, 32], extent: [tau / 6, 0.6], boundary: ['periodic', ['linetied', 'open']], background: arcade(12, 30) });
     steep.set(() => ({ rho: 1, p: 0.05 }));
@@ -622,7 +682,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const evaporated = (km, local) => { // the mean density above 10 Mm at 300 s, in 10⁹ cm⁻³
         const top = 2.7, w = axis({ high: 50, zones: [{ from: 0.6, to: 5, cell: km / 1000 }], growth: 0.04 }), N = w.length, heating = new Float64Array(N), p = new Float64Array(N);
         const m = mhd({ cells: [N], widths: [w], eos, boundary: [['linetied', 'hydrostatic']], gravity: [g, 0, 0], radiation: { units: u, floor: 1e4, heating: { profile: heating, axis: 0 } }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false, trac: { local } } });
-        const y = Array.from({ length: N }, (_, i) => m.middle[0][i + 2]), T = y.map(v => (1e4 + ((3.5 * 2e5 * Math.max(v - top, 0) * 1e8 / 1e-6 + 1e5 ** 3.5) ** (2 / 7) - 1e4) * 0.5 * (1 + Math.tanh((v - top) / 0.1))) / 1e6), at = y.findIndex(v => v > 10), k = w.map(v => g * v / 2);
+        const y = Array.from({ length: N }, (_, i) => m.middle[0][i + m.g[0]]), T = y.map(v => (1e4 + ((3.5 * 2e5 * Math.max(v - top, 0) * 1e8 / 1e-6 + 1e5 ** 3.5) ** (2 / 7) - 1e4) * 0.5 * (1 + Math.tanh((v - top) / 0.1))) / 1e6), at = y.findIndex(v => v > 10), k = w.map(v => g * v / 2);
         p[at] = 0.6 * T[at];
         for (let i = at; i + 1 < N; i++) p[i + 1] = p[i] * (1 + k[i] / T[i]) / (1 - k[i + 1] / T[i + 1]);
         for (let i = at; i > 0; i--) p[i - 1] = p[i] * (1 - k[i] / T[i]) / (1 + k[i - 1] / T[i - 1]);

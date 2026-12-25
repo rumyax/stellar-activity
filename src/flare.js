@@ -59,12 +59,14 @@ export const flare = (cfg, { relax = true } = {}) => {
     const radiation = axis => ({ units: u, floor: Tch, heating: { profile: heating, axis } });
     const conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
     // the open top, where it is hotter than top.above, lets the ghosts' temperature fall off over top.scale (Ruan et al. 2020: −T/20 Mm
-    // above 5 MK), so that the jet's heat leaves instead of piling up against it
-    const open = cfg.top ? { above: cfg.top.above / u.temperature, scale: cfg.top.scale * Mm / u.length } : null;
+    // above 5 MK), so that the jet's heat leaves instead of piling up against it; and with top.straight the field leaves it at right
+    // angles, as theirs does. With the field copied outward instead, the tension of a plasmoid that came up to it was not balanced
+    // there: it hung on, plasma was drawn in through the top at up to 2900 km/s, and the run broke down
+    const open = cfg.top ? { above: cfg.top.above / u.temperature, scale: cfg.top.scale * Mm / u.length, straight: cfg.top.straight ?? false } : null;
 
     // the relaxation: a column of the same rows, the field along it, the same physics
     if (relax && cfg.relax > 0) {
-        const column = mhd({ cells: [ny], extent: [height], eos, boundary: [['linetied', 'open']], gravity: [g, 0, 0], courant: cfg.courant ?? 0.4, radiation: radiation(0), conduction, open });
+        const column = mhd({ cells: [ny], extent: [height], eos, boundary: [['linetied', 'open']], gravity: [g, 0, 0], courant: cfg.courant ?? undefined, radiation: radiation(0), conduction, open });
         column.set(x => { const j = Math.min(ny - 1, Math.floor(x / hy)); return { rho: rho[j], p: p[j], bx: B0 }; });
         while (column.time < cfg.relax / u.time - 1e-12) column.step(cfg.relax / u.time - column.time);
         rho = Float64Array.from({ length: ny }, (_, j) => column.value(column.rho, j));
@@ -73,7 +75,7 @@ export const flare = (cfg, { relax = true } = {}) => {
 
     const m = mhd({
         cells: [nx, ny], extent: [width, height], eos, boundary: ['outflow', ['linetied', 'open'], 'periodic'],
-        gravity: [0, g, 0], courant: cfg.courant ?? 0.4, open,
+        gravity: [0, g, 0], courant: cfg.courant ?? undefined, open,
         radiation: radiation(1), conduction,
         resistivity: {
             trigger: { eta: tr.eta, center: [x0, tr.height * Mm / u.length], radius: tr.radius * Mm / u.length, until: tr.until / u.time },

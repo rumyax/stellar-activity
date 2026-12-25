@@ -54,7 +54,7 @@ export const prominence2d = cfg => {
     const rho = Float64Array.from(p, (v, j) => v / theta[j]);
 
     const conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
-    const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? 0.4,
+    const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? undefined,
         radiation: { units: u, floor: Tch }, conduction, start: -(cfg.relax ?? 0) / u.time });
     const X = x => (x - width / 2) * u.length / Mm, Y = y => y * u.length / Mm;
     m.set((x, y) => { const j = Math.min(ny - 1, Math.floor(y / hy)), [, , bz] = field(X(x), Y(y)); return { rho: rho[j], p: p[j], bz: bz / u.field }; },

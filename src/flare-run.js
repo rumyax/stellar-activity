@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { flare, goesClass, measure } from './flare.js';
 import { writeReport } from './flare-report.js';
 import { mhdDevice } from './mhd-device.js';
+import { restore } from './state.js';
 
 // Stage 5e: the standard flare in 2.5D (flare.js) on the GPU, `npm run flare [-- config.json]`: every `every` seconds up to `until`
 // the measures of flare.js and pictures of the temperature, the density and the flux function (at most 512 × 512, averaged over
@@ -45,33 +46,32 @@ const arrays = () => [m.rho, ...m.mom, m.en, ...m.B];
 const save = time => {
     for (const name of ['state.bin', 'state.json']) if (existsSync(join(dir, name))) renameSync(join(dir, name), join(dir, name.replace('state', 'state-previous')));
     writeFileSync(join(dir, 'state.bin'), Buffer.concat(arrays().map(a => Buffer.from(Float32Array.from(a).buffer))));
-    writeFileSync(join(dir, 'state.json'), JSON.stringify({ time, size: m.size }));
+    writeFileSync(join(dir, 'state.json'), JSON.stringify({ time, cells: m.n, ghosts: m.g }));
 };
-let start = 0, history = [], steps = 0, gpu = 0, stageSum = 0;
+let start = 0, history = [], steps = 0, gpu = 0, stageSum = 0, mended = 0; // (mended: how many times cells needed the first order, stage by stage)
 if (resume) {
-    const { time, size } = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')), b = readFileSync(join(dir, 'state.bin'));
-    const all = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-    arrays().forEach((a, q) => a.set(all.subarray(q * size, (q + 1) * size)));
-    m.fill();
-    m.primitives();
+    const { time } = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+    restore(m, join(dir, 'state.bin'));
     start = time;
     const before = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     densityAtX = before.densityAtX ?? densityAtX;
     history = before.history.filter(s => s.time <= time + 1e-6);
     // the work done up to the snapshot, as the last output kept counted it (not the work past it, which is thrown away)
     const kept = history.at(-1)?.work ?? { steps: before.steps ?? 0, gpu: before.gpu ?? 0, stageSum: (before.stages ?? 0) * (before.steps ?? 0) };
-    ({ steps, gpu, stageSum } = kept);
-    // the frames past the snapshot go
+    ({ steps, gpu, stageSum, mended = 0 } = kept);
+    // the outputs and the frames past the snapshot go, and what an earlier run left of its failure
     const per = 4 * (2 * px * py + (px + 1) * (py + 1)), frames = readFileSync(join(dir, 'frames.bin'));
+    writeFileSync(join(dir, 'history.json'), JSON.stringify({ ...before, history, steps, gpu, stages: steps ? stageSum / steps : 0 }));
     writeFileSync(join(dir, 'frames.bin'), frames.subarray(0, history.length * per));
+    rmSync(join(dir, 'failure.json'), { force: true });
     console.log(`continuing ${dir} from ${time.toFixed(1)} s (${history.length} outputs kept)`);
 }
 
-const started = performance.now(), device = await mhdDevice(m, { start: start / u.time });
+const mendedBefore = mended, started = performance.now(), device = await mhdDevice(m, { start: start / u.time });
 const write = () => writeFileSync(join(dir, 'history.json'), JSON.stringify({ history, picture: [px, py], cells: [nx, ny], densityAtX, steps, stages: steps ? stageSum / steps : 0, gpu, seconds: (performance.now() - started) / 1e3 }));
 const record = () => {
     const s = measure(m, u, device.time * u.time); // (the JS core's clock stays at the start; the GPU keeps the time)
-    s.work = { steps, gpu, stageSum };
+    s.work = { steps, gpu, stageSum, mended };
     history.push(s);
     appendFileSync(join(dir, 'frames.bin'), Buffer.concat(picture().map(a => Buffer.from(a.buffer))));
     write();
@@ -80,27 +80,23 @@ const record = () => {
         `loops ${s.loopDensity.toExponential(1)} cm⁻³; GOES ${goesClass(s.long * cfg.depth * 1e8 / (4 * Math.PI * 1.496e13 ** 2) * 1e-3)} (depth ${cfg.depth} Mm), ${(s.goesT / 1e6).toFixed(1)} MK`);
 };
 if (!resume) { record(); save(0); }
-for (let k = Math.floor(start / every + 1e-6) + 1; k * every <= until + 1e-9; k++) {
+for (let k = Math.floor(start / every + 1e-3) + 1; k * every <= until + 1e-9; k++) {
     try {
         const run = await device.run(k * every / u.time);
-        steps += run.steps; gpu += run.seconds; stageSum += run.stages * run.steps;
-    } catch (error) {
-        // where the state went bad: the box around the non-finite cells
+        steps += run.steps; gpu += run.seconds; stageSum += run.stages * run.steps; mended = mendedBefore + run.mended;
         await device.pull();
-        const bad = [];
-        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const c = m.at(gx + i, gy + j, 0); if (![m.rho[c], m.en[c], m.mom[0][c], m.mom[1][c], m.B[0][c], m.B[1][c]].every(Number.isFinite)) bad.push([i, j]); }
-        const box = bad.length ? [0, 1].map(q => [Math.min(...bad.map(p => p[q])), Math.max(...bad.map(p => p[q]))]) : null;
-        const where = box && box.map(([a, b], q) => [a, b].map(i => ((i + 0.5) * m.h[q] * u.length / 1e8 - (q === 0 ? cfg.width / 2 : 0)).toFixed(2)));
-        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: bad.length, box, where }, null, 1));
-        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${bad.length} non-finite cells within x ${where?.[0].join('…')} Mm, y ${where?.[1].join('…')} Mm; the last snapshot is in state.bin`);
+    } catch (error) {
+        // where the state went bad: the box around the cells without matter or numbers
+        const { count, box } = await device.pull({ wreck: true }), where = box && box.slice(0, 2).map(([a, b], q) => [a, b].map(i => ((i + 0.5) * m.h[q] * u.length / 1e8 - (q === 0 ? cfg.width / 2 : 0)).toFixed(2)));
+        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: count, box, where }, null, 1));
+        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${count ? `${count} cells without matter or numbers within x ${where[0].join('…')} Mm, y ${where[1].join('…')} Mm` : 'every cell still holds matter and numbers'}; the last snapshot is in state.bin`);
         await device.close();
         process.exit(1);
     }
-    await device.pull();
     record();
-    if (k % (cfg.save ?? 4) === 0 && Number.isFinite(history.at(-1).Tmax) && history.at(-1).Tmax > 0) save(device.time * u.time);
+    if (k % (cfg.save ?? 4) === 0) save(device.time * u.time);
 }
 await device.close();
 write();
 await writeReport(dir);
-console.log(`${dir}: ${steps} steps (${(stageSum / steps).toFixed(1)} RKL2 stages a step) in ${gpu.toFixed(0)} s on the GPU, ${((performance.now() - started) / 1e3).toFixed(0)} s in all`);
+console.log(`${dir}: ${steps} steps (${(stageSum / steps).toFixed(1)} RKL2 stages a step, the first order needed ${mended} times) in ${gpu.toFixed(0)} s on the GPU, ${((performance.now() - started) / 1e3).toFixed(0)} s in all`);

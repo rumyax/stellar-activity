@@ -3,36 +3,57 @@ import { alphas, chis, tops } from './thread.js';
 import { k as boltzmann } from './constants.js';
 
 // The MHD core (stage 5), the reference in JS: ideal MHD on a Cartesian grid in 1, 2 or 3 dimensions, in units with p_B = B²/2,
-// an axis cut into equal cells or into cells of given `widths` (smoothly stretched: the slopes are taken from cell to cell). A
+// an axis cut into equal cells or into cells of given `widths` (smoothly stretched: the reconstruction goes from cell to cell). A
 // direction with a single cell has no fluxes, and the field along it lives at cell centers; in the others the field lives on the
-// faces. Finite volumes: primitive variables reconstructed linearly under the van Leer limiter, HLLD fluxes (Miyoshi & Kusano
-// 2005), the face field kept divergence-free to round-off by constrained transport with the upwinded edge EMFs of Gardiner &
-// Stone (2005), the SSP-RK2 step. The equation of state is plugged in (eos.js). Boundaries per axis: periodic, outflow, wall
-// (closed and perfectly conducting, the field along it), or hydrostatic (closed, with the atmosphere continued in balance under
-// gravity). Gravity uniform, or falling as 1/(1 + x/`fall`)² with the height x along it, with the pressure reconstructed about
-// the local hydrostatic balance along it so that a stratified atmosphere stays at rest to round-off. The internal energy is what
-// the total leaves, but where the field or the flow holds many times more it follows an equation of its own, outside shocks and
-// thin current sheets (`share`). A potential field that does not change, that of the sunspots under a corona, may be split off as
-// `background` (Tanaka 1994): it presses and pulls on nothing by itself, and as the core then holds and moves only what is added
-// to it, its steep slopes make no false forces. `friction` = { rate, until } slows the flow by e^(−rate dt) up to that time, its
-// energy taken away and none of what the grid smears off the field given to the gas: to let a state settle into balance.
-// Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, n_e n_H Λ(T) of fully ionized hydrogen with or
-// without helium) and heating in physical units (units.js), implicitly in each cell after the step, the temperature kept above a
-// floor. Spitzer conduction along the field with its flux saturated (Cowie & McKee 1977), the transverse gradients limited as
-// Sharma & Hammett (2007) do so that heat never flows from cold to hot, advanced by RKL2 super steps (Meyer, Balsara & Aslam
-// 2014) of a fixed number of stages, the step then also kept within what they can carry. Ohmic resistivity η after the step: E =
-// ηJ on the edges (J = ∇×B from the faces) moving the face field by Stokes and the energy by the resistive Poynting flux ηJ × B,
-// so the field stays divergence-free and the magnetic energy it loses becomes heat.
+// faces. Finite volumes: primitive variables reconstructed by quartics under the limiter of Suresh & Huynh (1997) (`limiter`
+// 'mp5'), HLLD fluxes (Miyoshi & Kusano 2005), the face field kept divergence-free to round-off by constrained transport with the
+// upwinded edge EMFs of Gardiner & Stone (2005), which carry its energy too, SSP-RK3 in four stages; or, to compare with, by lines
+// under the limiter 'mc' or 'vanLeer' and SSP-RK2. The equation of state is plugged in (eos.js). Boundaries per axis: periodic,
+// outflow, wall (closed and perfectly conducting, the field along it), or hydrostatic (closed, with the atmosphere continued in
+// balance under gravity). Gravity uniform, or falling as 1/(1 + x/`fall`)² with the height x along it, with the pressure
+// reconstructed about the local hydrostatic balance along it so that a stratified atmosphere stays at rest to round-off. The
+// internal energy is what the total leaves, but where the field or the flow holds many times more it follows an equation of its
+// own, outside shocks and thin current sheets (`share`). A potential field that does not change, that of the sunspots under a
+// corona, may be split off as `background` (Tanaka 1994): it presses and pulls on nothing by itself, and as the core then holds
+// and moves only what is added to it, its steep slopes make no false forces. `friction` = { rate, until } slows the flow by
+// e^(−rate dt) up to that time, its energy taken away and none of what the grid smears off the field given to the gas: to let a
+// state settle into balance. Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, n_e n_H Λ(T) of fully
+// ionized hydrogen with or without helium) and heating in physical units (units.js), implicitly in each cell after the step, the
+// temperature kept above a floor. Spitzer conduction along the field with its flux saturated (Cowie & McKee 1977), the transverse
+// gradients limited as Sharma & Hammett (2007) do so that heat never flows from cold to hot, advanced by RKL2 super steps (Meyer,
+// Balsara & Aslam 2014) of a fixed number of stages, the step then also kept within what they can carry. Ohmic resistivity η
+// after the step: E = ηJ on the edges (J = ∇×B from the faces) moving the face field by Stokes and the energy by the resistive
+// Poynting flux ηJ × B, so the field stays divergence-free and the magnetic energy it loses becomes heat.
 //
-// Arrays hold the grid with two ghost cells on each side of an active direction, indexed c = i + sy j + sz k with one spare layer
-// in each direction for the high faces; a face array at c holds the face on the low side of cell c, an edge array at c (an edge
-// along e) the edge at the low corner of cell c in the two other directions
+// Arrays hold the grid with three ghost cells (the lines: two) on each side of an active direction, indexed c = i + sy j + sz k
+// with one spare layer in each direction for the high faces; a face array at c holds the face on the low side of cell c, an edge
+// array at c (an edge along e) the edge at the low corner of cell c in the two other directions
 
-const ghosts = 2;
+// the two limiters of the lines, and the least of numbers of one sign (zero if the signs differ)
+const mc = (a, b) => a * b > 0 ? Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), 0.5 * Math.abs(a + b)) : 0;
+const vanLeer = (a, b) => a * b > 0 ? 2 * a * b / (a + b) : 0;
+const minmod = (a, b, c, d) => Math.max(0, Math.min(a, b, c, d)) + Math.min(0, Math.max(a, b, c, d));
 
-export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], courant = 0.4, limiter = 'mc', floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], fall = 0, radiation = null, conduction = null, resistivity = 0, open = null, start = 0, share = 0.125, background = null, friction = null, passive = false }) => {
+// how far the value on a face of a cell lies from the mean of the cell, from the differences to that mean of the cells two and one
+// behind it (A, B) and one and two ahead, beyond the face (D, E): what the quartic over the five gives, to the fifth order,
+// (2A − 13B + 27D − 3E)/60, unless that leaves the range that keeps a monotonic profile monotonic, between the cell and the least
+// of D and −`bound` B, and then within bounds that take in the curvature, so that a smooth extremum is not cut off (MP5, Suresh &
+// Huynh 1997). Their bounds weigh the second differences of neighboring cells against each other by a factor of 4, which hands the
+// noise of the neighbors on more than five times as strong: a sheet two cells thick began to flutter by itself, at 10⁻³. With 2
+// nothing grows. A profile carried over ν of a cell in a stage stays monotonic if ν (1 + bound) ≤ 1; Suresh & Huynh take 4
+export const quartic = (A, B, D, E, bound = 4) => {
+    const v = (2 * A - 13 * B + 27 * D - 3 * E) / 60, back = -bound * B;
+    if (B * D < 0 && v * (v - (Math.abs(D) < Math.abs(back) ? D : back)) <= 0) return v;
+    const before = A - 2 * B, here = B + D, after = E - 2 * D; // the second differences behind, in and ahead of the cell
+    const flat = 0.5 * (D - minmod(2 * here - after, 2 * after - here, here, after)), steep = 4 / 3 * minmod(2 * here - before, 2 * before - here, here, before) - 0.5 * B;
+    return Math.min(Math.max(v, Math.min(0, D, flat), Math.min(0, back, steep)), Math.max(0, D, flat), Math.max(0, back, steep));
+};
+
+export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], limiter = 'mp5', courant = limiter === 'mp5' ? 0.7 : 0.4, floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], fall = 0, radiation = null, conduction = null, resistivity = 0, open = null, start = 0, share = 0.125, background = null, friction = null, passive = false }) => {
     const n = [cells[0], cells[1] ?? 1, cells[2] ?? 1], L = [0, 1, 2].map(d => widths[d] ? widths[d].reduce((a, b) => a + b, 0) : extent[d] ?? 1);
-    const active = n.map(v => v > 1), g = active.map(a => a ? ghosts : 0), N = n.map((v, d) => v + 2 * g[d]);
+    const fifth = limiter === 'mp5', reach = fifth ? 3 : 2; // the cells on either side of a face that its states are made from
+    if (n.some(v => v > 1 && v < reach)) throw new Error(`an axis needs ${reach} cells or more, or a single one`);
+    const active = n.map(v => v > 1), g = active.map(a => a ? reach : 0), N = n.map((v, d) => v + 2 * g[d]);
     const h = n.map((v, d) => widths[d] ? Math.min(...widths[d]) : L[d] / v); // the width of a cell, on a stretched axis of its narrowest
     const s = [1, N[0] + 1, (N[0] + 1) * (N[1] + 1)], size = s[2] * (N[2] + 1);
     const at = (i, j, k) => i + s[1] * j + s[2] * k;
@@ -90,7 +111,9 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // normal field reversed: a closed, perfectly conducting wall that the field lies along). Three kinds continue the atmosphere
     // through the ghosts in hydrostatic balance, the field as outflow does: `hydrostatic`, a closed wall the plasma slips along;
     // `linetied`, a closed wall the plasma sticks to and the field is tied to (a photosphere: no velocity and no tangential E on
-    // it, so the field through it never changes); `open`, the velocity carried out as outflow does (the top of a corona)
+    // it, so the field through it never changes); `open`, the velocity carried out as outflow does (the top of a corona), and with
+    // open.straight the field leaves it at right angles (Ruan et al. 2020): its part along the end, in the plane of the grid, is
+    // turned over in the ghosts, so that its pressure falls off toward the end and drives plasmoids out
     // A boundary is one kind for both ends of its axis, or [low, high] (periodic only on both)
     const stratified = kind => kind === 'hydrostatic' || kind === 'linetied' || kind === 'open';
     const conducting = kind => kind === 'wall' || kind === 'linetied'; // no tangential E on it
@@ -115,6 +138,8 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                     if (high === 'wall') { mom[d][hi] = -mom[d][hi0]; f[top] = -f[base + (gd + nd - 1 - q) * sd]; }
                     else f[top] = periodic ? f[top - nd * sd] : f[base + (gd + nd) * sd];
                     if (high === 'outflow') en[hi] += 0.5 * (f[base + (gd + nd) * sd] ** 2 - (0.5 * (f[hi0] + f[hi0 + sd])) ** 2);
+                    // the field leaves an open end `straight`: its part along the end, in the plane of the grid, turned over beyond it
+                    if (open?.straight) for (let e = 0; e < 3; e++) if (e !== d && active[e]) { if (low === 'open') B[e][lo] = -B[e][base + (2 * gd - 1 - q) * sd]; if (high === 'open') B[e][hi] = -B[e][base + (gd + nd - 1 - q) * sd]; }
                 }
                 if (stratified(low)) balance(base, d, -1);
                 if (stratified(high)) balance(base, d, 1);
@@ -129,9 +154,12 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         const sd = s[d], gd = g[d], nd = n[d], edge = base + (side < 0 ? gd : gd + nd - 1) * sd, kind = ends[d][side < 0 ? 0 : 1];
         const bb = q => { let sum = 0; for (let e = 0; e < 3; e++) sum += (active[e] ? 0.5 * (B[e][q] + B[e][q + s[e]]) : B[e][q]) ** 2; return sum; };
         const kinetic = q => 0.5 * (mom[0][q] ** 2 + mom[1][q] ** 2 + mom[2][q] ** 2) / rho[q];
-        const p0 = eos.pressure(rho[edge], en[edge] - kinetic(edge) - 0.5 * bb(edge)), theta = p0 / rho[edge], w = wide[d][side < 0 ? gd : gd + nd - 1], half = side * weight[d][side < 0 ? gd : gd + nd - 1] * w / 2;
-        // the field of the ghosts: their normal faces are copies of the wall's, the rest copies of the last cell's
-        const ghostField = B[d][base + (side < 0 ? gd : gd + nd) * sd] ** 2 + bb(edge) - (0.5 * (B[d][edge] + B[d][edge + sd])) ** 2;
+        const p0 = Math.max(eos.pressure(rho[edge], en[edge] - kinetic(edge) - 0.5 * bb(edge)), floor.p), theta = p0 / Math.max(rho[edge], floor.rho), w = wide[d][side < 0 ? gd : gd + nd - 1], half = side * weight[d][side < 0 ? gd : gd + nd - 1] * w / 2;
+        // (with the floors: a stage may have left the cell without heat, and 0/0 is no number)
+        // the field of the q-th ghost: its normal faces are copies of the wall's, the rest copies of the last cell's, or at a `straight`
+        // open end the image of the q-th cell from it
+        const along = (e, c) => (active[e] ? 0.5 * (B[e][c] + B[e][c + s[e]]) : B[e][c]) ** 2;
+        const ghostField = q => { let sum = B[d][base + (side < 0 ? gd : gd + nd) * sd] ** 2; for (let e = 0; e < 3; e++) if (e !== d) sum += along(e, kind === 'open' && open?.straight && active[e] ? edge - side * (q - 1) * sd : edge); return sum; };
         // an open end hotter than open.above lets the temperature of its ghosts fall off as θ (1 − s/open.scale) (at most by half), so
         // that conduction carries heat out through it (Ruan et al. 2020 at their top); otherwise the ghosts keep the edge's
         const falls = kind === 'open' && open && theta > open.above, at = q => falls ? theta * Math.max(0.5, 1 - q * w / open.scale) : theta;
@@ -144,7 +172,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             p *= (1 + k(at(q - 1))) / (1 - k(at(q)));
             rho[ghost] = p / at(q);
             for (let e = 0; e < 3; e++) mom[e][ghost] = (kind === 'linetied' || (kind === 'hydrostatic' && e === d) ? -1 : 1) * mom[e][mirror] / rho[mirror] * rho[ghost];
-            en[ghost] = eos.energy(rho[ghost], p) + kinetic(ghost) + 0.5 * ghostField;
+            en[ghost] = eos.energy(rho[ghost], p) + kinetic(ghost) + 0.5 * ghostField(q);
         }
     };
 
@@ -161,7 +189,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             vel[0][c] = vx; vel[1][c] = vy; vel[2][c] = vz;
             const bb = part[0][c] ** 2 + part[1][c] ** 2 + part[2][c] ** 2, kinetic = 0.5 * r * (vx * vx + vy * vy + vz * vz);
             let p = eos.pressure(r, en[c] - kinetic - 0.5 * bb);
-            if (!(p > floor.p)) { p = floor.p; en[c] = eos.energy(r, p) + kinetic + 0.5 * bb; }
+            if (p <= floor.p) { p = floor.p; en[c] = eos.energy(r, p) + kinetic + 0.5 * bb; } // (what is no number stays, to be noticed)
             pr[c] = p;
         }
     };
@@ -231,56 +259,101 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     };
 
     // the fluxes across the faces normal to d, over the faces of the active cells and one layer beyond them across d
-    const wl = new Float64Array(7), wr = new Float64Array(7), out = new Float64Array(7), slope = new Float64Array(7);
-    const vanLeer = (a, b) => a * b > 0 ? 2 * a * b / (a + b) : 0;
-    const mc = (a, b) => a * b > 0 ? Math.sign(a) * Math.min(2 * Math.abs(a), 2 * Math.abs(b), 0.5 * Math.abs(a + b)) : 0;
-    const limit2 = limiter === 'mc' ? mc : vanLeer;
-    let fn = 0, f1 = 0, f2 = 0; // the background at the face at hand, normal and along it: the same for the cells on both sides, so that the slopes are those of the rest of the field alone
+    const wl = new Float64Array(7), wr = new Float64Array(7), out = new Float64Array(7), limit2 = limiter === 'vanLeer' ? vanLeer : mc;
+    const around = Array.from({ length: 2 * reach }, () => new Float64Array(7)); // the cells about the face at hand, from the lowest up
+    // the bound of the quartics for the density and the pressure, by what the flow may cross in a stage of half a step, over all the
+    // axes together (`limit`): with 4 the thin gas beside a dense slab was undershot by up to 40%, and cells there lost their matter
+    // and their heat. The velocity and the field keep 4, for the shocks across a strong field heat the gas better so, and what they
+    // undershoot is not lost
+    const careful = Math.min(4, 2 / courant - 1);
+    let fn = 0, f1 = 0, f2 = 0; // the background at that face, normal and along it: the same for the cells on both sides, so that what is reconstructed is the rest of the field alone
     const state = (c, d, w) => { // [ρ, vn, vt1, vt2, p, bt1, bt2] in the frame of d
         const t1 = (d + 1) % 3, t2 = (d + 2) % 3;
-        w[0] = rho[c]; w[1] = vel[d][c]; w[2] = vel[t1][c]; w[3] = vel[t2][c]; w[4] = pr[c]; w[5] = part[t1][c] + f1; w[6] = part[t2][c] + f2;
+        w[0] = rho[c]; w[1] = vel[d][c]; w[2] = vel[t1][c]; w[3] = vel[t2][c]; w[4] = pr[c]; w[5] = part[t1][c]; w[6] = part[t2][c];
     };
-    const wm = new Float64Array(7), w0 = new Float64Array(7), wp = new Float64Array(7);
     // where flows converge on a cell, the slope of the normal velocity moves its faces inward, at v against its middle, while the
     // fluxes let its total pressure P = p + b_t²/2 move them outward at (P − P*) / (ρ (v + c_f)) at most (S_M in hlld; P* is the
     // pressure around it, c_f the faster of the two sides). A cell pressed harder than both its neighbors that could not expand
     // even at P = 2P* gets no such slope: a single cold cell between two flows, the heat of its compression radiated away, would
     // swallow them both without end. Inside an ordinary shock the pressure is monotonic, so the shock keeps its slopes
-    const push = w => w[4] + 0.5 * (w[5] ** 2 + w[6] ** 2);
-    const held = (c, d) => {
-        const P = push(w0), v = -slope[1] / 2, sd = s[d];
-        if (P <= 1.001 * push(wm) || P <= 1.001 * push(wp)) return false; // (a cell by a wall is as pressed as its image, to the rounding)
-        return 2 * w0[0] * v * (v + Math.max(fast(wm, part[d][c - sd] + fn), fast(w0, part[d][c] + fn), fast(wp, part[d][c + sd] + fn))) > P;
+    const push = w => w[4] + 0.5 * ((w[5] + f1) ** 2 + (w[6] + f2) ** 2);
+    const signal = (w, bn) => fastSpeed(eos.sound2(w[0], w[4]), (bn + fn) ** 2 / w[0], ((w[5] + f1) ** 2 + (w[6] + f2) ** 2) / w[0]);
+    const held = (c, sd, bn, own, ahead, behind, v) => { // sd the way to the cell ahead
+        const P = push(own);
+        if (P <= 1.001 * push(ahead) || P <= 1.001 * push(behind)) return false; // (a cell by a wall is as pressed as its image, to the rounding)
+        return 2 * own[0] * v * (v + Math.max(signal(ahead, bn[c + sd]), signal(own, bn[c]), signal(behind, bn[c - sd]))) > P;
     };
-    const face = (c, d, at, high, w) => { // the reconstructed state of cell c, the at-th along d, at its high (or low) face
-        const sd = s[d];
-        state(c - sd, d, wm); state(c, d, w0); state(c + sd, d, wp);
-        for (let q = 0; q < 7; q++) slope[q] = limit2(w0[q] - wm[q], wp[q] - w0[q]);
-        if (slope[1] < 0 && held(c, d)) slope[1] = 0;
-        if (gravity[d]) { // p about the balance p_{i+1} − p_i = (ρ_i h_i + ρ_{i+1} h_{i+1}) g / 2: its slope the weight of the cell plus the limited departure
-            const own = wide[d][at], pull = weight[d], gh = pull[at] * own;
-            const up = wp[4] - w0[4] - (w0[0] + wp[0] * (wide[d][at + 1] / own * (pull[at + 1] / pull[at]))) * gh / 2, down = wm[4] - w0[4] + (wm[0] * (wide[d][at - 1] / own * (pull[at - 1] / pull[at])) + w0[0]) * gh / 2;
-            slope[4] = w0[0] * gh + limit2(-down, up);
-        }
-        for (let q = 0; q < 7; q++) w[q] = w0[q] + (high ? 0.5 : -0.5) * slope[q];
-        if (!(w[0] > 0 && w[4] > 0)) for (let q = 0; q < 7; q++) w[q] = w0[q];
-    };
-    const fluxes = d => {
-        const range = widened(1, d), t1 = (d + 1) % 3, t2 = (d + 2) % 3, f = F[d], sd = s[d];
-        range[d] = [g[d], g[d] + n[d] + 1];
-        each(range[0], range[1], range[2], (c, i, j, k) => {
-            const at = pick(d, i, j, k);
-            if (background) { fn = steady.face[d][d][c]; f1 = steady.face[d][t1][c]; f2 = steady.face[d][t2][c]; }
-            face(c - sd, d, at - 1, true, wl); face(c, d, at, false, wr);
-            const v = hlld(wl, wr, B[d][c] + fn, out), up = out[0] > 0 ? wl : wr;
-            if (background) { // less the stress of the background alone, whose divergence is zero, and the work on it, E × B₀: the energy without it
-                out[1] -= 0.5 * (f1 * f1 + f2 * f2 - fn * fn); out[2] += fn * f1; out[3] += fn * f2;
-                out[4] -= out[5] * f1 + out[6] * f2;
+    // the state on the high (way 1) or the low (−1) face of the cell c, the at-th along d and the o-th of those around the face;
+    // `plain`, the mean of the cell, the pressure with half the weight of the cell
+    const rebuild = (c, d, at, o, way, w, plain) => {
+        const own = around[o], ahead = around[o + way], behind = around[o - way], far = around[o + 2 * way], last = around[o - 2 * way]; // ahead: beyond the face
+        if (plain) { w.set(own); if (gravity[d]) w[4] += way * own[0] * weight[d][at] * wide[d][at] / 2; }
+        else for (let q = 0; q < 7; q++) {
+            const B = behind[q] - own[q], D = ahead[q] - own[q];
+            let r = fifth ? quartic(last[q] - own[q], B, D, far[q] - own[q], q % 4 ? 4 : careful) : 0.5 * limit2(-B, D); // (ρ and p, 0 and 4)
+            if (q === 4 && gravity[d]) { // the pressure about the balance p_{i+1} − p_i = (G_i + G_{i+1}) / 2, G the weight of a cell, carried out from this one: how far the others depart from it
+                const weigh = m => way * around[o + m * way][0] * weight[d][at + m * way] * wide[d][at + m * way], G = weigh(0), Ga = weigh(1), Gb = weigh(-1);
+                const DG = D - (G + Ga) / 2, BG = B + (G + Gb) / 2;
+                r = G / 2 + (fifth ? quartic(last[4] - own[4] + G / 2 + Gb + weigh(-2) / 2, BG, DG, far[4] - own[4] - G / 2 - Ga - weigh(2) / 2, careful) : 0.5 * limit2(-BG, DG));
             }
-            f.rho[c] = out[0]; f.m[d][c] = out[1]; f.m[t1][c] = out[2]; f.m[t2][c] = out[3]; f.en[c] = out[4];
-            f.b[t1][c] = out[5]; f.b[t2][c] = out[6]; f.b[d][c] = 0;
-            f.v[c] = v; f.e[c] = eos.energy(up[0], up[4]) / up[0];
+            w[q] = own[q] + r;
+        }
+        const v = plain ? 0 : 0.5 * limit2(own[1] - behind[1], ahead[1] - own[1]) * -way; // how fast the faces close in on the middle
+        if (v > 0 && held(c, way * s[d], part[d], own, ahead, behind, v)) w[1] = own[1];
+        if (!(w[0] > 0 && w[4] > 0)) w.set(own);
+        w[5] += f1; w[6] += f2;
+    };
+    // What a scheme takes from the field it takes by the jumps between the two sides of the faces, and the heat it leaves there goes
+    // as each jump times the difference between the two cells. By quartics that product is not always positive: at the edge of a
+    // rope, where the field drops within a cell, some jumps ran the other way and took heat out, up to all that a plasma of low β
+    // had, while the next cells got it. So the jump of the field is kept between none and that difference; ENO reconstructions have
+    // this property by themselves, others have not (Fjordholm, Mishra & Tadmor 2013)
+    const cross = (c, d, at, plain) => { // the flux through the face on the low side of the cell c, the at-th along d
+        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, f = F[d], sd = s[d];
+        if (background) { fn = steady.face[d][d][c]; f1 = steady.face[d][t1][c]; f2 = steady.face[d][t2][c]; }
+        for (let m = 0; m < 2 * reach; m++) state(c + (m - reach) * sd, d, around[m]);
+        rebuild(c - sd, d, at - 1, reach - 1, 1, wl, plain); rebuild(c, d, at, reach, -1, wr, plain);
+        if (fifth && !plain) for (let q = 5; q < 7; q++) {
+            const D = around[reach][q] - around[reach - 1][q], jump = wr[q] - wl[q], kept = Math.min(Math.max(jump, Math.min(D, 0)), Math.max(D, 0)), middle = 0.5 * (wl[q] + wr[q]);
+            if (kept !== jump) { wl[q] = middle - kept / 2; wr[q] = middle + kept / 2; }
+        }
+        const v = hlld(wl, wr, B[d][c] + fn, out), up = out[0] > 0 ? wl : wr;
+        if (background) { // less the stress of the background alone, whose divergence is zero, and the work on it, E × B₀: the energy without it
+            out[1] -= 0.5 * (f1 * f1 + f2 * f2 - fn * fn); out[2] += fn * f1; out[3] += fn * f2;
+            out[4] -= out[5] * f1 + out[6] * f2;
+        }
+        f.rho[c] = out[0]; f.m[d][c] = out[1]; f.m[t1][c] = out[2]; f.m[t2][c] = out[3]; f.en[c] = out[4];
+        f.b[t1][c] = out[5]; f.b[t2][c] = out[6]; f.b[d][c] = 0;
+        f.v[c] = v; f.e[c] = eos.energy(up[0], up[4]) / up[0];
+    };
+    const faces = d => widened(1, d).map((r, q) => q === d ? [r[0], r[1] + 1] : r);
+    const fluxes = d => each(...faces(d), (c, i, j, k) => cross(c, d, pick(d, i, j, k), false));
+
+    // where these fluxes would take more than three quarters of its mass out of a cell within a stage, or of its pressure by the
+    // equation of the internal energy, all the fluxes through its faces are worked out again from the means of the cells, at the
+    // first order (Lemaster & Stone 2009). A thin cell beside a dense one has much of the other's density on the face between them,
+    // and a flow through it could carry out more than there is: clumps a hundred times denser than what they fly through emptied
+    // their neighbors within a few steps. And in flows faster than the waves cells lost all their heat, which the floor of the
+    // pressure hid. `mended`: how many cells a run needed it for
+    const drained = new Uint8Array(passive ? 0 : size);
+    let mended = 0;
+    const mend = dt => {
+        let any = 0;
+        drained.fill(0);
+        each(...inner, (c, i, j, k) => {
+            let left = rho[c], heat = eos.energy(rho[c], pr[c]);
+            for (let d = 0; d < 3; d++) if (active[d]) {
+                const f = F[d], up = c + s[d], per = dt / wide[d][pick(d, i, j, k)];
+                left -= (f.rho[up] - f.rho[c]) * per; heat -= (f.rho[up] * f.e[up] - f.rho[c] * f.e[c] + pr[c] * (f.v[up] - f.v[c])) * per;
+            }
+            if (!(left > 0.25 * rho[c] && eos.pressure(left, heat) > 0.25 * pr[c])) { drained[c] = 1; any++; }
         });
+        if (!any) return;
+        mended += any;
+        for (let d = 0; d < 3; d++) if (active[d] && periodicAxis[d]) each(...[0, 1, 2].map(e => e === d ? [0, 1] : [0, N[e]]), base => { // their images beyond periodic ends
+            for (let q = 0; q < g[d]; q++) { drained[base + q * s[d]] = drained[base + (q + n[d]) * s[d]]; drained[base + (g[d] + n[d] + q) * s[d]] = drained[base + (g[d] + q) * s[d]]; }
+        });
+        for (let d = 0; d < 3; d++) if (active[d]) each(...faces(d), (c, i, j, k) => { if (drained[c] || drained[c - s[d]]) cross(c, d, pick(d, i, j, k), true); });
     };
 
     // the EMF on edges along e from the face fluxes, upwinded as in Gardiner & Stone (2005) by the mass flux across each face, the
@@ -293,7 +366,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         const up = (flux, c, sd, hd, left, right) => { const w = 0.5 + Math.max(-0.5, Math.min(0.5, 1024 * dt * flux / (hd * (rho[c - sd] + rho[c])))); return w * left + (1 - w) * right; };
         const range = inner.map((r, d) => d === a || d === b ? [r[0], r[1] + 1] : r);
         each(range[0], range[1], range[2], (c, i, j, k) => {
-            const ha = wide[a][pick(a, i, j, k)], hb = wide[b][pick(b, i, j, k)]; // (they cancel out but for the weights of `up`)
+            const ha = gap[a][pick(a, i, j, k)], hb = gap[b][pick(b, i, j, k)]; // between the middles of the cells (they cancel out but for the weights of `up`)
             const ea1 = -Fa.b[b][c], ea0 = -Fa.b[b][c - sb], eb1 = Fb.b[a][c], eb0 = Fb.b[a][c - sa];
             const dbHigh = up(Fa.rho[c], c, sa, ha, 2 * (ec[c - sa] - eb0) / hb, 2 * (ec[c] - eb1) / hb);
             const dbLow = up(Fa.rho[c - sb], c - sb, sa, ha, 2 * (eb0 - ec[c - sa - sb]) / hb, 2 * (eb1 - ec[c - sb]) / hb);
@@ -307,14 +380,33 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         });
     };
 
-    // one stage of SSP-RK2: X = keep X₀ + (1 − keep)(X + dt L(X))
-    const stage = (dt, keep) => {
+    // the energy of the field crosses the faces normal to d by the EMFs on their edges, which move the field, and not by those of
+    // the faces' own Riemann problems. The two differ by no more than the errors of the scheme, but times B: where the field holds
+    // hundreds of times the heat of the gas, energy enough to boil one cell and to leave the next less than none, and as none is
+    // the least a cell can have, only the excess would stay. Carried along with the field, the difference heats the gas by no more
+    // than itself times the jump of B
+    const poynting = d => {
+        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, f = F[d], sd = s[d], s1 = s[t1], s2 = s[t2], range = inner.map((r, q) => q === d ? [r[0], r[1] + 1] : r);
+        each(range[0], range[1], range[2], c => { // f.b: −E_t2 and E_t1 of the face
+            if (active[t1]) f.en[c] -= (0.5 * (E[t2][c] + E[t2][c + s1]) + f.b[t1][c]) * 0.5 * (part[t1][c - sd] + part[t1][c]);
+            if (active[t2]) f.en[c] += (0.5 * (E[t1][c] + E[t1][c + s2]) - f.b[t2][c]) * 0.5 * (part[t2][c - sd] + part[t2][c]);
+        });
+    };
+
+    // the stages of a step, X = keep X₀ + (1 − keep)(X + piece dt L(X)) each: for the quartics the SSP-RK3 of four halves of a step
+    // (Kraaijevanger 1991; Spiteri & Ruuth 2002), which bears a step twice as long as the one of three whole ones for a third more
+    // work; for the lines SSP-RK2 (Shu & Osher 1988)
+    const turns = fifth ? [[0, 1 / 2], [0, 1 / 2], [2 / 3, 1 / 2], [0, 1 / 2]] : [[0, 1], [1 / 2, 1]];
+    const stage = (whole, turn) => {
+        const [keep, piece] = turns[turn], dt = piece * whole;
         fill();
         primitives();
-        if (share > 0 && keep === 0) { settling = !!friction && time + dt <= friction.until; curls(); watch(); } // once a step: a shock crosses less than half a cell in it, and the cells beside it are taken too
+        if (share > 0 && turn === 0) { settling = !!friction && time + whole <= friction.until; curls(); watch(); } // once a step: a shock crosses less than a cell in it, and the cells beside it are taken too
         for (let d = 0; d < 3; d++) if (active[d]) fluxes(d);
-        for (let e = 0; e < 3; e++) if (active[(e + 1) % 3] && active[(e + 2) % 3]) emf(e, dt);
-        const calm = friction && keep > 0 && time + dt <= friction.until ? Math.exp(-friction.rate * dt) : 1; // once a step, in its second stage
+        mend(dt);
+        for (let e = 0; e < 3; e++) if (active[(e + 1) % 3] && active[(e + 2) % 3]) emf(e, whole);
+        for (let d = 0; d < 3; d++) if (active[d]) poynting(d);
+        const calm = friction && turn === turns.length - 1 && time + whole <= friction.until ? Math.exp(-friction.rate * whole) : 1; // once a step, in its last stage
         const mix = (a, a0, c, rate) => { a[c] = keep * a0[c] + (1 - keep) * (a[c] + dt * rate); };
         each(...inner, (c, i, j, k) => {
             let dr = 0, dm0 = 0, dm1 = 0, dm2 = 0, de = 0, inflow = 0, div = 0;
@@ -328,7 +420,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                 inflow -= (f.rho[up] * f.e[up] - f.rho[c] * f.e[c]) * per; div += (f.v[up] - f.v[c]) * per;
             }
             const e = eos.energy(rho[c], pr[c]); // ∂e/∂t = −∇·(e v) − p ∇·v
-            if (keep === 0) own0[c] = e;
+            if (turn === 0) own0[c] = e;
             own[c] = keep * own0[c] + (1 - keep) * (e + dt * (inflow - pr[c] * div));
             const g0 = weight[0][i], g1 = weight[1][j], g2 = weight[2][k];
             dm0 += rho[c] * g0; dm1 += rho[c] * g1; dm2 += rho[c] * g2;
@@ -352,13 +444,15 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     };
 
     // The pressure at strong field. What the total energy leaves the gas holds whatever the grid smears off the field and the flow
-    // as it carries them: a force-free field that turns once in 32 cells loses 1.3% of its energy with each such length it moves,
-    // at β = 10⁻³ nine times the heat of the gas. So where the gas pressure is less than `share` of the magnetic and kinetic energy
-    // of the cell or a neighbor, the internal energy follows its own equation, ∂e/∂t = −∇·(e v) − p ∇·v, and the total follows it
-    // (the dual energy of Bryan et al. 1995). But not where energy is truly lost to heat, in and beside a cell
+    // as it carries them: a force-free field that turns once in 16 cells loses 0.26% of its energy with each such length it moves,
+    // at β = 10⁻³ nearly twice the heat of the gas (by lines one that turns once in 32 cells lost 1.3%, nine times that heat). So
+    // where the gas pressure is less than `share` of the magnetic and kinetic energy of the cell or a neighbor, the internal energy
+    // follows its own equation, ∂e/∂t = −∇·(e v) − p ∇·v, and the total follows it (the dual energy of Bryan et al. 1995). But not
+    // where energy is truly lost to heat, in and beside a cell
     // - in a shock across the field, by the compression: as a weak shock it would turn Δv³/4c_f per mass to heat, more than about
-    //   a hundredth of what the gas has, (Δv/c_s)² Δv/c_f > 0.01, and more than the grid smears meanwhile, 0.27 θ⁴ of the energy
-    //   of a field that turns by θ a cell for each cell it crosses (measured), so ρΔv³ > 1.6 B² θ⁴ |v|;
+    //   a hundredth of what the gas has, (Δv/c_s)² Δv/c_f > 0.01, and more than the grid smears meanwhile, by lines 0.27 θ⁴ of the
+    //   energy of a field that turns by θ a cell for each cell it crosses (measured), so ρΔv³ > 1.6 B² θ⁴ |v|; by quartics it is 40
+    //   to 90 times less, and the bound is kept, on the safe side;
     // - in a shock along the field: the flow runs into itself and the pressure changes, beyond the weight of the gas, along the
     //   field line (across it a pressure held by the field may jump without a shock);
     // - in a current sheet as thin as the grid keeps one: the current changes within a few cells, h² |∇²J| > 0.2 |∇B|, as it does
@@ -430,8 +524,13 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         en[c] = rest + own[c];
     });
 
-    // the largest stable step for the state as it is (its primitives up to date); the explicit limit of conduction is kept for the
-    // RKL2 stages of the step
+    // the largest stable step for the state as it is (its primitives up to date): the fastest signal crosses at most `courant` of a
+    // cell along any axis, and at most twice that over all of them, Σ |v_d| / h_d + √Σ (c_d / h_d)². In the linear theory a wave may
+    // cross 1.74 cells in 1D and 0.99 along each axis on the diagonal of a 3D grid; but beyond 0.7 the quartics overshoot at shocks,
+    // and where the field holds thousands of times the pressure that is too much heat behind them. The flow alone crosses at most
+    // `courant` over all the axes together, which matters where it runs obliquely and faster than the waves: a dense clump carried
+    // so along a diagonal would else leave the thin gas beside it up to half too thin. The explicit limit of conduction is kept for
+    // the RKL2 stages of the step
     let lastDiffusive = 0, stagesUsed = 0;
     const limit = () => {
         let fastest = 0, diffusive = 0;
@@ -456,11 +555,14 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             });
         }
         each(...inner, (c, i, j, k) => {
+            let flow = 0, waves = 0;
             for (let d = 0; d < 3; d++) {
                 if (!active[d]) continue;
-                const cf = fastSpeed(eos.sound2(rho[c], pr[c]), cb[d][c] ** 2 / rho[c], (cb[(d + 1) % 3][c] ** 2 + cb[(d + 2) % 3][c] ** 2) / rho[c]);
-                fastest = Math.max(fastest, (Math.abs(vel[d][c]) + cf) / wide[d][pick(d, i, j, k)]);
+                const cf = fastSpeed(eos.sound2(rho[c], pr[c]), cb[d][c] ** 2 / rho[c], (cb[(d + 1) % 3][c] ** 2 + cb[(d + 2) % 3][c] ** 2) / rho[c]), h = wide[d][pick(d, i, j, k)];
+                flow += Math.abs(vel[d][c]) / h; waves += (cf / h) ** 2;
+                fastest = Math.max(fastest, (Math.abs(vel[d][c]) + cf) / h);
             }
+            fastest = Math.max(fastest, flow, (flow + Math.sqrt(waves)) / 2);
         });
         const stages = conduction?.stages ?? 0, ohmic = etaMax > 0 ? 0.45 / (etaMax * h.reduce((sum, v, d) => sum + (active[d] ? 1 / (v * v) : 0), 0)) : Infinity;
         lastDiffusive = diffusive;
@@ -472,8 +574,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         const dt = Math.min(dtMax, limit());
         rho0.set(rho); en0.set(en);
         for (let q = 0; q < 3; q++) { mom0[q].set(mom[q]); B0[q].set(B[q]); }
-        stage(dt, 0);
-        stage(dt, 0.5);
+        turns.forEach((_, turn) => stage(dt, turn));
         fill();
         primitives();
         if (resistive) resist(dt);
@@ -729,7 +830,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                 let r2 = 0;
                 for (let d = 0; d < 3; d++) if (active[d]) r2 += (x(d) - (ohm.trigger.center[d] ?? 0)) ** 2;
                 const r = Math.sqrt(r2) / ohm.trigger.radius;
-                if (r < 1) value += ohm.trigger.eta * (2 * r ** 3 - 3 * r * r + 1);
+                if (r < 1) value += ohm.trigger.eta * (1 - r) ** 2 * (1 + 2 * r); // 2r³ − 3r² + 1
             }
             eta[c] = value;
             top = Math.max(top, value);
@@ -819,6 +920,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         get etaMax() { return etaMax; }, // the largest η of the last step
         resistivityAt, // η of every cell into `eta` for the state as it is (primitives up to date) at a time: the largest
         get stages() { return stagesUsed; }, // the RKL2 stages of the last step
+        get mended() { return mended; }, // the cells, stage by stage, that the first order had to step in for
         trac, cutoff, tracCutoff, get tracBins() { return bins; }, // TRAC: its settings, the cutoff of each cell (T₀), its update, the bins of A_z
         // the value of a cell-centered array at active cell (i, j, k), counted from 0
         value: (a, i, j = 0, k = 0) => a[at(i + g[0], j + g[1], k + g[2])],

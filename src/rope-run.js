@@ -30,7 +30,7 @@ if (!options.into) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir
 const curl = (A, x, y, z, h = 1e-4) => { const d = (q, i) => { const p = [x, y, z], m = [x, y, z]; p[i] += h; m[i] -= h; return (A(...p)[q] - A(...m)[q]) / (2 * h); }; return [d(2, 1) - d(1, 2), d(0, 2) - d(2, 0), d(1, 0) - d(0, 1)]; };
 
 // the core over the rope of one case: { depth d, radius a, guide B_et/B_ep, spots L }
-export const ropeCore = ({ depth, radius, guide = 0, spots }, { cell, near: [nx, ny, nz], box: [side, top], growth = 0.08, gamma = 1.01, pressure = 1e-4, alfven = 3, courant = 0.4, calm }) => {
+export const ropeCore = ({ depth, radius, guide = 0, spots }, { cell, near: [nx, ny, nz], box: [side, top], growth = 0.08, gamma = 1.01, pressure = 1e-4, alfven = 3, courant, calm }) => {
     const ring = { R: 1 + depth, a: radius, d: depth, L: spots, guide }, rope = titovDemoulin({ ...ring, scale: 1 / Math.hypot(...curl(titovDemoulin(ring).potential, 0, 0, 1)) });
     const widths = [axis({ high: side, zones: [{ to: nx, cell }], growth, symmetric: true }), axis({ high: side, zones: [{ to: ny, cell }], growth, symmetric: true }), axis({ high: top, zones: [{ to: nz, cell }], growth })];
     const m = mhd({ cells: widths.map(w => w.length), widths, eos: ideal({ gamma }), courant, boundary: ['linetied', 'linetied', 'linetied'], floor: { rho: 1e-8, p: 1e-10, alfven }, passive: true,
@@ -45,16 +45,23 @@ export const ropeCore = ({ depth, radius, guide = 0, spots }, { cell, near: [nx,
     return { m, rope, side, axis: lo };
 };
 
-// one rope, followed until it has left, has sunk, or the time is over: whether it left
+// one rope, followed until it has left, has sunk, or the time is over: whether it left. A rope whose run fails is written down so and
+// gives no answer (undefined); the others go on
 const run = async (ring, L) => {
     const calm = ('calm' in ring ? ring : cfg).calm ?? null, { m, rope, axis: start } = ropeCore({ ...ring, spots: L }, { ...cfg, calm }), line = middleLine({ m }), device = await mhdDevice(m), sample = cfg.sample ?? 0.1, track = [[0, start, 0]];
-    let height = start, last = null, steps = 0, seconds = 0;
-    for (let q = 1; q <= Math.round(cfg.until / sample) && height < cfg.stop && height > start - cfg.fall; q++) {
+    let height = start, last = null, steps = 0, seconds = 0, failed;
+    try { for (let q = 1; q <= Math.round(cfg.until / sample) && height < cfg.stop && height > start - cfg.fall; q++) {
         const run = await device.run(q * sample), now = line.profile(await device.sample(line.cells)), v0 = last ? line.at(last, height) : 0, v1 = line.at(now, height + sample * v0);
         height += sample * (v0 + v1) / 2; last = now; steps += run.steps; seconds += run.seconds;
         track.push([+(q * sample).toFixed(3), +height.toFixed(5), +v1.toFixed(6)]);
-    }
+    } } catch (error) { failed = error.message; }
     await device.close();
+    if (failed) {
+        appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells: m.n, steps, failed, track }) + '\n');
+        console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}: failed after t = ${track.at(-1)[0]}: ${failed}`);
+        process.exitCode = 1;
+        return;
+    }
     appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells: m.n, steps, seconds: +seconds.toFixed(1), decay: rope.decay(height), track }) + '\n');
     console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}${calm ? ' settled' : ''}: ${height >= cfg.stop ? `left at t = ${track.at(-1)[0]}` : `at ${height.toFixed(3)} at t = ${track.at(-1)[0]}, v ${track.at(-1)[2].toExponential(1)}`}; ${steps} steps on ${m.n.join('×')} cells in ${seconds.toFixed(0)} s`);
     return height >= cfg.stop;
@@ -66,9 +73,11 @@ for (const { spots = [], between, ...ring } of cfg.cases) {
     // the threshold: the ends first, each moved out by the width until the rope leaves at the near one and not at the far one, then
     // the middle again and again
     let [near, far] = between, moves = 0;
-    const width = far - near, leaves = async L => { const at = +L.toFixed(4); if (!left.has(at)) left.set(at, await run(ring, at)); return left.get(at); };
-    while (!await leaves(near) && moves++ < 2) { far = near; near -= width; }
-    while (await leaves(far) && moves++ < 2) { near = far; far += width; }
-    while (far - near > cfg.within * 1.001) { const middle = (near + far) / 2; if (await leaves(middle)) near = middle; else far = middle; }
+    const width = far - near, leaves = async L => { const at = +L.toFixed(4); if (!left.has(at)) left.set(at, await run(ring, at)); if (left.get(at) === undefined) throw new Error('no answer'); return left.get(at); };
+    try {
+        while (!await leaves(near) && moves++ < 2) { far = near; near -= width; }
+        while (await leaves(far) && moves++ < 2) { near = far; far += width; }
+        while (far - near > cfg.within * 1.001) { const middle = (near + far) / 2; if (await leaves(middle)) near = middle; else far = middle; }
+    } catch (error) { if (error.message !== 'no answer') throw error; console.log(`  the search between ${+near.toFixed(4)} and ${+far.toFixed(4)} ends without an answer`); }
 }
 writeReport(dir);

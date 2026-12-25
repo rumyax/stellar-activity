@@ -30,8 +30,8 @@ export const verdict = ({ track }, { stop, fall = Infinity }) => track.at(-1)[1]
 // the threshold of a group of ropes: [the farthest spots at which it leaves, the nearest beyond at which it does not]
 export const threshold = (runs, cfg) => { const goes = runs.filter(r => verdict(r, cfg) === 'leaves').map(r => r.spots), rest = runs.filter(r => verdict(r, cfg) !== 'leaves').map(r => r.spots); return [goes.length ? Math.max(...goes) : null, rest.length ? Math.min(...rest) : null]; };
 
-export const ropeReport = ({ config, runs }) => {
-    const cfg = config.rope, groups = [];
+export const ropeReport = ({ config, runs: all }) => {
+    const cfg = config.rope, groups = [], runs = all.filter(r => !r.failed), failed = all.length - runs.length;
     for (const run of runs) { const key = `${run.depth} ${run.radius} ${run.guide ?? 0} ${JSON.stringify(run.calm ?? null)} ${run.cell}`; let group = groups.find(g => g.key === key); if (!group) groups.push(group = { key, runs: [] }); group.runs.push(run); }
     const rows = [], cards = groups.map(({ runs }) => {
         runs.sort((a, b) => a.spots - b.spots);
@@ -53,7 +53,7 @@ export const ropeReport = ({ config, runs }) => {
     const table = `<div class="scroll"><table><thead><tr>${['The rope', 'Let go', 'Leaves up to L – not at', 'The same by Chen, Kliem & Liu'].map((h, q) => `<th class="${q < 2 ? 'text ' : ''}wrap">${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, q) => `<td class="${q < 2 ? 'text ' : ''}wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const body = `<header><h1>When a flux rope lets go</h1><p>The rope of Titov &amp; Démoulin (1999) in the setting of Chen, Kliem &amp; Liu (2026): next to no pressure, a density ∝ |B|<sup>3/2</sup>, a closed box tied to its walls. Lengths in heights of the
         ring's axis over the photosphere, times in the Alfvén time over that height; L is the distance of either spot from the middle: the closer they are, the faster their field, which holds the rope down, falls off with height. Cells of ${cfg.cell} about the rope, each rope followed for up to ${cfg.until} τ_A.</p></header>
-        ${figure('In numbers', 'A rope leaves if it passes the top of the charts within that time', table)}<div class="pair">${cards.join('')}</div>`;
+        ${figure('In numbers', `A rope leaves if it passes the top of the charts within that time${failed ? `. ${failed === 1 ? 'The run of one more rope failed and is' : `The runs of ${failed} more ropes failed and are`} left out` : ''}`, table)}<div class="pair">${cards.join('')}</div>`;
     return page('Rope', body);
 };
 

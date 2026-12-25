@@ -107,7 +107,7 @@
         "gravity": 27400,
         "heating": { "from": 4.47e5 },
         "relax": 60,
-        "top": { "above": 5e6, "scale": 20 },
+        "top": { "above": 5e6, "scale": 20, "straight": true },
         "trigger": { "eta": 0.05, "height": 50, "radius": 2.4, "until": 31.2 },
         "anomalous": { "coefficient": 1e-4, "threshold": 1000, "max": 0.1, "scale": 10 },
         "depth": 100,
