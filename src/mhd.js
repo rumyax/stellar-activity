@@ -264,7 +264,9 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // the bound of the quartics for the density and the pressure, by what the flow may cross in a stage of half a step, over all the
     // axes together (`limit`): with 4 the thin gas beside a dense slab was undershot by up to 40%, and cells there lost their matter
     // and their heat. The velocity and the field keep 4, for the shocks across a strong field heat the gas better so, and what they
-    // undershoot is not lost
+    // undershoot is not lost. And for the same reason neither is on a face more than 1 + that bound times what the cell holds: at a
+    // minimum the bounds for smooth extrema put on it whatever the curvature says, and a cell a tenth as dense as its neighbors at
+    // the foot of a flare, drained through a face fifteen times denser than itself, was empty within a second
     const careful = Math.min(4, 2 / courant - 1);
     let fn = 0, f1 = 0, f2 = 0; // the background at that face, normal and along it: the same for the cells on both sides, so that what is reconstructed is the rest of the field alone
     const state = (c, d, w) => { // [ρ, vn, vt1, vt2, p, bt1, bt2] in the frame of d
@@ -296,7 +298,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                 const DG = D - (G + Ga) / 2, BG = B + (G + Gb) / 2;
                 r = G / 2 + (fifth ? quartic(last[4] - own[4] + G / 2 + Gb + weigh(-2) / 2, BG, DG, far[4] - own[4] - G / 2 - Ga - weigh(2) / 2, careful) : 0.5 * limit2(-BG, DG));
             }
-            w[q] = own[q] + r;
+            w[q] = own[q] + (fifth && q % 4 === 0 ? Math.min(r, careful * own[q]) : r); // (as much as `careful` allows where the profile is monotonic)
         }
         const v = plain ? 0 : 0.5 * limit2(own[1] - behind[1], ahead[1] - own[1]) * -way; // how fast the faces close in on the middle
         if (v > 0 && held(c, way * s[d], part[d], own, ahead, behind, v)) w[1] = own[1];

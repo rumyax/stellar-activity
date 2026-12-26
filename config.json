@@ -99,6 +99,8 @@
         "cells": [512, 512],
         "width": 100,
         "height": 100,
+        "reach": 300,
+        "growth": 0.01,
         "field": 35,
         "sheet": 1.5,
         "chromosphere": { "temperature": 10000, "top": 2.543, "smoothing": 0.15 },

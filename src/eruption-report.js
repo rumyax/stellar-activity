@@ -71,22 +71,29 @@ const cut = ({ grid, space }, values, along, reach, up, per, stops, [lo, hi]) =>
     return `<img class="map" alt="" src="${dataUri(png(w, h, image))}">`;
 };
 
-// where on the positive photosphere the field has reconnected and when first: the far end of a line moved by more than `far` Mm,
-// or the line opened; and the flux of all that (Mx) at each time
+// where on the positive photosphere the field has reconnected and when first, and the flux of all that (Mx) at each time. The
+// photosphere holds the feet of the lines, so only reconnection can set the far end of one down on it elsewhere than at the start
+// (by more than `far` Mm), or close a line that was open. The sides and the top hold nothing: a line may leave through them, and its
+// end slide along them, by itself. So one that has opened counts only if its far end had moved before; the flux of all that has
+// opened comes beside. A line whose tracing ran out of steps inside the box stands as it was last known
 export const reconnected = ({ ends: all, grid }, far) => {
     const ends = all.filter(e => e.time >= -1e-6); // since the rope was let go: the settling before it is no part of the eruption
     if (!ends.length) return null;
-    const { points, reach, Bz } = grid.net, first = ends[0].data(), when = new Float32Array(points ** 2).fill(NaN), area = (2 * reach / points * Mm) ** 2, flux = [];
+    const { points, reach, Bz } = grid.net, count = points ** 2, when = new Float32Array(count).fill(NaN), area = (2 * reach / points * Mm) ** 2, flux = [];
+    const first = new Float32Array(3 * count).fill(NaN), counts = new Uint8Array(count), opened = new Uint8Array(count); // (each line as it was first followed to its end, and what became of it by its last known end)
     for (const { time, data } of ends) {
         const now = data();
-        let sum = 0, open = 0;
-        for (let q = 0; q < points ** 2; q++) {
-            if (!Number.isFinite(first[3 * q])) continue;
-            const moved = first[3 * q + 2] !== now[3 * q + 2] || Math.hypot(first[3 * q] - now[3 * q], first[3 * q + 1] - now[3 * q + 1]) > far;
+        for (let q = 0; q < count; q++) {
+            const side = now[3 * q + 2];
+            if (!(side > 0)) continue; // (no line from here, or its tracing ran out of steps inside the box: nothing new is known)
+            if (Number.isNaN(first[3 * q])) first.set(now.subarray(3 * q, 3 * q + 3), 3 * q);
+            const closed = side === 1, was = first[3 * q + 2] === 1, moved = closed && (!was || Math.hypot(first[3 * q] - now[3 * q], first[3 * q + 1] - now[3 * q + 1]) > far);
             if (moved && Number.isNaN(when[q])) when[q] = time;
-            if (moved) sum += Math.abs(Bz[q]) * area;
-            if (now[3 * q + 2] !== 1 && first[3 * q + 2] === 1) open += Math.abs(Bz[q]) * area;
+            counts[q] = moved || !closed && !Number.isNaN(when[q]) ? 1 : 0;
+            opened[q] = !closed && was ? 1 : 0;
         }
+        let sum = 0, open = 0;
+        for (let q = 0; q < count; q++) { sum += counts[q] * Math.abs(Bz[q]) * area || 0; open += opened[q] * Math.abs(Bz[q]) * area || 0; }
         flux.push([time, sum, open]);
     }
     return { when, flux };
@@ -97,14 +104,14 @@ export const eruptionReport = run => {
     const hoverAt = f => ({ columns: history.map(s => ({ x: s.time, rows: [[null, `t = ${s.time.toFixed(0)} s`, ''], ...f(s)] })) });
     const cell = grid.widths.map(w => Math.min(...w)), far = Math.max(8, 3 * cell[0]), cutLoose = reconnected(run, far), peak = history.reduce((a, b) => b.long > a.long ? b : a), last = history.at(-1);
 
-    const hTop = Math.max(...track.map(t => t[1])), heightChart = chart({ x, y: { min: 0, max: hTop * 1.05, ticks: ticks(hTop), format: v => String(v), label: 'height, Mm' }, series: [{ name: 'the top of the rope', slot: 1, points: track.map(t => [t[0], t[1]]) }], hover: hoverAt(s => [[1, s.height.toFixed(0), 'Mm'], [null, s.speed.toFixed(0), 'km/s']]), label: 'the height of the rope in time' });
+    const turned = history.filter(s => s.axis), hTop = Math.max(...track.map(t => t[1])), heightChart = chart({ x, y: { min: 0, max: hTop * 1.05, ticks: ticks(hTop), format: v => String(v), label: 'height, Mm' }, series: [{ name: 'the plasma', slot: 1, points: track.map(t => [t[0], t[1]]) }, ...(turned.length ? [{ name: 'the axis', slot: 2, points: turned.map(s => [s.time, s.axis]) }] : [])], hover: hoverAt(s => [[1, s.height.toFixed(0), 'Mm, the plasma'], ...(s.axis ? [[2, s.axis.toFixed(0), 'Mm, the axis']] : []), [null, s.speed.toFixed(0), 'km/s']]), label: 'the height of the rope in time' });
     const smoothed = track.map((t, k) => { const near = track.slice(Math.max(0, k - 2), k + 3); return [t[0], near.reduce((s, q) => s + q[2], 0) / near.length]; }), vTop = Math.max(100, ...smoothed.map(t => t[1])), vLow = Math.min(0, ...smoothed.map(t => t[1]));
     const speedChart = chart({ x, y: { min: vLow * 1.05, max: vTop * 1.05, ticks: ticks(vTop), format: v => String(v), label: 'speed, km/s' }, series: [{ name: 'the top of the rope', slot: 1, points: smoothed }], hover: hoverAt(s => [[1, s.speed.toFixed(0), 'km/s'], [null, s.fastest.toFixed(0), 'the fastest plasma, km/s']]), label: 'the speed of the rope in time' });
     const fluxes = history.map(goes), low = Math.max(1e-10, Math.min(...fluxes.map(f => f[0]).filter(v => v > 0))), high = Math.max(...fluxes.map(f => f[0]), 10 * low), decades = [Math.floor(Math.log10(low)), Math.ceil(Math.log10(high))];
     const goesChart = chart({ x, y: { min: 10 ** decades[0], max: 10 ** decades[1], log: true, ticks: logTicks(10 ** decades[0], 10 ** decades[1]), format: v => format(v, 1), label: 'flux at Earth, W m⁻²' }, series: [{ name: '1–8 Å', slot: 1, points: history.map((s, k) => [s.time, Math.max(fluxes[k][0], 10 ** decades[0])]) }, { name: '0.5–4 Å', slot: 2, points: history.map((s, k) => [s.time, Math.max(fluxes[k][1], 10 ** decades[0])]) }], hover: hoverAt(s => [[1, format(goes(s)[0]), '1–8 Å'], [2, format(goes(s)[1]), '0.5–4 Å'], [null, `${goesClass(goes(s)[0])}, ${(s.goesT / 1e6).toFixed(1)} MK`, '']]), label: 'GOES fluxes' });
     const parts = [['free energy of the field spent', 1, s => start.free - s.free], ['motion', 2, s => s.kinetic - start.kinetic], ['heat gained', 3, s => s.thermal - start.thermal], ['work against gravity', 4, s => s.lifted - start.lifted]].filter(([, , f]) => history.every(s => Number.isFinite(f(s)))), eTop = Math.max(...history.flatMap(s => parts.map(p => p[2](s)))), eLow = Math.min(0, ...history.flatMap(s => parts.map(p => p[2](s))));
     const energyChart = chart({ x, y: { min: eLow * 1.05, max: eTop * 1.05, ticks: ticks(eTop), format: v => format(v, 2), label: 'erg' }, series: parts.map(([name, slot, f]) => ({ name, slot, points: history.map(s => [s.time, f(s)]) })), hover: hoverAt(s => parts.map(([name, slot, f]) => [slot, format(f(s)), name])), label: 'energies' });
-    const fluxTop = cutLoose ? Math.max(1e18, ...cutLoose.flux.map(f => f[1])) : 0, fluxChart = cutLoose ? chart({ x, y: { min: 0, max: fluxTop * 1.05, ticks: ticks(fluxTop), format: v => format(v, 2), label: 'flux, Mx' }, series: [{ name: 'reconnected', slot: 1, points: cutLoose.flux.map(f => [f[0], f[1]]), dots: true }, { name: 'opened', slot: 2, points: cutLoose.flux.map(f => [f[0], f[2]]), dots: true }], hover: { columns: cutLoose.flux.map(f => ({ x: f[0], rows: [[null, `t = ${f[0]} s`, ''], [1, format(f[1]), 'reconnected, Mx'], [2, format(f[2]), 'opened, Mx']] })) }, label: 'the reconnected flux' }) : '';
+    const fluxTop = cutLoose ? Math.max(1e18, ...cutLoose.flux.flatMap(f => [f[1], f[2]])) : 0, fluxChart = cutLoose ? chart({ x, y: { min: 0, max: fluxTop * 1.05, ticks: ticks(fluxTop), format: v => format(v, 2), label: 'flux, Mx' }, series: [{ name: 'reconnected', slot: 1, points: cutLoose.flux.map(f => [f[0], f[1]]), dots: true }, { name: 'opened', slot: 2, points: cutLoose.flux.map(f => [f[0], f[2]]), dots: true }], hover: { columns: cutLoose.flux.map(f => ({ x: f[0], rows: [[null, `t = ${f[0]} s`, ''], [1, format(f[1]), 'reconnected, Mx'], [2, format(f[2]), 'opened, Mx']] })) }, label: 'the reconnected flux' }) : '';
     const tTop = Math.max(...history.map(s => s.Tmax)) / 1e6, tempChart = chart({ x, y: { min: 0, max: tTop * 1.05, ticks: ticks(tTop), format: v => String(v), label: 'temperature, MK' }, series: [{ name: 'hottest', slot: 1, points: history.map(s => [s.time, s.Tmax / 1e6]) }, { name: 'GOES ratio', slot: 2, points: history.map(s => [s.time, s.goesT / 1e6]) }], hover: hoverAt(s => [[1, (s.Tmax / 1e6).toFixed(1), 'hottest, MK'], [2, (s.goesT / 1e6).toFixed(1), 'GOES ratio, MK'], [null, format(s.em), 'emission measure over 5 MK, cm⁻³']]), label: 'temperatures' });
 
     // the pictures at six times from the release on
@@ -118,15 +125,16 @@ export const eruptionReport = run => {
     if (cutLoose) {
         const { points, reach: r, Bz } = grid.net, zoom = 5, image = Buffer.alloc(3 * (points * zoom) ** 2), top = Math.max(...Bz.map(Math.abs));
         for (let j = 0; j < points; j++) for (let i = 0; i < points; i++) { const q = j * points + i, g = 128 + 110 * Math.sign(Bz[q]) * Math.min(1, Math.abs(Bz[q]) / (0.6 * top)) ** 0.6, rgb = Number.isNaN(cutLoose.when[q]) ? [g, g, g] : mix(viridis, cutLoose.when[q] / until); for (let b = 0; b < zoom; b++) for (let a = 0; a < zoom; a++) for (let c = 0; c < 3; c++) image[3 * (((points - 1 - j) * zoom + b) * points * zoom + i * zoom + a) + c] = rgb[c]; }
-        ribbons = figure('Where it reconnected', `The photosphere, ${(2 * r).toFixed(0)} Mm across, gray by its field; colored from violet (at the start) to yellow (at ${until.toFixed(0)} s) by when the lines that leave the positive field first ended elsewhere: more than ${far.toFixed(0)} Mm away or out of the box. The photosphere holds the feet of the lines, so only reconnection can move their far ends`, `<img class="view" alt="" src="${dataUri(png(points * zoom, points * zoom, image))}">`);
+        ribbons = figure('Where it reconnected', `The photosphere, ${(2 * r).toFixed(0)} Mm across, gray by its field; colored from violet (at the start) to yellow (at ${until.toFixed(0)} s) by when the lines that leave the positive field first came down elsewhere on it, more than ${far.toFixed(0)} Mm from where they did. The photosphere holds the feet of the lines, so only reconnection can move them there; lines that only left the box do not count`, `<img class="view" alt="" src="${dataUri(png(points * zoom, points * zoom, image))}">`);
     }
     const best = history.reduce((a, b) => b.ejecta.kinetic > a.ejecta.kinetic ? b : a), after = smoothed.filter(t => t[0] >= 0), v = Math.max(...after.map(t => t[1])), span = 20, gain = after.map(t => { const from = after.find(q => q[0] >= t[0] - span); return t[0] >= span ? (t[1] - from[1]) / (t[0] - from[0]) : 0; }); // over 20 s
+    const rise = history.map(s => { const from = history.findLast(q => q.time <= s.time - 20); return from && from.time >= 0 && from.axis && s.axis ? (s.axis - from.axis) / (s.time - from.time) * 1e3 : null; }).filter(q => q !== null); // (the axis: the highest place over the middle where the field across it turns)
     const rows = [
-        ['Speed of the top of the rope', `${v.toFixed(0)} km/s at most`], ['Its acceleration', `${Math.max(...gain).toFixed(1)} km/s² at most, over 20 s`],
+        ['Speed of the plasma that began at the top of the rope\'s axis', `${v.toFixed(0)} km/s at most`], ['Speed of the axis itself', rise.length ? `${Math.max(...rise).toFixed(0)} km/s at most, over 20 s` : '—'], ['Acceleration of that plasma', `${Math.max(...gain).toFixed(1)} km/s² at most, over 20 s`],
         ['Ejecta (rising faster than 100 km/s above the start)', `${format(best.ejecta.mass, 2)} g at ${best.ejecta.speed.toFixed(0)} km/s, ${format(best.ejecta.kinetic, 2)} erg`],
         ['Free energy of the field', `${format(start.free, 3)} erg, of which ${(100 * (1 - last.free / start.free)).toFixed(0)}% spent by ${until.toFixed(0)} s`],
         ['Soft X-rays (continuum only)', `${goesClass(goes(peak)[0])} at ${peak.time.toFixed(0)} s, ${(peak.goesT / 1e6).toFixed(1)} MK by the ratio of the channels`],
-        ['Reconnected flux', cutLoose ? `${format(cutLoose.flux.at(-1)[1], 2)} Mx, of which ${format(cutLoose.flux.at(-1)[2], 2)} opened` : '—'],
+        ['Reconnected flux of one sign (twice that for both together)', cutLoose ? `${format(cutLoose.flux.at(-1)[1], 2)} Mx; the lines of ${format(cutLoose.flux.at(-1)[2], 2)} have left the box` : '—'],
     ];
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const body = `<header><h1>The eruption of a flux rope</h1><p>A flux rope of Titov &amp; Démoulin (1999), its top at ${grid.rope.apex} Mm, held down by two spots ${(2 * grid.rope.L).toFixed(0)} Mm apart, too close
@@ -134,9 +142,9 @@ export const eruptionReport = run => {
         ${figure('In numbers', '', table)}
         ${figure('The field', 'Lines from the same places of the photosphere at six times: the core of the rope (orange), its inside (yellow) and outside (teal), the arcade over it (gray), over the magnetogram', `<div class="panels">${scenes.join('')}</div>`)}
         ${figure('Its light', 'The same view: plasma around 1.6 MK (gold, as the 193 Å band of AIA) and around 11 MK (blue, as the hot line of the 131 Å band), summed along the line of sight, logarithmic; the responses are plain Gaussians in log T', `<div class="panels">${lights.join('')}</div>`)}
-        <div class="pair">${figure('Height', 'The plasma that began at the top of the rope\'s magnetic axis', heightChart)}${figure('Speed', 'Of the same plasma', speedChart)}
+        <div class="pair">${figure('Height', `The plasma that began at the top of the rope's magnetic axis${turned.length ? ', and the axis itself: the highest place over the middle where the field across it turns' : ''}`, `${legend([['line s1', 'the plasma'], ...(turned.length ? [['line s2', 'the axis']] : [])])}${heightChart}`)}${figure('Speed', 'Of that plasma', speedChart)}
         ${figure('GOES', 'The two channels at Earth from thermal free-free emission of the whole box', `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}${figure('Temperatures', 'The hottest plasma and what the ratio of the channels gives', `${legend([['line s1', 'hottest'], ['line s2', 'GOES ratio']])}${tempChart}`)}
-        ${figure('Energies', 'What the field has spent beyond the spots\' own energy, and where it went', `${legend(parts.map(([name, slot]) => [`line s${slot}`, name]))}${energyChart}`)}${cutLoose ? figure('Reconnected flux', 'The flux of the positive photosphere whose lines end elsewhere than at the start, and of these the lines that have left the box', `${legend([['line s1', 'reconnected'], ['line s2', 'opened']])}${fluxChart}`) : ''}</div>
+        ${figure('Energies', 'What the field has spent beyond the spots\' own energy, and where it went', `${legend(parts.map(([name, slot]) => [`line s${slot}`, name]))}${energyChart}`)}${cutLoose ? figure('Reconnected flux', 'The flux of the positive photosphere whose lines come down elsewhere on it than at the start, or did before they left the box; and the flux of all the lines that have left it', `${legend([['line s1', 'reconnected'], ['line s2', 'has left the box']])}${fluxChart}`) : ''}</div>
         ${ribbons}
         ${figure('Temperature across the rope', `The plane across the middle, ${(2 * reach).toFixed(0)} × ${up.toFixed(0)} Mm; log₁₀ T from 5.5 (black) to 7.5 (white)`, `<div class="panels">${acrossT.join('')}</div>`)}
         ${figure('Density across the rope', 'The same plane; log₁₀ n from 7 (violet) to 11 (yellow), cm⁻³', `<div class="panels">${acrossN.join('')}</div>`)}`;

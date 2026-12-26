@@ -156,22 +156,24 @@ let apart = 0;
 for (let i = 0; i < 64; i++) for (const q of [1, 2]) apart = Math.max(apart, Math.abs(varying.cpu.value(varying.cpu.cb[q], i) - varying.gpu.value(varying.gpu.cb[q], i)));
 console.log(`  resistivity varying in space, 64 cells, t = 2: B within ${apart.toExponential(1)} of JS`);
 
-// the flare of stage 5e in a small box for 3 s, all its physics at once: gravity, a photosphere below and an open top, the trigger
-// and the anomalous resistivity, conduction along the field in adaptive RKL2 stages, radiation and the heating that holds the
-// atmosphere
-const cfg = JSON.parse(readFileSync('config.json', 'utf8')).flare, box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, trigger: { ...cfg.trigger, height: 40 } };
-const fu = flare(box).u, small = await pair(() => flare(box).m, 3 / fu.time), [fa, fb] = [small.cpu, small.gpu].map(m => flareMeasure(m, fu));
+// the flare of stage 5e in a small box for 3 s, its physics at once: gravity, a photosphere below and an open top, the trigger,
+// conduction along the field in adaptive RKL2 stages, radiation and the heating that holds the atmosphere, the rows above 51.2 Mm
+// widening. The anomalous resistivity takes over where the trigger ends, long after that; it is tried by itself on a quarter of the
+// cells, the trigger over at once and the threshold low enough for it to reconnect
+const cfg = JSON.parse(readFileSync('config.json', 'utf8')).flare, box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, reach: 70, growth: 0.05, trigger: { ...cfg.trigger, height: 58 } }; // (the trigger among the widening rows, so that they are tried)
+const drift = { ...box, cells: [32, 64], trigger: { ...box.trigger, until: 1e-3 }, anomalous: { ...cfg.anomalous, threshold: 1 } };
+const fu = flare(box).u, small = await pair(() => flare(box).m, 3 / fu.time), switched = await pair(() => flare(drift).m, 3 / fu.time), [fa, fb, da, db] = [small.cpu, small.gpu, switched.cpu, switched.gpu].map(m => flareMeasure(m, fu, 3));
 let hotter = 0, faster = 0;
-for (let j = 0; j < 128; j++) for (let i = 0; i < 64; i++) {
+for (let j = 0; j < small.cpu.n[1]; j++) for (let i = 0; i < 64; i++) {
     hotter = Math.max(hotter, Math.abs(small.cpu.value(small.cpu.pr, i, j) / small.cpu.value(small.cpu.rho, i, j) - small.gpu.value(small.gpu.pr, i, j) / small.gpu.value(small.gpu.rho, i, j)));
     faster = Math.max(faster, Math.abs(small.cpu.value(small.cpu.vel[0], i, j) - small.gpu.value(small.gpu.vel[0], i, j)), Math.abs(small.cpu.value(small.cpu.vel[1], i, j) - small.gpu.value(small.gpu.vel[1], i, j)));
 }
-console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm, 3 s: T_max ${(fb.Tmax / 1e6).toFixed(3)} MK against ${(fa.Tmax / 1e6).toFixed(3)}, reconnected flux ${fb.flux.toExponential(3)} against ${fa.flux.toExponential(3)} Mx/cm, ` +
-    `T within ${(hotter * fu.temperature / 1e6).toFixed(4)} MK and v within ${(faster * fu.velocity / 1e5).toFixed(2)} km/s of JS; ${small.run.seconds.toFixed(1)} s against ${small.cpuSeconds.toFixed(0)} s in JS`);
+console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] - 128} rows more up to 70, 3 s: T_max ${(fb.Tmax / 1e6).toFixed(3)} MK against ${(fa.Tmax / 1e6).toFixed(3)}, reconnected flux ${fb.flux.toExponential(3)} against ${fa.flux.toExponential(3)} Mx/cm, ` +
+    `T within ${(hotter * fu.temperature / 1e6).toFixed(4)} MK and v within ${(faster * fu.velocity / 1e5).toFixed(2)} km/s of JS; ${small.run.seconds.toFixed(1)} s against ${small.cpuSeconds.toFixed(0)} s in JS; by the anomalous resistivity alone, on 32×64: ${db.flux.toExponential(3)} against ${da.flux.toExponential(3)} Mx/cm, η up to ${db.eta.toExponential(3)} against ${da.eta.toExponential(3)} cm²/s`);
 
 // TRAC along a column (the flare above runs it in a plane): the flare's atmosphere on 256 cells for 20 s, saturated conduction
 {
-    const atm = flare({ ...cfg, cells: [4, 256] }, { relax: false }), au = atm.u, rows = 256, height = cfg.height * 1e8 / au.length;
+    const atm = flare({ ...cfg, reach: 0, cells: [4, 256] }, { relax: false }), au = atm.u, rows = 256, height = cfg.height * 1e8 / au.length;
     const col = await pair(() => {
         const m = mhd({ cells: [rows], extent: [height], eos: atm.eos, boundary: [['linetied', 'open']], gravity: [-cfg.gravity * au.length / au.velocity ** 2, 0, 0],
             radiation: { units: au, floor: cfg.chromosphere.temperature, heating: { profile: atm.heating, axis: 0 } },

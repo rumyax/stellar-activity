@@ -6,7 +6,7 @@ import { axisHeight, eruption, measure, middleLine } from './eruption.js';
 import { goesClass } from './flare.js';
 import { follower } from './lines3d.js';
 import { mhdDevice } from './mhd-device.js';
-import { restore } from './state.js';
+import { quickest, restore } from './state.js';
 
 // Stage 5g: the eruption of a flux rope in 3D (eruption.js) on the GPU, `npm run eruption [-- config.json]`. The plasma at the
 // top of the rope is followed every `sample` seconds; every `every` seconds up to `until` come the measures of eruption.js, the
@@ -126,14 +126,8 @@ try {
     console.log(`  ${error.message}`);
     const broken = await device.pull({ wreck: true });
     // where cells hold no matter or no numbers, or else the cells that hold the step down the most, and the state itself for a closer look
-    const first = broken.first.map(([i, j, k]) => [middles[0][i], middles[1][j], middles[2][k]]), quickest = [];
-    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-        const c = m.at(gx + i, gy + j, gz + k), at = [middles[0][i], middles[1][j], middles[2][k]];
-        if (arrays.some(a => !Number.isFinite(a[c]))) continue;
-        const b2 = m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2, wave = Math.sqrt((m.eos.gamma * m.pr[c] + b2) / m.rho[c]), rate = Math.max(...[0, 1, 2].map(d => (Math.abs(m.vel[d][c]) + wave) / m.wide[d][m.g[d] + [i, j, k][d]]));
-        if (quickest.length < 8 || rate > quickest.at(-1).rate) { quickest.push({ rate, at, n: m.rho[c] * u.n0, T: m.pr[c] / m.rho[c] * u.temperature, v: [0, 1, 2].map(d => m.vel[d][c] * u.velocity / 1e5), B: Math.sqrt(b2) * u.field }); quickest.sort((a, b) => b.rate - a.rate); quickest.length = Math.min(quickest.length, 8); }
-    }
-    writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: broken.count, box: broken.box, first, quickest }, null, 1));
+    const place = ([i, j, k]) => [middles[0][i], middles[1][j], middles[2][k]];
+    writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: broken.count, box: broken.box, first: broken.first.map(place), quickest: quickest(m, u).map(({ cell, ...rest }) => ({ at: place(cell), ...rest })) }, null, 1));
     whole('failure.bin');
     process.exitCode = 1;
 }

@@ -86,11 +86,11 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `units.js` | code units from a length, a density, a temperature and the helium per hydrogen nucleus | `units` |
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
-| `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with | `restore` |
+| `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with; the cells that hold the step of a broken run down | `restore`, `quickest` |
 | `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
 | `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0` |
 | `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids and resistivities, and their page | `gemReport`, `writeReport`, `references` |
-| `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the anomalous resistivity; what a run measures (X and O points, the reconnected flux, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
+| `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the anomalous resistivity, on equal cells and widening rows above them; what a run measures (X and O points, the reconnected flux, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
 | `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
 | `prominence2d.js` | the prominence in 2.5D set up on the MHD core after Xia, Chen & Keppens (2012): the sheared arcade of Low (1977), the atmosphere with helium, the heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure` |
 | `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
@@ -135,9 +135,9 @@ from the center out, `face[]` the outer face of each cell) and returns:
 ## Maps (`sphere.js`)
 
 A map is a typed array of nTheta × nPhi values at the centers of a uniform grid in colatitude θ (rows from the north pole) and
-longitude φ (columns from 0 to 2π, eastward with the rotation). `sample(map, θ, φ)` interpolates bilinearly, periodic in φ.
-The grid of the transport models of stage 1 will be chosen there (the polar cells of a uniform grid limit an explicit diffusion
-step 10⁴-fold).
+longitude φ (columns from 0 to 2π, eastward with the rotation). `sample(map, θ, φ)` interpolates bilinearly, periodic in φ. The
+transport of stage 1 works on the same grid, by a scheme that its narrow polar cells do not hold down (they would limit an
+explicit step of diffusion 10⁴-fold).
 
 ## Views (`render.js`)
 
@@ -311,16 +311,16 @@ gas: `eos.js` gives p(ρ, e), e(ρ, p), c_s²(ρ, p) and T(ρ, p), in JS and as 
 
 ### The order of the scheme
 
-Up to stage 5 the states on the faces came from lines under the MC limiter, with SSP-RK2 and two ghost cells; `limiter: 'mc'` (or
-`'vanLeer'`) still gives that, but for the flux of the energy (below), the first order around cells that a stage would empty and,
-in 3D, a step bounded over all axes together as well. What a scheme smears off a field comes from the jumps it leaves between the
-two sides of each face, and lines leave h³/4 times the third derivative of a smooth field: a force-free field that turns by θ a
-cell lost a quarter of θ⁴ of its energy with each cell it crossed, and one at rest as much with each cell that an Alfvén wave
-crosses. Now each variable on each side of a face comes from a polynomial of the fourth degree over five cells, (2a − 13b + 47c +
-27d − 3e)/60, under the monotonicity-preserving bounds of Suresh & Huynh (1997, MP5); the jump is h⁵/30 times the fifth
-derivative. In gravity the pressure is taken as its departure from the discrete balance carried out from the cell over those five,
-so an atmosphere stays at rest to round-off as before. On unequal cells the polynomial goes from cell to cell as if they were
-equal.
+Until 25 December 2026 the states on the faces came from lines under the MC limiter, with SSP-RK2 and two ghost cells; `limiter:
+'mc'` (or `'vanLeer'`) still gives that, but for the flux of the energy (below), the first order around cells that a stage would
+empty and, in 3D, a step bounded over all axes together as well. What a scheme smears off a field comes from the jumps it leaves
+between the two sides of each face, and lines leave h³/4 times the third derivative of a smooth field: a force-free field that
+turns by θ a cell lost a quarter of θ⁴ of its energy with each cell it crossed, and one at rest as much with each cell that an
+Alfvén wave crosses. Now each variable on each side of a face comes from a polynomial of the fourth degree over five cells, (2a −
+13b + 47c + 27d − 3e)/60, under the monotonicity-preserving bounds of Suresh & Huynh (1997, MP5); the jump is h⁵/30 times the
+fifth derivative. In gravity the pressure is taken as its departure from the discrete balance carried out from the cell over those
+five, so an atmosphere stays at rest to round-off as before. On unequal cells the polynomial goes from cell to cell as if they
+were equal.
 
 | | by lines | by quartics |
 |---|---|---|
@@ -368,7 +368,12 @@ What was tried on the way, all on the same problems:
   1.2%). The ν that counts is the sum over the axes: a dense ball carried along a diagonal, faster than the waves of the gas
   around it, still left that gas up to 41% too thin, until the step was held so that the flow by itself crosses no more than 0.7
   of a cell over all the axes together. With that the gas keeps its density within 0.2%, by balls of 30 to 1000 times its own at
-  Mach 1.1 to 22.
+  Mach 1.1 to 22. And at a minimum the bounds take a smooth extremum for granted: beside a cell a tenth as dense as its neighbors
+  they allowed a face fifteen times denser than the cell. At the foot of a flare, in gas drifting at 10 km/s, such a cell lost its
+  mass through that face at a steady rate, however little was left; it was empty within a second, and the run on 1024² broke down
+  at 138 s. So the density and the pressure on a face are at most 2.86 times those of the cell, as much as the bound of 1.86
+  allows where the profile is monotonic. In ragged gas, each cell between a thousandth and one, drifting slowly at one pressure,
+  the thinnest cell had fallen to between 0.14 and 0.0008 of its density; now it keeps 0.95 of it.
 - *Time.* SSP-RK2 feeds the waves that the quartics no longer damp: a field carried across the grid gained energy. The SSP-RK3 of
   four halves of a step (Kraaijevanger 1991; Spiteri & Ruuth 2002) keeps a monotonic profile monotonic at twice the step of the
   common one of three whole ones (in the linear theory it bears 1.74 cells in 1D against 1.43). A signal may cross 0.7 of a cell a
@@ -377,13 +382,13 @@ What was tried on the way, all on the same problems:
   pressure that is too much heat behind them.
 - *The EMFs on the edges.* The upwind constrained transport of Mignone & Del Zanna (2021), with a reconstruction of its own to the
   edges, changed none of the numbers above by more than a tenth, so Gardiner & Stone's EMFs stayed.
-- *Thin cells beside dense ones.* On the face between them a high order sees much of the dense one's density, and a flow through it
-  can carry more out of the thin one than there is: clumps a hundred times denser than what they fly through broke every run
+- *Thin cells beside dense ones.* On the face between them a high order sees much of the dense one's density, and a flow through
+  it can carry more out of the thin one than there is: clumps a hundred times denser than what they fly through broke every run
   within a few steps. And in flows faster than the waves a cell could lose all its heat, which the floor of the pressure hid. So a
-  stage whose fluxes would take more than three quarters of its mass or of its pressure out of a cell works the fluxes on all faces
-  of that cell out again from the means of the cells (Lemaster & Stone 2009; AthenaK has it too, for cells that would come out
-  negative). In the standard tests this never happens; runs with clumps a thousand times denser than what they fly through need it
-  for some hundreds of cells and go through.
+  stage whose fluxes would take more than three quarters of its mass or of its pressure out of a cell works the fluxes on all
+  faces of that cell out again from the means of the cells (Lemaster & Stone 2009; AthenaK has it too, for cells that would come
+  out negative). In the standard tests this never happens; the test with clumps a thousand times denser than what they fly through
+  needs it 48 times in 259 steps of 2304 cells and goes through.
 
 Where flows converge on a cell, the slope of the normal velocity moves its faces inward, at v against its middle, while HLLD lets
 the cell's total pressure P = p + b_t²/2 move them outward at (P − P*)/(ρ(v + c_f)) at most (P* the pressure around it, c_f the
@@ -523,9 +528,17 @@ from outside, faster and faster, up to 2900 km/s, until the last cells were empt
 angles (`open.straight`) the plasmoid goes out. With the field copied but nothing let in the run goes on, but the plasmoid hangs
 on at the top, its field pressed to 117 G. Neither end lets out what rises slowly: of a flux rope in balance carried up at 0.3 of
 its Alfvén speed 64% of the energy of its field in the plane is still there after three times as long as it needs, with a straight
-field 86%; at its Alfvén speed it leaves whole through both, as does one twenty times denser than the gas around it. The
-eruption's top copies the field, for the rope comes to it at some 900 km/s: 80 and 110 s after that all of the plasma at the top
-moves out.
+field 86%; at its Alfvén speed it leaves whole through both, as does one twenty times denser than the gas around it. The rope of
+the eruption comes to its top, which copies the field, at 850–1000 km/s, where the Alfvén speed in it is 3000–5000. So it slows
+down there: a minute after its arrival, on 1 Mm, the plasma within 60 Mm of the middle rises at 770 km/s at 340 Mm and at 430 in
+the last cells. It goes on moving out, over 96–100% of the top at the end of the runs, but what they give for later than the
+arrival is not the eruption's alone.
+
+And a top at 100 Mm is too near for the flare, whatever its kind. The jet from the X point reaches it at 60 s, the plasma it
+leaves behind draws more in from the sides, and the news comes down at the Alfvén speed: from 75 s on, when the X point stands
+22–36 Mm below the top, the flux reconnected 20–30% faster on 256² to 1024² than under a top at 200 or 300 Mm. So above its equal
+cells the box goes on in cells that widen upward (`reach`, `growth`): 300 Mm in all take 18–47% more rows on 2048² to 512², and
+keep the top out of the first 150 s. What a run measures it measures below 100 Mm, as before, but for the X points and the flux.
 
 Added for the flares (stage 5e): a boundary may differ at the two ends of an axis (`[low, high]`); besides `hydrostatic` two more
 kinds continue the atmosphere in balance through the ghosts: `linetied`, a photosphere the plasma sticks to (all of the velocity
@@ -658,12 +671,14 @@ a column of the same cells, on a grid whose cells are fine about the rope and fi
 `eruption-run.js` runs it on the GPU, the friction acting before t = 0, and writes at each output the measures, the density and
 the temperature of the whole box in a byte each (log scales, deflated) and the lines of the field from fixed places of the
 photosphere, so that the pictures can be drawn anew from any side without the run. Every few outputs it follows the lines from a
-grid of the positive photosphere to their other ends. The feet of the lines are tied, so an end can only move, or leave the box,
-by reconnection: that gives the reconnected flux, and where on the photosphere it stands, without a guess about ribbons.
-`lines3d.js` traces by RK4 with steps of half the local cell, the background from its formula and the rest by trilinear
-interpolation (a circle of a line current closes to 10⁻⁴ of its radius). `scene.js` draws: lines as tubes lit from above with a
-depth buffer, at twice the size and averaged down; the light of the plasma by stepping along the ray of each pixel through
-emissivities interpolated between the cells.
+grid of the positive photosphere to their other ends. The feet of the lines are tied, so only reconnection can set the far end of
+one down elsewhere on the photosphere: that gives the reconnected flux, and where on the photosphere it stands, without a guess
+about ribbons. (The sides and the top hold nothing: a line may leave through them, and its end slide along them, by itself. Until
+December 2026 such lines were counted too, and made the flux by the end of a run half as large again.) `lines3d.js` traces by RK4
+with steps of half the local cell, the background from its formula and the rest by trilinear interpolation (a circle of a line
+current closes to 10⁻⁴ of its radius). `scene.js` draws: lines as tubes lit from above with a depth buffer, at twice the size and
+averaged down; the light of the plasma by stepping along the ray of each pixel through emissivities interpolated between the
+cells.
 
 ## Runs
 
@@ -673,13 +688,13 @@ Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.htm
 for `friction`, `config.json`, `history.json`, `report.html`, `friction.mp4`, `state.bin`; for `prominence`, `config.json`,
 `history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
 `frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`,
-`report.html`, `flare.mp4` (and `failure.json` if the state goes non-finite); for `prominence2d` the same with
-`prominence2d.mp4`; for `rope`, `config.json`, `runs.jsonl` (a line a rope), `report.html`; for `eruption`, `config.json`,
-`grid.json`, `history.json`, `track.csv`, `frames/`, `ends/`, `state.bin` with `state.json`, `report.html`, `eruption.mp4` (and,
-if it breaks, `failure.json` with the cells that held the step down and `failure.bin`, the state then). A surface run steps a
-day at a time: it advances the field, draws the regions emerging in that day and puts them in with their spots, records the
-measures (binned into months), every 9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and
-maxima, and the frames of the videos, which go straight into ffmpeg without files.
+`report.html`, `flare.mp4`; for `prominence2d` the same with `prominence2d.mp4`; for `rope`, `config.json`, `runs.jsonl` (a line a
+rope), `report.html`; for `eruption`, `config.json`, `grid.json`, `history.json`, `track.csv`, `frames/`, `ends/`, `state.bin`
+with `state.json`, `report.html`, `eruption.mp4`. A `flare`, `prominence2d` or `eruption` that breaks down leaves `failure.json`,
+with the cells that held its step down, and `failure.bin`, the state then. A surface run steps a day at a time: it advances the
+field, draws the regions emerging in that day and puts them in with their spots, records the measures (binned into months), every
+9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
+which go straight into ffmpeg without files.
 
 ## The benchmarks (`bench/`)
 

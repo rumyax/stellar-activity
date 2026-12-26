@@ -85,12 +85,12 @@ about as they would under a full load of our own:
 
 Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4):
 
-| Run | Here | Rented |
+| Run | The laptop | Rented |
 |---|---|---|
 | surface, an 11-year cycle | minutes | — |
 | magnetofriction | 32 × 96 × 256: ~45 min a simulated year on the integrated GPU (measured); 48 × 160 × 512: ~15 h | 4090: 48 × 160 × 512, 15 min and $0.22 a year (measured) |
 | 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
-| 2.5D flare or prominence | hours to a night | — |
+| 2.5D flare or prominence | on the integrated GPU a prominence on 384 × 256 cells in 33 min (measured), a flare on 512 × 754 in ~75 | 4090: a flare on 2048 × 2422, ~4 h, $3.6; a prominence on 1536 × 1024, ~2 h (measured) |
 | 3D eruption with a flare, a 100 Mm box | 128³ (0.8 Mm cells): ~1 h on the GPU, ~8 h on the CPU | 4090: 384³, $1–7; H100: 512³, $25–45; 8 × H100: 1024³, $400–750 |
 | global coronal MHD | coarse: 64 × 128 × 256 (17 Mm cells), an episode of a few days in ~2–3 h on the GPU | H100: 128 × 256 × 512, a rotation of the star for $12–50 |
 
@@ -166,7 +166,7 @@ Each stage ends with a report checked against observations or the literature.
    99–100% resistive. Two published resistive runs reconnect faster (0.49–0.54 at t = 30); ours at η = 0.01 follows that of
    Landinez & Lora-Clavijo (2024) through t = 30 and that of Nazarov et al. (2026) to t ≈ 20, so their schemes most likely
    add about as much resistivity again as η. The peak rate grows as η^0.43 from 0.0025 to 0.005, near
-   Sweet–Parker's η^½. All seven runs take 8.5 min on the integrated GPU (53 ns a cell-step); (e) the standard flare in
+   Sweet–Parker's η^½. All seven runs took 8.5 min on the integrated GPU then, by lines (21 by quartics); (e) the standard flare in
    2.5D after Ruan, Xia & Keppens (2020), without their electron beams (done 2026-12-22): a line-tied photosphere and an
    open top, resistivity per cell (a trigger, then an anomalous part), GOES from free-free emission. On 2048² cells (49 km,
    2.2 h on a rented RTX 4090) the hottest plasma reaches 33 MK (Yokoyama & Shibata: 35), the loops 1.3·10¹⁰ cm⁻³ at a GOES
@@ -205,9 +205,14 @@ Each stage ends with a report checked against observations or the literature.
    for the ropes that the grid had worn down, the order of the scheme was raised in both cores (done 2026-12-25): the states on
    the faces from quartics over five cells instead of lines, the time by SSP-RK3 in four stages. What turns smoothly within 32
    cells now loses a hundred times less of its energy to the grid. And the energy of the field was tied to the EMFs that move it,
-   for at the edge of a rope more heat had come out than the field had lost ([architecture.md](architecture.md)). The flare on
-   512², run again, reconnects 23% more flux in its 150 s than it did by lines on 512² or 2048²: the agreement of those two grids
-   was not yet convergence.
+   for at the edge of a rope more heat had come out than the field had lost ([architecture.md](architecture.md)). On a rented RTX
+   4090 (7.3 hours, $6.53; done 2026-12-26) the ropes, the eruption and the flare then ran again. The ropes let go within 3% of
+   where those of Chen et al. do. The eruption changes little from 2 to 1 Mm: the plasma from the top of the rope rises at
+   1580–1600 km/s, the mass thrown out (3.1·10¹⁵ g), its energy (9.0·10³⁰ erg) and the reconnected flux change by up to 8%, the
+   soft X-rays by a third (C1.2). The flare reconnects at 0.05–0.06 B₀v_A on 512², 1024² and 2048² alike, once its open top stands
+   at 300 Mm and not at 100, where it had made the flux reconnect 20–30% faster; it is the grid that reconnects, and a resistivity
+   that rules the sheet is still to come. On 1024² the flare also brought one more flaw of the core to light, mended in both
+   cores: a thin cell that drained through its faces until it was empty ([architecture.md](architecture.md)).
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

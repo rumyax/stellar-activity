@@ -16,10 +16,10 @@ to green (a turn or more), open ones in blue and orange by polarity.*
 
 **Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. The MHD core of stage 5 (JS and WGSL, with
 gravity, radiation, conduction and resistivity, a pluggable equation of state) passes the standard tests and the GEM reconnection
-challenge. It runs the 2.5D standard flare on 2048² cells with TRAC (a C flare whose temperatures and loops match Ruan et al.
-2020); the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on 1536 ×
-1024; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.9·10¹⁵ g whose rope rises at 1200 km/s, with a C2
-flare under it. The global dynamic corona (stage 6) comes next.
+challenge. It runs the 2.5D standard flare on 2048² cells with TRAC (a C flare that reconnects at 0.05 of B₀v_A, its soft X-rays
+as hot as those of Ruan et al. 2020); the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and
+thermal instability, on 1536 × 1024; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.1·10¹⁵ g whose top
+rises at 1600 km/s, with a C1 flare under it. The global dynamic corona (stage 6) comes next.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
 the MHD; ffmpeg for the videos. Each stage below ends with its commands; `npm run checks` and `npm run checks:gpu` test the
@@ -504,9 +504,10 @@ stage will run on — in units with p_B = B²/2:
   kept divergence-free to round-off by constrained transport with the upwinded edge EMFs of Gardiner & Stone (2005), the side of
   each weighted as Athena++ does, SSP-RK3 in time. The same EMFs carry the energy of the field, and its jump across a face never
   runs against the difference between the cells there: else cells at the edge of a flux rope overheat while their neighbors lose
-  nearly all their heat. Through stage 5 the core worked by lines under the MC limiter and SSP-RK2 instead (`limiter: 'mc'`); a
-  smooth field at rest or carried along now loses 90 to 190 times less of its energy to the grid on 32 cells, one with sharp edges
-  two to three times less. The scheme as a whole stays of the second order.
+  nearly all their heat. Until 25 December 2026 the core worked by lines under the MC limiter and SSP-RK2 instead (`limiter: 'mc'`
+  gives the lines still); so were made the results marked "by lines" below and the whole table of the prominence. A smooth field
+  at rest or carried along now loses 90 to 190 times less of its energy to the grid on 32 cells, one with sharp edges two to three
+  times less. The scheme as a whole stays of the second order.
 - A potential field that does not change, that of the sunspots under a corona, can be split off (Tanaka 1994): the core then
   holds and moves only what is added to it, and the errors of its steep slopes push and heat nothing.
 - The internal energy is what the total leaves after the magnetic and the kinetic, except where these hold many times more (the
@@ -535,7 +536,8 @@ stage will run on — in units with p_B = B²/2:
 | Circularly polarized Alfvén wave after a period | at 30° in 2D on 32 × 16 off by 5.6·10⁻⁵ (by lines 3.7·10⁻³), orders 3.7 and 2.3 on 16 × 8 to 64 × 32; along (1, 1, 1) in 3D order 2.0 | along (1, 1, 1) on 16³, 32³ and 64³ orders 2.0 and 2.1 |
 | Flux ropes in balance on 32² cells, at rest for five of the times in which an Alfvén wave crosses the box / carried obliquely for two: energy lost | 0.012% / 0.019% (by lines 2.3% / 2.0%) | |
 | The edge of a flux rope at rest, narrower than a cell, β 4·10⁻⁴: what the field loses there, found as heat and motion | 101% on 48² (207% by quartics without the two rules that keep its energy with it, docs/architecture.md) | |
-| Cold clumps a thousand times denser than what they fly through, at up to twelve times its speed of sound | the runs go through; the mass kept to 10⁻¹⁵, the first order needed 213 times in 261 steps of 2304 cells; beside a ball a hundred times denser, carried with the gas along a diagonal, the gas keeps its density | needed as often as in JS; ρ within 1.2·10⁻⁵ of it after 7 steps |
+| Cold clumps a thousand times denser than what they fly through, at up to twelve times its speed of sound | the runs go through; the mass kept to 10⁻¹⁵, the first order needed 48 times in 259 steps of 2304 cells; beside a ball a hundred times denser, carried with the gas along a diagonal, the gas keeps its density | needed as often as in JS; ρ within 1.2·10⁻⁵ of it after 7 steps |
+| Ragged gas at one pressure, each cell between a thousandth and one, drifting slowly: the density of the thinnest cell | keeps 95% of it (between 14% and 0.08% without the bound on the faces beside a minimum, docs/architecture.md) | |
 | Field loop of Gardiner & Stone (2005) after t = 2 | 83% of its magnetic energy on 64 × 32 (by lines 61%) | 128 × 64: the same energy as JS to 5 digits |
 | Orszag–Tang vortex at t = 0.5 | mass, momentum, energy kept to 10⁻¹³; point symmetry to 3·10⁻¹⁴ | 128²: ρ within 10⁻⁵ on average, 9·10⁻⁴ in the worst cell; 1–2 s against 80–120 s in JS, with other runs on the machine |
 | An atmosphere of 8 scale heights (β 0.003 at its top) after 5 sound times | at rest to 10⁻¹⁴ | to 3·10⁻⁶ |
@@ -544,6 +546,7 @@ stage will run on — in units with p_B = B²/2:
 | A static corona at β = 0.02 beside a 30 MK band (RKL2 at 128 stages), ~1450 steps | | the temperature kept to 2·10⁻¹⁶ |
 | Saturated conduction from 20 MK into a cold layer: steps aware of saturation against steps four times shorter | within 4·10⁻³ dex | |
 | The flare's atmosphere as a column with TRAC, 100 s (512 cells) / 20 s (256) | moves by 2.2% at most | T within 8·10⁻⁵ dex of JS |
+| The same atmosphere under gravity alone, 256 equal rows and above them 72 that widen up to 200 Mm, 100 s | at rest to 2·10⁻¹³ km/s | |
 | An open top at 10 MK that lets heat out above 5 MK, 10 s | 5.01 MK (7.31 without) | 5.01 MK, within 2·10⁻³ dex |
 | A flux rope in balance carried out through an open top at its Alfvén speed, the field copied there or leaving it straight | after twice the time it needs nothing of its field is left behind (0.00% of the energy) | |
 | Resistive decay of a force-free field over an e-folding time | within 0.07% (16 and 64 cells); energy kept to 10⁻¹⁵ | within 0.12% (32); energy to 2·10⁻⁸ |
@@ -612,21 +615,23 @@ npm run gem
 run again from its files: `node src/gem-report.js runs/<start>-gem`. Needs Chrome with WebGPU on Vulkan (docs/running.md).
 
 ***The standard flare in 2.5D*** (`npm run flare`), set up as Ruan, Xia & Keppens (2020) set theirs, after Yokoyama & Shibata
-(2001): a vertical force-free current sheet, B_y = B₀ tanh(x/w) and B_z = B₀/cosh(x/w) with B₀ = 35 G and w = 1.5 Mm, in a box of
-100 × 100 Mm, tied to the photosphere at the bottom, open at the top, open at the sides. Below 2.543 Mm an isothermal chromosphere
-at 10⁴ K; above it a corona that a constant conductive flux F_c = 1.2·10⁶ erg cm⁻² s⁻¹ down to the transition region shapes, T =
-(3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}, 3.3·10⁹ cm⁻³ at 10 Mm (β ≈ 0.02), in the discrete hydrostatic balance of the core.
-Gravity; Spitzer conduction along the field (κ₀ = 8·10⁻⁷, unsaturated as theirs; saturated as a variant) with TRAC along every
-field line, so that the transition region spreads over several cells; optically thin losses; a heating that holds the corona row
-by row, none in the transition region and the chromosphere, which the conductive flux from above and the losses' floor hold; the
-atmosphere relaxed for 60 s as a column of the same cells before the flare; and at the open top, where hotter than 5 MK, the
+(2001): a vertical force-free current sheet, B_y = B₀ tanh(x/w) and B_z = B₀/cosh(x/w) with B₀ = 35 G and w = 1.5 Mm, in a box 100
+Mm wide, tied to the photosphere at the bottom. Two things differ from theirs: the sides are open, where theirs let nothing
+through, and the open top is at 300 Mm instead of 100, the cells above 100 Mm widening upward. Below 2.543 Mm an isothermal
+chromosphere at 10⁴ K; above it a corona that a constant conductive flux F_c = 1.2·10⁶ erg cm⁻² s⁻¹ down to the transition region
+shapes, T = (3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}, 3.3·10⁹ cm⁻³ at 10 Mm (β ≈ 0.02), in the discrete hydrostatic balance of
+the core. Gravity; Spitzer conduction along the field (κ₀ = 8·10⁻⁷, unsaturated as theirs; saturated as a variant) with TRAC along
+every field line, so that the transition region spreads over several cells; optically thin losses; a heating that holds the corona
+row by row, none in the transition region and the chromosphere, which the conductive flux from above and the losses' floor hold;
+the atmosphere relaxed for 60 s as a column of the same cells before the flare; and at the open top, where hotter than 5 MK, the
 temperature falling off over 20 Mm into the boundary, as Ruan et al. let the jet's heat out. Reconnection starts from a blob of
-resistivity at 50 Mm (6.4·10¹⁴ cm² s⁻¹ within 2.4 Mm, for 31 s) and goes on by an anomalous resistivity that the current density
-switches on (α (v_d/v_c − 1) above the drift speed v_c, at most 1.3·10¹⁵ cm² s⁻¹). `flare.js` measures, as the run goes, the
-reconnected flux through the principal X point, the plasmoids (the O points of the flux function along the sheet), the outflows,
-the evaporation (upflows faster than 50 km/s in plasma over 2 MK between 3 and 15 Mm, more than 1 Mm from the sheet: the fastest
-and the mass-weighted mean), the density of the loops over 5 MK, the emission measure over temperature (DEM) and the two GOES
-channels, from the thermal free-free emission of the box taken 100 Mm deep along the sheet, as Druett et al. (2024) take theirs.
+resistivity at 50 Mm (6.4·10¹⁴ cm² s⁻¹ within 2.4 Mm, for 31 s) and goes on by itself, with an anomalous resistivity that the
+current density switches on (α (v_d/v_c − 1) above the drift speed v_c, at most 1.3·10¹⁵ cm² s⁻¹, falling off over 10 Mm from the
+blob's height). `flare.js` measures, as the run goes, the reconnected flux through the principal X point, the plasmoids (the O
+points of the flux function along the sheet) and, below 100 Mm, the outflows, the evaporation (upflows faster than 50 km/s in
+plasma over 2 MK between 3 and 15 Mm, more than 1 Mm from the sheet: the fastest and the mass-weighted mean), the density of the
+loops over 5 MK, the emission measure over temperature (DEM) and the two GOES channels, from the thermal free-free emission of the
+box taken 100 Mm deep along the sheet, as Druett et al. (2024) take theirs.
 
 ![The standard flare at 150 s on 2048² cells: the temperature (left) and the density (right) around the current sheet, with the field lines](docs/images/flare.png)
 
@@ -634,77 +639,89 @@ channels, from the thermal free-free emission of the box taken 100 Mm deep along
 black to 50 MK in white) and the density (right, from 3·10⁸ cm⁻³ in dark blue to 3·10¹¹ in yellow), the field lines in white.
 Plasmoids ride the sheet above; below, the reconnected loops fill with plasma evaporated from the chromosphere.*
 
-| | 2048² (49 km), by lines | 512² (195 km), by lines | 512² by quartics: the default now | 2048² by lines without TRAC, earlier heating | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
-|---|---|---|---|---|---|---|
-| Hottest plasma below the X point | 30.6 MK | 30.4 MK | 35.3 MK | 32.7 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 36 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³, L = 63 Mm |
-| Temperature of the GOES ratio | 17.5 MK at most, 15.9 at 150 s | 17.5 and 16.4 MK | 19.4 and 16.0 MK | 17.9 and 14.6 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
-| Reconnection outflows, up / down | 2670 / 2360 km/s | 2800 / 2370 km/s | 2720 / 2330 km/s | 2650 / 2380 km/s | up to 1600 km/s | |
-| Reconnection rate after 60 s | 0.053 B₀v_A | 0.056 | 0.068 | 0.048 | | 0.01–0.1 |
-| Evaporation, fastest / mass-weighted | 825 / 285 km/s | 706 / 282 km/s | 774 / 285 km/s | 874 / 256 km/s | ~500 km/s at ~10¹⁰ cm⁻³ | blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009) |
-| Loops over 5 MK | 1.9·10¹⁰ cm⁻³ | 1.9·10¹⁰ cm⁻³ | 1.7·10¹⁰ cm⁻³ | 1.3·10¹⁰ cm⁻³ | ~10¹⁰ cm⁻³ | 10¹⁰–10¹¹ cm⁻³ in flare loops |
-| GOES 1–8 Å (continuum only) | B1.1 at 50 s, C1.5 at 100 s, C6.6 at 150 s and rising | B1.1, C1.7, C7.1 | B1.7, C2.8, C8.8 | B1.2, C1.1, C3.5 | | Druett et al. (2024): B1.5–M2.3 for B₀ = 20–65 G |
-| Plasmoids along the sheet | up to 19 | up to 14 | up to 18 | up to 15 | | Druett et al. (2024): in the stronger flares |
-| Anomalous resistivity | up to 4.4·10¹² cm² s⁻¹ over ~1.3 Mm² | barely switches on | barely switches on | up to 3.6·10¹² over ~1.2 Mm² | | |
+| Cells below 100 Mm | 2048² (49 km) | 1024² (98 km) | 512² (195 km), the default | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
+|---|---|---|---|---|---|
+| Reconnected flux by 60, 125, 150 s, 10¹⁰ Mx cm⁻¹ | 1.39, 3.88, 4.82 | 1.47, 4.05, 5.04 | 1.45, 3.88, 4.88 | | |
+| Mean rate of reconnection over 60–125 s | 0.053 B₀v_A | 0.055 | 0.052 | | 0.01–0.1 |
+| Hottest plasma below the X point | 39 MK | 36 MK | 39 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 37 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³ and L = 69 Mm, the median height of the X point on 2048² |
+| Temperature of the GOES ratio, at most and at 150 s | 18.4, 15.3 MK | 18.9, 16.5 MK | 18.8, 17.6 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
+| Reconnection outflows, up / down | 2570 / 2390 km/s | 2690 / 2550 km/s | 2680 / 2250 km/s | up to 1600 km/s | |
+| Evaporation, fastest / mass-weighted | 855 / 295 km/s | 1020 / 313 km/s | 730 / 288 km/s | ~500 km/s at ~10¹⁰ cm⁻³ | blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009) |
+| Loops over 5 MK, at most | 2.1·10¹⁰ cm⁻³ | 1.8·10¹⁰ cm⁻³ | 1.9·10¹⁰ cm⁻³ | ~10¹⁰ cm⁻³ | 10¹⁰–10¹¹ cm⁻³ in flare loops |
+| GOES 1–8 Å (continuum only) at 50, 100, 150 s | B1.3, C1.7, C6.3 | B1.5, C2.1, C8.0 | B1.6, C3.0, C7.5 | | Druett et al. (2024): B1.5–M2.3 for B₀ = 20–65 G |
+| Plasmoids along the sheet | up to 24 | up to 20 | up to 17 | | Druett et al. (2024): in the stronger flares |
 
-- By lines 512² and 2048² agree on the temperatures, outflows, loops and GOES class at 150 s within 8%, on the fastest evaporation
-  within 14% and on the reconnected flux within 2% (4.83·10¹⁰ against 4.76·10¹⁰ Mx cm⁻¹), though only the finer grid thins the
-  sheet enough to switch the anomalous resistivity on (its threshold suits cells of ~50 km).
-- That was not yet convergence. By quartics the same flare on 512² has reconnected 10% more flux than 2048² by lines at 60 s and
-  23% more at 150 s (5.87·10¹⁰), its X point is at 98 Mm by then instead of 82, and its soft X-rays are half as strong again on
-  average. In all of these runs the grid does most of the reconnecting (on 2048² the anomalous resistivity can account for a tenth
-  of the rate at most), and by quartics a sheet that has thinned to the size of the cells opens faster: without resistivity the
-  GEM problem above reconnects five times faster at its peak than it did by lines (0.45 by t = 33 instead of 0.23). On 256² by
-  quartics the flux at 150 s is 6.15·10¹⁰, so it comes down by some 5% as the cells are halved; where it settles, runs by quartics
-  on finer grids will have to show.
-- Against Ruan et al., with the same setup and no electron beams: the hottest plasma below the X point (30.6 against 30 MK), the
-  temperature of the soft X-rays (15.9–17.5 against 17 MK) and the loops' density agree; our outflows run at and above the Alfvén
-  speed of the inflow (2030 km/s), faster than theirs; our fastest evaporation is faster, its mass-weighted mean slower. Yokoyama
-  & Shibata's law (with the median height of the X point as L) gives the hottest plasma within 15%.
-- 35 G makes a C flare for 100 Mm of depth (C6.6 at 150 s, still rising as the reconnection runs on), between Druett et al.'s
-  B1.5 at 20 G and M2.3 at 65 G.
-- What the finer grid showed, fixed in both cores and checked: the super steps of conduction carried the total energy, and in
-  single precision their rounding — of magnetic energy fifty times the thermal at β = 0.02 — cooled arcs of the corona to 10⁴ K
-  behind every wave from the plasmoids (`checks:gpu` now holds a static corona under 128 stages); a heating that balanced
-  every row, the transition region's and the chromosphere's too, stayed behind in them (a thousand times the coronal rate) as
-  soon as the transition region moved, and boiled the low corona off within ~100 s even with no flare, so the heating now holds
-  the corona only and TRAC spreads the transition region (a column of 2048 cells then holds 150 s); and with saturated
-  conduction the upward jet piled 70 MK of plasma against the open top until it let the heat out as Ruan et al.'s does.
-  (256 RKL2 stages a step broke down under the evaporation while the background still drifted; 128 hold.)
-- The runs on 2048² predate two more fixes of the core: a single cold cell at rest on the grid between two flows swallowed them
-  both, and at β ~ 0.01 all that the grid smeared off the field went into the gas as heat. The runs on 512² have both. The first
-  hardly touches the flare. With the second 512² by lines comes nearer to 2048²: over 30–150 s nearer than either of two runs with
-  the total energy alone in nine measures of eleven (the flux off by 4% on average against 6 and 8%, the magnetic energy lost by
-  3% against 10%, the soft X-rays by 4% against 10 and 12%, the kinetic energy by 15% against 26 and 32%), level in the downward
-  outflow, farther in the fastest evaporation (17% against 11 and 14%). Part of that may be chance, for after a minute the
-  plasmoids make any two runs differ. At 60 s, where those two are still alike to 0.5%, the flux falls 8% short of 2048² instead
-  of 10% and the kinetic energy 22% instead of 28%, while the heat gained is 15–18% over in all three.
+- What can be averaged changes little with the cells. Once the sheet tears, its plasmoids make any two runs differ: four on 512²
+  whose triggers differ by about a percent in radius have reconnected 1.42–1.51·10¹⁰ Mx cm⁻¹ by 60 s and 4.88–5.10 by 150, as
+  flares of C6.2 to C7.5, the X point ending anywhere between 78 and 121 Mm. Two on 1024² give 1.47–1.49 and 5.00–5.04, the one on
+  2048² 1.39 and 4.82, 2% and 1% under the least of the four. The mean rates over 60–125 s agree within the scatter: 0.052–0.057
+  B₀v_A on 512², 0.055 twice on 1024², 0.053 on 2048².
+- It is the grid that reconnects. While the trigger acts, its resistivity gives all of the electric field at the X point; after it
+  the anomalous one gives 3% of it at 40 s and 0.3% at 60 s on 2048², and less on coarser cells, for the drift speed that switches
+  it on is seldom reached, and it dies away above 60 Mm, where most of the X points are. The sheet thins to a few cells and tears
+  into plasmoids, and the rate is that of a tearing sheet, much the same on cells of 390 to 49 km. By lines the tearing starts
+  later, for they smear more (1.19, 1.31 and 1.32·10¹⁰ Mx cm⁻¹ by 60 s on 512², 1024² and 2048²), and then the flux goes on up to
+  a seventh slower (under a top at 200 Mm at 0.058, 0.051 and 0.048 B₀v_A on 256², 512² and 1024², by quartics at 0.061, 0.059 and
+  0.053). A sheet ruled by a resistivity reconnects at about 0.02 once it tears, however small the resistivity (Loureiro et al.
+  2012); fast reconnection at large, observed and computed, goes at 0.1 or below (Cassak, Liu & Shay 2017). The rate here lies
+  between them, but it follows from no physics below the size of the cells.
+- The top mattered more than the cells. The box used to end at 100 Mm, as theirs does. The jet from the X point comes to that
+  height at 60 s, and from 75 s on the flux reconnected 20–30% faster than under a top at 200 or 300 Mm (by quartics on 256² to
+  1024²; 4–19% by lines): an open top lets the jet out, but not as the corona above it would, and by quartics the X point stood
+  22–36 Mm below it at 75 s and had come up to it by 120–150. The jet reaches 300 Mm just before 120 s, and the news of that top
+  does not come back within the 150 s.
+- The sides come in late. By 100–120 s a third of what has reconnected at the height of the X point has come in through the open
+  sides, and over the last 50 s the flux goes on at 0.055 B₀v_A with them, at 0.050 between walls, as Ruan et al. have them, and
+  at 0.062 in a box twice as wide (means of four, three and three runs on 512²): the field beside the sheet thins out as the flux
+  of the box is used up. Theirs slows down more, by a half between 70 and 110 s (read off their Fig. 4, where it is the flux that
+  the footpoints sweep). Walls alone do not slow our flare down so much; why theirs slows down is an open question. Where one
+  measures matters, too: at a fixed place, 8 Mm beside the sheet at 70 or 90 Mm, the inflow of flux halves by 100–120 s in all of
+  these runs, while the flux through the X point goes on.
+- Against Ruan et al., with no electron beams: the temperature of the soft X-rays (15–19 against 17 MK) agrees and the density of
+  the loops within a factor of two; the hottest plasma below the X point has 36–42 MK, in the jet that comes down from it, where
+  they give 30 below the termination shock; our outflows run at and above the Alfvén speed of the inflow (2030 km/s), faster than
+  theirs; our fastest evaporation is faster, its mass-weighted mean slower. Yokoyama & Shibata's law (with the median height of
+  the X point as L) gives the hottest plasma within 13%.
+- 35 G makes a C flare for 100 Mm of depth (C6.3 on 2048² at 150 s, still rising as the reconnection runs on), between Druett et
+  al.'s B1.5 at 20 G and M2.3 at 65 G.
 - With TRAC more of the chromosphere comes up into the loops, as unresolved transition regions are known to hold it back (Bradshaw
-  & Cargill 2013): on 2048² the loops get 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reaches C6.6 at 150 s instead of C3.5.
-  The run without TRAC also had the earlier heating, in every row, the transition region's too, scaled by (n/n₀)², from an
-  unrelaxed start, so part of the difference may be the heating's.
-- Saturated conduction (a variant, `conduction.saturation`) keeps the reconnected plasma much hotter, up to 60 MK below the X
-  point and 23 MK in the GOES ratio by 100 s on 512², lifts the X point (90 Mm against 62) and takes three times the steps:
-  between 20 and 60 MK the electrons' mean free path exceeds the sheet, so the truth lies between the two.
+  & Cargill 2013): by lines on 2048², under a top at 100 Mm, the loops got 1.9·10¹⁰ cm⁻³ instead of 1.3·10¹⁰ and the flare reached
+  C6.6 at 150 s instead of C3.5. The run without TRAC also had a heating in every row, the transition region's too, scaled by
+  (n/n₀)², from an unrelaxed start, so part of the difference may be the heating's.
+- Saturated conduction (a variant, `conduction.saturation`), tried by lines on 512² under a top at 100 Mm, keeps the reconnected
+  plasma much hotter, up to 60 MK below the X point and 23 MK in the GOES ratio by 100 s, lifts the X point (90 Mm at 100 s
+  against 66–71) and takes three times the steps: between 20 and 60 MK the electrons' mean free path exceeds the sheet, so the
+  truth lies between the two.
+- What the finer grids brought to light is mended in both cores and checked. The super steps of conduction carried the total
+  energy, and in single precision their rounding, of magnetic energy fifty times the thermal at β = 0.02, cooled arcs of the
+  corona to 10⁴ K behind every wave from the plasmoids. A heating that balanced every row, the transition region's and the
+  chromosphere's too, stayed behind in them, a thousand times the coronal rate, as soon as the transition region moved, and boiled
+  the low corona off within ~100 s even with no flare; now the heating holds the corona only and TRAC spreads the transition
+  region. And by quartics a single thin cell at the foot of the sheet drained through its faces until it was empty and the run on
+  1024² broke down at 138 s; a face now holds at most 2.86 times what its cell does
+  ([docs/architecture.md](docs/architecture.md)).
 
-***Limits of the flare*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): no electron beams (Ruan et
-al. found conduction alone evaporates the chromosphere too); GOES from the continuum only, a lower bound (the DEM kept at every
-output lets an instrument's full response be applied later); uniform gravity, an isothermal chromosphere of fully ionized
-hydrogen, the losses of Klimchuk, Patsourakos & Cargill (2008); the threshold of the anomalous resistivity depends on the grid;
-the jets still raise passing peaks of ~40 MK at the open top, and by quartics the X point has risen almost to it by 150 s; 150 s
-only, the gradual phase out of reach of the cost of conduction; 2.5D, so the plasmoids are islands, not flux ropes.
+***Limits of the flare*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): the grid sets the rate of
+the reconnection, as above; no electron beams (Ruan et al. found conduction alone evaporates the chromosphere too); GOES from the
+continuum only, a lower bound (the DEM kept at every output lets an instrument's full response be applied later); uniform gravity,
+an isothermal chromosphere of fully ionized hydrogen, the losses of Klimchuk, Patsourakos & Cargill (2008); 150 s only, the
+gradual phase out of reach of the cost of conduction (and a longer run needs a higher top still); 2.5D, so the plasmoids are
+islands, not flux ropes.
 
-***`config.json`, `flare`:*** `cells`, `width`, `height` (Mm); `field` B₀ (G), `sheet` w (Mm); `chromosphere` — `temperature` (K),
-`top`, `smoothing` (Mm); `corona` — `flux` F_c (erg cm⁻² s⁻¹), `base` T_tr (K), `density` (cm⁻³) `at` a height (Mm); `conduction`
-— `coefficient` κ₀, `saturation`, `stages` (the most RKL2 stages a step), `trac`; `gravity` (cm s⁻²); `heating` — `from` (K): the
-starting temperature from which up the rows are heated; `relax` (s): how long the column relaxes before the flare; `top` — `above`
-(K), `scale` (Mm): the hot open top, `straight`: the field leaves it at right angles; `trigger` — `eta` (code units), `height`,
-`radius` (Mm), `until` (s); `anomalous` — `coefficient` α, `threshold` v_c, `max` (code units), `scale` (Mm, the Gaussian in
-height); `depth` along the sheet for GOES (Mm); `until`, `every` (s); `save` — the state every so many outputs.
+***`config.json`, `flare`:*** `cells` — across the box and up to `height`; `width`, `height` (Mm); `reach` (Mm) — the top of the
+box, above `height` in rows that widen by `growth` of the way up (without `reach` the box ends at `height`); `sides` — open
+("outflow", the default) or walls ("wall"); `field` B₀ (G), `sheet` w (Mm); `chromosphere` — `temperature` (K), `top`, `smoothing`
+(Mm); `corona` — `flux` F_c (erg cm⁻² s⁻¹), `base` T_tr (K), `density` (cm⁻³) `at` a height (Mm); `conduction` — `coefficient` κ₀,
+`saturation`, `stages` (the most RKL2 stages a step), `trac`; `gravity` (cm s⁻²); `heating` — `from` (K): the starting temperature
+from which up the rows are heated; `relax` (s): how long the column relaxes before the flare; `top` — `above` (K), `scale` (Mm):
+the hot open top, `straight`: the field leaves it at right angles; `trigger` — `eta` (code units), `height`, `radius` (Mm),
+`until` (s); `anomalous` — `coefficient` α, `threshold` v_c, `max` (code units), `scale` (Mm, the Gaussian in height); `depth`
+along the sheet for GOES (Mm); `until`, `every` (s); `save` — the state every so many outputs.
 
 ***A run*** goes into `runs/<start>-flare/`: `config.json`; `history.json` (at each output the measures above, the energies, the
-resistivity and its area, and the work done so far); `frames.bin` (log T, log n and A_z at most 512 × 512, float32);
-`state.bin` with `state.json` (the last snapshot, the one before as `state-previous.bin`); `report.html`; `flare.mp4`. A run
-whose state goes non-finite stops and writes where in `failure.json`.
+resistivity and its area, and the work done so far); `frames.bin` (log T, log n and A_z at most 512 × 512, float32); `state.bin`
+with `state.json` (the last snapshot, the one before as `state-previous.bin`); `report.html`; `flare.mp4`. A run that breaks down
+writes where in `failure.json`, with the cells that held its step down, and the state in `failure.bin`.
 
 ***How to use:***
 ```bash
@@ -717,9 +734,10 @@ npm run flare -- --resume runs/<start>-flare --until 200
 node src/flare-report.js runs/<start>-flare
 ```
 
-The default 512² takes 43 minutes on the laptop's integrated GPU beside other runs. The 2048² run (`cells` [2048, 2048], `every`
-2.5, `save` 8) took 2.3 hours on a rented RTX 4090 ($2.2, docs/running.md); conduction holds its step at ~1.1 ms once the loops
-are hot.
+The default 512² should take ~75 minutes on the laptop's integrated GPU beside other runs (reckoned from 43 for a box without the
+rows above 100 Mm). Past 150 s the open top at 300 Mm begins to be felt: raise `reach` for longer runs. The 2048² run (`cells`
+[2048, 2048], `every` 2.5, `save` 8) took 5 hours on a rented RTX 4090, the first 1.6 of them beside other runs (docs/running.md);
+conduction holds its step at 0.5–1 ms once the loops are hot.
 
 ***The prominence in 2.5D*** (`npm run prominence2d`), set up as Xia, Chen & Keppens (2012) set theirs: a sheared arcade over a
 photospheric neutral line, the nonlinear force-free field of Low (1977) with B₀ = 4 G and the shear μ = 0.95 (at 20 Mm the field
@@ -885,104 +903,119 @@ current ring over the photosphere (its center the depth d under it, its minor ra
 middle), times in Alfvén times τ_A over h. The cells are h/32 about the rope (theirs h/50), 2.3 million in all; each rope is
 followed for 80 τ_A.
 
-| Rope (by lines, on h/32) | Leaves at L up to, not at | Chen et al. |
-|---|---|---|
-| d 0.1, a 0.55 | 1.3625, 1.375 | 1.36, 1.37 |
-| d 0.222, a 0.55 | 1.375, 1.3875 | 1.40, 1.411 |
-| d 0.375, a 0.55 | 1.375, 1.3875 | 1.40, 1.4125 |
-| d 0.1, a 0.75, settled under friction first | 1.2875, 1.30 | 1.26, 1.27 |
-| the same, let go at once, as all the others | 1.375, 1.3875 | 1.26, 1.27 |
-| d 0.222, a 0.55, a field along the rope as strong as the spots' | 0.75 and beyond | 0.572, 0.576 |
+| Rope (on cells of h/32) | Leaves at L up to, not at | By lines | Chen et al. |
+|---|---|---|---|
+| d 0.1, a 0.55 | 1.35, 1.3625 | 1.3625, 1.375 | 1.36, 1.37 |
+| d 0.222, a 0.55 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.411 |
+| d 0.375, a 0.55 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.4125 |
+| d 0.1, a 0.75, settled under friction first | 1.275, 1.2875 | 1.2875, 1.30 | 1.26, 1.27 |
+| the same, let go at once, as all the others | 1.3625, 1.375 | 1.375, 1.3875 | 1.26, 1.27 |
+| d 0.222, a 0.55, a field along it from outside as strong as the spots' | 0.75, the largest tried | 0.75, the largest tried | 0.572, 0.576 |
 
-- The thinner ropes let go within 2% of where theirs do. The formulas of the rope are an equilibrium only for a thin one; the
+- The thinner ropes let go within 3% of where theirs do. The formulas of the rope are an equilibrium only for a thin one; the
   thick one (a = 0.75) starts with a jolt and overshoots, and what becomes of it hangs on what damps the jolt. Their scheme has a
   viscosity and smooths the velocity a little at every step, this one does neither, so here the rope flies over the barrier at
-  which theirs turns back. With a friction of 0.1 per τ_A throughout it follows theirs for the first 20 τ_A, within 0.15 h at L =
-  1.22 and at 1.30; let settle for 12 τ_A under a stronger one, it lets go 2% beyond their threshold. By quartics, on cells of
-  h/16 and let go at once, it leaves at L = 1.325 and not at 1.35.
-- With a field along the rope as strong as the spots' own we differ in earnest: theirs stays at any L over 0.576, ours leaves at
-  0.75, slowly at first. Such a rope lies on the photosphere, held by the field lines that dip under it, and can leave only if
-  these reconnect. Their scheme does not smear the field at all; here the grid does, and lets the lines reconnect: by lines on
-  cells of h/16, h/24 and h/32 the rope passes 2.5 h at 25, 36 and 48 τ_A, the later the finer the cells, and by quartics on h/16
-  at 29 (one rope tried): the sheet under it, two cells thick, reconnects by quartics as it does by lines. So for ropes that must
-  reconnect to rise the threshold found here is not that of ideal MHD. The rope of the eruption below has no such field.
-- The cells count for more here than in anything before. By lines on h/16 a rope with a = 0.55 (d = 0.1) fell back at L = 1.2, far
-  inside the unstable range, for the grid smeared its current, and left on h/32; by quartics it leaves on h/16 too, passing 2.5 h
-  at 18 τ_A. A thin rope that is held sinks for the same reason, to 0.2 h under its start in 56–76 τ_A.
+  which theirs turns back. With a friction of 0.1 per τ_A throughout it follows theirs for the first 20 τ_A, within 0.17 h at L =
+  1.22 and 0.15 h at 1.30, but later creeps off at 1.30, where theirs stays; let settle for 12 τ_A under a friction five times as
+  strong, it lets go 1% beyond their threshold.
+- With a field along the rope from outside as strong as the spots' own we differ in earnest: theirs stays at any L over 0.576,
+  ours leaves at 0.75, slowly at first. Such a rope lies on the photosphere, held by the field lines that dip under it, and can
+  leave only if these reconnect. Their scheme does not smear the field at all; here the grid lets the lines reconnect, in a sheet
+  under the rope two cells thick: on cells of h/16, h/24 and h/32 the rope passes 2.5 h at 29, 37 and 47 τ_A, the later the finer
+  the cells, and the order of the scheme does not matter (by lines 25, 36 and 48). So for ropes that must reconnect to rise the
+  threshold found here is not that of ideal MHD. The rope of the eruption below has no such field; the one along it is its own.
+- By lines on h/16 a rope with a = 0.55 (d = 0.1) fell back at L = 1.2, far inside the unstable range, for the grid smeared its
+  current; by quartics it leaves on h/16 too, passing 2.5 h at 18 τ_A. The thick rope let go at once leaves on h/16 up to L =
+  1.325 instead of 1.3625.
+- A rope that is held does not stand still here, as theirs does for hundreds of τ_A, but sinks: the thin one (d 0.1, a 0.55) at L
+  = 1.4 is 0.2 h under its start after 22, 40 and 52 τ_A on cells of h/16, h/24 and h/32. The finer the cells the later, so it is
+  the grid's doing. But it is not the smearing of the rope's current: the quartics smear a smooth one a hundred times less than
+  the lines and the sharp edge of the rope two to three times less, and yet they hold the rope no longer (by lines it took 62 τ_A
+  on h/32). Nor is it a wave, for with a friction that damps every one it sinks as well, in 77. Most likely the grid reconnects
+  the field in the thin sheets at the edge of the rope and under it.
 
 ***The eruption of a flux rope in 3D*** (`npm run eruption`): the same kind of rope in a real corona. Its axis arches 40 Mm over
 the photosphere (d = 0.375, a = 0.55 of that), its feet 106 Mm apart, between two spots 80 Mm apart (L = 1), well inside the range
 in which it lets go (above). The spots' field is 20 G at the top of the rope, the whole 81 G there, most of it along the rope; on
-the photosphere it is 350 G at most, and 5.4·10²¹ Mx go out and as much in: a small region, a third of the flux of the lesser ones
-that flare ((28–64)·10²¹ Mx, both signs together, in the middle three fifths; Kazachenko et al. 2017). Around it stands the
-atmosphere of the flare above: a chromosphere of 10⁴ K up to 2.5 Mm, a corona under a constant conductive flux with 10⁹ cm⁻³ at 10
-Mm (4·10⁸ at the top of the rope, where the Alfvén speed is 8900 km/s), heated in its rows by what they radiate; gravity that
-falls with the height, Spitzer conduction with its flux saturated and TRAC cell by cell, optically thin losses. The box is 400 Mm
-on each side, on 186 × 212 × 187 cells, 1 Mm wide about the rope and 0.3 Mm high in the low atmosphere; the photosphere holds the
-feet of the lines, the sides and the top are open. The rope settles under friction for 30 s; at t = 0 it is let go, and nothing
-pushes it.
+the photosphere it is 350 G at most, and 5.4·10²¹ Mx go out and as much in: a small region, little more than a third of the flux
+of the lesser ones that flare ((28–64)·10²¹ Mx, both signs together, in the middle three fifths; Kazachenko et al. 2017). Around
+it stands the atmosphere of the flare above: a chromosphere of 10⁴ K up to 2.5 Mm, a corona under a constant conductive flux with
+10⁹ cm⁻³ at 10 Mm (4·10⁸ at the top of the rope, where the Alfvén speed is 8600 km/s), heated in its rows by what they radiate;
+gravity that falls with the height, Spitzer conduction with its flux saturated and TRAC cell by cell, optically thin losses. The
+box is 400 Mm on each side, on 186 × 212 × 187 cells, 1 Mm wide about the rope and 0.3 Mm high in the low atmosphere; the
+photosphere holds the feet of the lines, the sides and the top are open. The rope settles under friction for 30 s; at t = 0 it is
+let go, and nothing pushes it.
 
-![The eruption of the flux rope on 1 Mm cells at 0, 220 and 330 s: its field lines over the magnetogram (top) and the light of the plasma (bottom)](docs/images/eruption.png)
+![The eruption of the flux rope on 1 Mm cells at 0, 210 and 290 s: its field lines over the magnetogram (top) and the light of the plasma (bottom)](docs/images/eruption.png)
 
-*The eruption at 0, 220 and 330 s, the top of the rope at 45, 113 and 242 Mm. Top: field lines from the same places of the
-photosphere, the core of the rope in orange, its inside in yellow, its outside in teal, the arcade over it in gray. Bottom: the
-light of the plasma from the same side, gold around 1.6 MK, blue around 11 MK, white where both are bright: a sigmoid with hooks
-about the feet of the rope, the vertical sheet that reconnects over it, the arcade it leaves.*
+*The eruption at 0, 210 and 290 s, the axis of the rope at 44, 96 and 191 Mm, the plasma that began at its top at 45, 112 and 242
+(by 290 s the upper part of the rope is out of the picture). Top: field lines from the same places of the photosphere, the core of
+the rope in orange, its inside in yellow, its outside in teal, the arcade over it in gray. Bottom: the light of the plasma from
+the same side, gold around 1.6 MK, blue around 11 MK, white where both are bright: a sigmoid with hooks about the feet of the
+rope, then the arcade that the reconnection leaves and, high above it, the dense core of the ejecta. The sheet between the two, at
+50–60 MK, is too hot for either color.*
 
-| | 1 Mm (7.4 million cells), by lines | 2 Mm (1.2 million), by lines | 3 Mm (0.5 million), by lines | 3 Mm, by quartics: the default now | The Sun |
+| | 1 Mm (7.4 million cells) | 2 Mm (1.2 million) | 3 Mm (0.5 million), the default | 1 Mm, by lines | The Sun |
 |---|---|---|---|---|---|
-| The top of the rope from 150 to 300 Mm | 1220 km/s | 1110 km/s | 990 km/s | 1280 km/s | |
-| Its acceleration, at most over 20 s / over 150 s | 11.7 / 7.0 km/s² | 7.3 / 5.1 | 5.5 / 4.6 | 16.3 / 9.4 | peaks of 0.02–6.8 km/s² (Bein et al. 2011) |
-| Ejecta (rising faster than 100 km/s): mass, kinetic energy | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 4.0·10¹⁵ g, 6.7·10³⁰ erg | 3.8·10¹⁵ g, 6.6·10³⁰ erg | 3.4·10¹⁵ g, 8.3·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 either way (Vourlidas et al. 2010) |
-| Soft X-rays at their peak, the temperature by the ratio of the channels | C2.2 at 480–600 s, 8–9 MK | C1.7 at 510 s, 8.1 MK | C1.5 at 460 s, 8.2 MK | C1.0 at 390 s, 8.9 MK | |
-| Free energy when let go; spent by 450 s, by 600 s | 8.0·10³¹ erg; 27%, 38% | 7.9·10³¹ erg; 31%, 42% | 7.8·10³¹ erg; 33%, 44% | 7.9·10³¹ erg; 39%, 54% | some 30% in large events (Emslie et al. 2012) |
-| Reconnected flux by 600 s, both signs together | 6.7·10²¹ Mx | | | 7.2·10²¹ Mx | (5.4–21)·10²⁰ Mx in the middle three fifths of the flares from C1 up, 1.16·10²² in an X2.2 (Kazachenko et al. 2017) |
-| Spent in the first minute, when little moves yet | 0.35·10³⁰ erg | 1.4·10³⁰ | 3.1·10³⁰ | 1.1·10³⁰ | |
+| The plasma that began at the top of the rope's axis, from 150 to 300 Mm | 1580 km/s | 1600 km/s | 1280 km/s | 1220 km/s | |
+| The axis itself (where the field across it turns) over the same way | 840 km/s | 850 km/s | 940 km/s | 600 km/s | |
+| The acceleration of that plasma, at most over 20 s / over 150 s | 22.8 / 11.3 km/s² | 31.4 / 11.9 | 16.2 / 9.4 | 11.7 / 7.0 | peaks of 0.02–6.8 km/s² (Bein et al. 2011) |
+| Ejecta (rising faster than 100 km/s): mass, kinetic energy | 3.1·10¹⁵ g, 9.0·10³⁰ erg | 3.2·10¹⁵ g, 9.5·10³⁰ erg | 3.4·10¹⁵ g, 8.3·10³⁰ erg | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 either way (Vourlidas et al. 2010) |
+| Soft X-rays at their peak, the temperature by the ratio of the channels | C1.2 at 380 s, 9.0 MK | B8.7 at 370 s, 8.6 MK | C1.0 at 380 s, 9.2 MK | C2.2 at 480–600 s, 8–9 MK | |
+| Free energy when let go; spent by 300 s; by the time that plasma reaches the top of the box | 8.0·10³¹ erg; 19%; 35% at 415 s | 8.0·10³¹ erg; 22%; 39% at 408 s | 7.9·10³¹ erg; 16%; 42% at 478 s | 8.0·10³¹ erg; 11%; 29% at 476 s | some 30% in large events (Emslie et al. 2012) |
+| Reconnected flux by 300 s, by 600 s, both signs together | 3.2, 4.6·10²¹ Mx | 3.4, 4.8·10²¹ | 2.9, 4.8·10²¹ | 2.2, 4.3·10²¹ | (5.4–21)·10²⁰ Mx in the middle three fifths of the flares from C1 up, 1.16·10²² in an X2.2 (Kazachenko et al. 2017) |
+| Spent in the first minute, when little moves yet | 0.16·10³⁰ erg | 0.46·10³⁰ | 1.05·10³⁰ | 0.35·10³⁰ | |
 
-- The runs by lines are older than the scheme of the core described above; the fourth is the first run by the present one, on the
-  same 3 Mm. The resting rope loses a third of what it lost in its first minute, goes half a minute later and two to three times
-  harder, leaves a little faster than by lines on 1 Mm, and throws out less plasma with more energy, while the sheet under it
-  spends more of the free energy. The older runs had a flaw besides: some cells in the rope lost their heat to the scheme. On 1
-  Mm, a minute after the release, 8% of those within 30 Mm of its axis stood below 0.8 MK and 2% below 0.05 MK, where nothing
-  could have cooled them; in the new run, at the same time, none does. The numbers and the picture of the run on 1 Mm are due to
-  be made anew; what follows is about the runs by lines.
+- From 2 to 1 Mm the eruption changes little: the mean speeds by 1%, the mass and the motion of the ejecta and the reconnected
+  flux by up to 8%, the energy that the field has spent by 300 s by 13%, the X-rays by a third, the hardest 20 seconds of the
+  start by a quarter. Several of these go up from 3 to 2 Mm and down again to 1, so only a finer run could show whether they have
+  converged. By lines the same plasma was 23% slower on 1 Mm, and its speed still rose by a tenth with each finer grid. What is
+  lost in the first minute, when the rope hardly moves, falls to a third from 2 to 1 Mm: most likely it is the edge of the rope,
+  which the formula makes sharper than any grid resolves.
+- The run by lines on 1 Mm had another flaw: cells lost their heat to the scheme, and by 300 s 5·10¹⁴ g of cold gas (under 0.2 MK)
+  hung above 12 Mm. By quartics it is 1.5·10¹¹ g on 1 Mm, 8·10¹² on 2 Mm and 3·10¹³ on 3 Mm, where it lies over the outer flanks
+  of the spots and is still the scheme's doing (docs/limits.md).
 - The course is the one the standard picture gives an eruptive flare, here in three dimensions and from the rope's own
-  instability. For two minutes it creeps up, its speed growing e-fold in a minute (100 km/s at 68 s, 400 at 148), then it runs
-  off, 1380 km/s at the most at 290 s. The arcade over it is stretched; its legs come together under the rope in a vertical sheet
-  and reconnect there: below, an arcade of hot loops grows, above, the rope gets new turns. What it throws out has the three parts
-  of the ejections seen in coronagraphs, a front of swept-up plasma, a dark cavity (the rope, at 10⁷ cm⁻³ and less) and a dense
-  core over the sheet.
-- The books balance. By 300 s the field has spent 8.45·10³⁰ erg, and the motion, the heat and the work against gravity together
-  have gained 8.46·10³⁰ (from 240 to 330 s the two agree within 5%); the motion takes a little more than half. Later a part leaves
-  through the top and the sides and a part is radiated, which is not added up: by 450 s a fifth is missing.
-- By lines the mass and the energy of the ejecta come out the same within 3% on cells of 1, 2 and 3 Mm; the speed of the top of
-  the rope still grows by a tenth with each step to finer cells, and the X-rays by an eighth, then a third. What the grid smears
-  off the rope before it moves falls with the square of the cells; on 3 Mm it makes the rope glow at A9.6 two minutes after the
-  release, on 1 Mm at less than A0.1.
-- The field of the spots sets nearly everything. On 3 Mm cells by lines, all else the same, 10, 20 and 40 G at the rope give 450,
-  990 and 1740 km/s between 150 and 300 Mm; 1.2·10³⁰, 6.6·10³⁰ and 2.6·10³¹ erg of motion in 2.4, 3.8 and 5.4·10¹⁵ g; and flares
-  of A4.0, C1.5 and M6.2. The speed goes about as the field, for the Alfvén speed sets the pace, the energy of the motion as its
-  square, the soft X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et al. 2024).
-- Against the Sun the ejecta are ordinary, a little heavier and stronger than the mean. The start is harder than that of any of
-  the 95 ejections of Bein et al., who found it the harder the lower and the more compact the source: 7.0 km/s² even over 150 s,
-  against 6.8 at most; at 10 G it is 1.3. The rope here is let go far inside the unstable range, where on the Sun it would come up
-  to the edge of it slowly.
+  instability. For two minutes it creeps up, its speed growing e-fold in 50 s (100 km/s at 72 s, 400 at 142), then it runs off,
+  1870 km/s at the most at 250 s. The plasma that began at the top runs ahead of the rope, whose axis rises half as fast. The
+  arcade over it is stretched; its legs come together under the rope in a vertical sheet and reconnect there: below, an arcade of
+  hot loops grows, above, the rope gets new turns. By 290 s the sheet is at 50–60 MK from 30 to 100 Mm; the law of Yokoyama &
+  Shibata (2001) gives 47 for 4·10⁸ cm⁻³, 40 Mm and the 46 G that the lines reconnected by then have on the photosphere (by lines
+  the sheet stood at 11–12, too cool for that law). What it throws out has the three parts of the ejections seen in coronagraphs,
+  a front of swept-up plasma (at 270 Mm by then, five times as dense as the corona before it), a dark cavity (the rope, at 10⁷
+  cm⁻³ and less) and a dense core over the sheet.
+- The books balance. By 300 s the field has spent 1.50·10³¹ erg, and the motion, the heat and the work against gravity together
+  have gained 1.46·10³¹, 3% less (5% on 2 Mm, 11% on 3 Mm); the motion takes a little more than half. Later a part leaves through
+  the top and the sides and a part is radiated, which is not added up. After that plasma has reached the top of the box, the rope
+  slows down there, for it comes at a fifth to a third of the Alfvén speed in it; about half of what the field still loses goes
+  out through the walls, by the saved states; and the open sides draw gas in. So what is given for later times is not the
+  eruption's alone.
+- The field of the spots sets nearly everything. On 3 Mm cells, all else the same but the time of the settling and the largest
+  Alfvén speed, which go with the field, 10, 20 and 40 G at the rope give 560, 1280 and 2440 km/s between 150 and 300 Mm;
+  1.6·10³⁰, 8.3·10³⁰ and 3.5·10³¹ erg of motion in 2.7, 3.4 and 4.4·10¹⁵ g; and flares of A3.8, C1.0 and M3.6. The speed goes
+  about as the field, for the Alfvén speed sets the pace, the energy of the motion as its square or a little faster, the soft
+  X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et al. 2024).
+- Against the Sun the ejecta are of the stronger kind, twice as heavy as the mean and, by their energy, at the upper edge of the
+  middle two thirds. The start is harder than that of any of the 95 ejections of Bein et al., who found it the harder the lower
+  and the more compact the source: 11.3 km/s² even over 150 s, against 6.8 at most; at 10 G it is 3.4. The rope here is let go far
+  inside the unstable range, where on the Sun it would come up to the edge of it slowly.
 - The flare is weak for what reconnects. The flares from C1 up, nine in ten of them C flares, take (5.4–21)·10²⁰ Mx under their
   ribbons, both signs together, in the middle three fifths (Kazachenko et al. 2017, whose Table 3 prints 10²¹, against its own
-  areas, fields and shares); this one, a C2.2, takes 6.7·10²¹, more than half as much as their X2.2. What differs is the field: 46
-  G on average where the lines have reconnected here, 410–680 G under their ribbons. With twice the field the class is M6.2 at
-  twice the flux, 4 times below their I ∝ Φ^1.5 drawn through that X2.2, not 40 times as at 20 G. So it is an eruption of a quiet
-  region's kind rather than of a group of spots. And three fifths of the region's flux reconnects, against 1–5% on the Sun:
-  nothing is there but the rope and the field right over it.
-- How long the rope settles matters on coarse cells. With the spots at 96 Mm, on 3 Mm cells, a rope that settled for 60 s sank,
-  for the balance it is in is unstable both ways and the grid wears its current down (Török, Kliem & Titov 2004 saw such a rope
+  areas, fields and shares); this one, a C1.2, takes 4.6·10²¹, two fifths of what their X2.2 took. What differs is the field: 55 G
+  on average where the lines have reconnected here, 410–680 G under their ribbons. Their I ∝ Φ^1.5 drawn through that X2.2 would
+  make it some 40 times brighter. On 3 Mm it is 60 times, and with twice the field, M3.6 at twice the flux, only 4 times. So it is
+  an eruption of a quiet region's kind rather than of a group of spots. And two fifths of the region's flux reconnects, against
+  1–5% on the Sun: nothing is there but the rope and the field right over it.
+- How long the rope settles matters on coarse cells. With the spots at 96 Mm, on 3 Mm cells by lines, a rope that settled for 60 s
+  sank, for the balance it is in is unstable both ways and the grid wears the rope down (Török, Kliem & Titov 2004 saw such a rope
   sink by the errors of the grid, too, and rise after a small push). With the spots at 80 Mm and after 30 s it rises by itself, on
   3 Mm cells even when pushed down at 200 km/s.
 
 ***Limits of the eruption*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): the rope is put in by a
 formula, already past its threshold, so nothing is said of what brought it there; two equal spots, everything the same after half
 a turn; the sheet reconnects by the grid alone; no prominence in the rope; a chromosphere of 10⁴ K, fully ionized, on cells of 0.3
-Mm; no electron beams; no wind, no curvature of the Sun, and the ejecta leave the box at 400 Mm.
+Mm; no electron beams; no wind, no curvature of the Sun; and the rope comes to the top of the box, at 400 Mm, after some seven
+minutes and slows down there.
 
 ***`config.json`, `rope`:*** `cases` — each a rope, `depth` d, `radius` a, `guide` B_et/B_ep in heights of the ring's axis, with
 the distances L of the `spots` to try or two `between` which the threshold is looked for, by halves, to `within`, and its own
@@ -1022,9 +1055,9 @@ node src/eruption-report.js runs/<start>-eruption
 ```
 
 The default ropes, five of them on cells of 1/16 of their height, take 32 minutes on the laptop's integrated GPU beside other
-runs, the default eruption, 74 × 82 × 84 cells of 3 Mm, 65–90. The ropes of the table, on cells of 1/32, took 1–6 minutes each on
-a rented RTX 4090, the eruption on 1 Mm cells (`cells` with `rope` 1, `low` 0.3, `growth` 0.05) 57, both with other runs beside
-them; these and all the trials before them came to $2.09 (docs/running.md).
+runs, the default eruption, 74 × 82 × 84 cells of 3 Mm, 65–90. The ropes of the table, on cells of 1/32, took 1.5–10 minutes each
+on a rented RTX 4090, the eruption on 1 Mm cells (`cells` with `rope` 1, `low` 0.3, `growth` 0.05) 2.9 hours, with up to six other
+runs beside them (docs/running.md).
 
 ## :books: Citing, license and support
 

@@ -1,22 +1,20 @@
 # References
 
 Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it gives
-to compare with. Collected on 2026-12-23, the works on the scheme of the core on 2026-12-25. Every entry was found on arXiv or in
-Crossref, its title, authors and link checked there; the numbers come from the abstracts (from the whole paper for Zhou et al.
-2021, Johnston et al. 2021, Chen, Kliem & Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010, Török et al. 2004, Martí 2015 and
-Rembiasz et al. 2017, in part for Kazachenko et al. 2017), so read a paper before leaning on it, and tune nothing to it: a
-mismatch is to be explained, on either side. Five have no abstract in those databases and are described from general knowledge and
-later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et al. (2010), Mikić et al. (2018), Cheung et al. (2019).
-The works the model is built on (Leighton 1964, van Ballegooijen et al. 2000 and the like) are cited where they are used and not
-repeated here, but for those on the scheme of the core.
+to compare with. Collected on 2026-12-23, the works on the scheme of the core and on the rate of reconnection on 2026-12-25. Every
+entry was found on arXiv or in Crossref, its title, authors and link checked there; the numbers come from the abstracts (from the
+whole paper for Zhou et al. 2021, Johnston et al. 2021, Chen, Kliem & Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010, Török
+et al. 2004, Martí 2015 and Rembiasz et al. 2017, in part for Kazachenko et al. 2017), so read a paper before leaning on it, and
+tune nothing to it: a mismatch is to be explained, on either side. Five have no abstract in those databases and are described from
+general knowledge and later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et al. (2010), Mikić et al. (2018),
+Cheung et al. (2019). The works the model is built on (Leighton 1964, van Ballegooijen et al. 2000 and the like) are cited where
+they are used and not repeated here, but for those on the scheme of the core.
 
 ★ marks what to check first. "In the docs" tells whether the readme or these pages use the work already.
 
 ## Where the model stands against them
 
-As of 2026-12-25, with the numbers of the [readme](../readme.md). Those of the flare, the prominence, the ropes and the eruption
-are from runs by the older scheme of the core ("by lines"), except where the present one ("by quartics",
-[architecture.md](architecture.md)) is named:
+As of 2026-12-26, with the numbers of the [readme](../readme.md):
 
 | Quantity | Model | Literature | What follows |
 |---|---|---|---|
@@ -27,10 +25,12 @@ are from runs by the older scheme of the core ("by lines"), except where the pre
 | Vorticity of the supergranules | 5·10⁻⁶ s⁻¹ at 30° (10⁻⁵ sin λ) | 2.5·10⁻⁶ gives the observed shares, at least 5·10⁻⁶ the rule at every latitude (Mackay et al. 2018) | consistent; weaker than theirs below 30° |
 | Eruptions | 15–59 in five years, counted as bursts of power | 1561 erupting flux ropes from June 1996 to February 2014, about 7 a month, and still fewer than the ejections observed (Lowder & Yeates 2017) | several times fewer, but the counts differ in kind: count flux ropes too |
 | Condensation in the arcade of Xia et al. (2012) | 72 min with TRAC on 39–156 km cells, 113 min without on 39 km | their 84 min, without TRAC; two of its three authors later wrote that those runs under-evaporated (Zhou et al. 2021) | the onset and the evaporated density settled by the check of TRAC; the mass to ~5% on one line, in the plane by the grids with TRAC agreeing |
-| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.36–1.39, a thick one 1.29–1.30 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 2–3% without a field along the rope; with one the grid lets go what ideal MHD holds, by quartics as by lines (one rope, on cells of 1/16 of its height), for a sheet two cells thick reconnects by itself: such ropes need finer cells there |
-| The ejecta of the eruption | 3.9·10¹⁵ g, 6.7·10³⁰ erg; 3.4·10¹⁵ and 8.3·10³⁰ on 3 Mm by quartics | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ordinary ejection |
-| Its peak acceleration | 11.7 km s⁻² over 20 s, 7.0 over 150 s; 16.3 and 9.4 on 3 Mm by quartics | 0.02–6.8 km s⁻² (Bein et al. 2011) | over the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots, and the less the grid holds it back the harder |
-| Its reconnected flux against its class | 6.7·10²¹ Mx, both signs, for a C2.2 | (5.4–21)·10²⁰ Mx in the flares from C1 up (Kazachenko et al. 2017) | some forty times too weak in X-rays for its flux: it reconnects at 46 G, theirs at 410–680; at twice the field four times |
+| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.35–1.375, a thick one 1.275–1.29 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 3% without a field along the rope; with one the grid lets go what ideal MHD holds, for a sheet two cells thick reconnects by itself: such ropes need finer cells there |
+| Ropes that are held | sink by 0.2 of their height within 22–52 Alfvén times, the later the finer the cells | stand for hundreds (Chen, Kliem & Liu 2026) | the grid's doing, most likely in the thin sheets at the edge of the rope and under it: before a rope may wait long for its eruption |
+| The ejecta of the eruption | 3.1·10¹⁵ g, 9.0·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ejection of the stronger kind |
+| Its peak acceleration | 22.8 km s⁻² over 20 s, 11.3 over 150 s | 0.02–6.8 km s⁻² (Bein et al. 2011) | over the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots, and the less the grid holds it back the harder (11.7 and 7.0 by the older scheme) |
+| Its reconnected flux against its class | 4.6·10²¹ Mx, both signs, for a C1.2 | (5.4–21)·10²⁰ Mx in the flares from C1 up (Kazachenko et al. 2017) | some forty times too weak in X-rays for its flux: it reconnects at 55 G, theirs at 410–680; at twice the field four times |
+| Rate of reconnection of the 2.5D flare | 0.05–0.06 B₀v_A, by the grid alone | 0.02 where a resistivity rules a sheet that tears (Loureiro et al. 2012), 0.1 or below in fast reconnection at large (Cassak, Liu & Shay 2017) | between the two, much the same on cells of 390 to 49 km, but from no physics below the cells: a resistivity that rules would settle it |
 
 ## Reviews to start from
 
@@ -107,7 +107,9 @@ are from runs by the older scheme of the core ("by lines"), except where the pre
 |---|---|---|---|
 | Ruan, Xia & Keppens (2020), *A fully self-consistent model for solar flares*, [arXiv:2005.08578](https://arxiv.org/abs/2005.08578) | the standard flare in 2.5D with electron beams | our 2.5D flare | yes |
 | Druett, Ruan & Keppens (2024), *Exploring self-consistent 2.5D flare simulations with MPI-AMRVAC*, [doi:10.1051/0004-6361/202347600](https://doi.org/10.1051/0004-6361/202347600) | fields of 20 to 65 G give flares from B1.5 to M2.3, evaporation driven by conduction and the outflow | our flare at other field strengths: its class against B | yes |
-| Druett, Ruan & Keppens (2023), *Chromospheric evaporation by particle beams in multi-dimensional flare models*, [arXiv:2310.11226](https://arxiv.org/abs/2310.11226) | beams more than double the flux of kinetic energy and add half to the upward mass | what our flare lacks without beams | — |
+| Druett, Ruan & Keppens (2023), *Chromospheric evaporation by particle beams in multi-dimensional flare models*, [arXiv:2310.11226](https://arxiv.org/abs/2310.11226) | beams more than double the flux of kinetic energy and add half to the upward mass; an anomalous resistivity that no longer falls off with the distance from the trigger's height | what our flare lacks without beams; our resistivity still falls off so | yes |
+| Loureiro et al. (2012), *Magnetic reconnection and stochastic plasmoid chains in high-Lundquist-number plasmas*, [arXiv:1108.4040](https://arxiv.org/abs/1108.4040) | a sheet that tears into plasmoids reconnects at about 0.02 whatever its resistivity, for Lundquist numbers from well over 10⁴ to 10⁷ | the rate of our flare, once a resistivity rules it | yes |
+| Cassak, Liu & Shay (2017), *A Review of the 0.1 Reconnection Rate Problem*, [arXiv:1708.03449](https://arxiv.org/abs/1708.03449) | fast reconnection, observed and computed, goes at 0.1 or below | the same | yes |
 | Ruan, Yan & Keppens (2023), *MHD turbulence formation in solar flares*, [arXiv:2210.09856](https://arxiv.org/abs/2210.09856) | a 3D flare: turbulence over 200 km/s near the termination shock, 10 km/s low down | the flare, once it is 3D | — |
 | Cheung et al. (2019), *A comprehensive three-dimensional radiative magnetohydrodynamic simulation of a solar flare*, [doi:10.1038/s41550-018-0629-3](https://doi.org/10.1038/s41550-018-0629-3) | a flare from the convection zone to the corona with radiative transfer | the light curves and spectra of a 3D flare | — |
 | Rempel & Chintzoglou (2026), *Data-inspired simulation of AR 11158*, [arXiv:2606.25382](https://arxiv.org/abs/2606.25382) | a region that stores over 4·10³² erg and releases ~2·10³² in an X flare as its rope passes a decay index of 1.5; short flares | the energy budget and the onset of 5g | — |

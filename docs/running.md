@@ -11,7 +11,7 @@ memory, while other simulations held seven of the cores.
 | `npm run spin` | 217 frames of the turning Sun with fixed spots, 54 days (2 rotations) | 11 s |
 | `npm run video -- runs/<start>-spin` | the frames into `video.mp4` with ffmpeg (two threads) | a few seconds |
 | `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, twist and chirality, the shear of the flows), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above, flows meeting in one cold cell, the heat of plasma in a strong field, what the grid takes from flux ropes, the edge of a rope, clumps far denser than what they fly through) | ~20 min (with other runs on the machine) |
-| `npm run checks:gpu` | the MHD core on the GPU against the JS core: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 RKL2 stages, resistivity, GEM on 128 × 64, a small flare, TRAC along a column, an open top, a small prominence, flows meeting in one cold cell, the heat of plasma in a strong field, dense clumps, the floors at work, a 3D box with all of the physics, two runs repeated to the last bit | ~10 min (with other runs on the machine; Orszag–Tang: 1–2 s on the GPU, 80–120 s in JS) |
+| `npm run checks:gpu` | the MHD core on the GPU against the JS core: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 RKL2 stages, resistivity, GEM on 128 × 64, a small flare, one by the anomalous resistivity alone, TRAC along a column, an open top, a small prominence, flows meeting in one cold cell, the heat of plasma in a strong field, dense clumps, the floors at work, a 3D box with all of the physics, two runs repeated to the last bit | ~10 min (with other runs on the machine; Orszag–Tang: 1–2 s on the GPU, 80–120 s in JS) |
 | `npm run surface` | 33 years of the surface (one cycle of spin-up and two reported) with both videos | 4.5 min |
 | the same without videos (`"video": null`) on a 128 × 256 grid | for trying parameters | 25 s |
 | `npm run corona` | the photosphere again and its potential corona over the two reported cycles, both videos | 8.5 min, ~450 MB at the peak |
@@ -23,7 +23,7 @@ memory, while other simulations held seven of the cores.
 | `node src/prominence-report.js runs/<start>-prominence` | the page and the video of a prominence run again from its files | ~1 min |
 | `npm run gem` | the GEM reconnection challenge on the GPU: η = 0.005 on 256 × 128, 512 × 256 and 1024 × 512, then η = 0, 0.0025, 0.01, 0.02 on 512 × 256, each to t = 40 Ω_i⁻¹, and the page | 21 min on the integrated GPU beside other runs (1024 × 512: 12 min; 170–225 ns a cell-step) |
 | `node src/gem-report.js runs/<start>-gem` | the page of a GEM run again from its files | under a second |
-| `npm run flare` | the standard flare in 2.5D on the GPU: 512 × 512 cells over 100 × 100 Mm for 150 s, a measure and a picture every 5 s, the state every 20 s, then the page and the video | 43 min on the integrated GPU beside other runs (8800 steps of 120 RKL2 stages on average; the relaxation of the column first, seconds) |
+| `npm run flare` | the standard flare in 2.5D on the GPU: 512 × 754 cells over 100 × 300 Mm for 150 s, a measure and a picture every 5 s, the state every 20 s, then the page and the video | ~75 min on the integrated GPU beside other runs (10 900 steps of 116 RKL2 stages on average; reckoned from the 43 min of a box of 512 × 512; the relaxation of the column first, seconds) |
 | `npm run flare -- --resume runs/<start>-flare [--until s] [--every s]` | a flare run carried on from its last snapshot (or a stretch of it looked into closely) | |
 | `node src/flare-report.js runs/<start>-flare` | the page and the video of a flare run again from its files | under a minute |
 | `npm run prominence2d` | the prominence in 2.5D on the GPU: 384 × 256 cells over 60 × 40 Mm, an hour of relaxing, then 150 minutes of heating at the feet, a measure and a picture every minute, the state every 10 minutes, then the page and the video | 33 min on the integrated GPU beside other runs (55 000 steps of 19 RKL2 stages on average) |
@@ -101,30 +101,32 @@ on 32 × 96 × 256 cells (4 hours on the laptop) and in 76 minutes on the grid o
 about $1.1). Several runs on the coarse grid share the card well: four at once took 18 minutes. The card agrees with the CPU
 code to 8·10⁻⁵ G of 100 G after 200 steps of the full grid, and gives the same five years as the integrated GPU.
 
-The times of the runs below were taken by lines, before the order of the scheme was raised ([architecture.md](architecture.md)).
-By quartics a step costs about twice as much and spans up to 1.75 times as much time: expect a fifth to a half more.
+The flares, the ropes and the eruptions below are by quartics, on one RTX 4090 that they mostly shared: 7 eruptions, 44 ropes and
+some 40 flares, most of these on 256² and 512² and eight by lines for comparison, took 7.3 hours of it in all, $6.53. Side by side
+a unit of time costs a fifth to a quarter more than it did by lines ([architecture.md](architecture.md)).
 
-The flare on 2048² cells (`config.json` with `"cells": [2048, 2048]`, `"every": 2.5`, `"save": 8` in `flare`; the state is 270 MB)
-took 2.3 hours there, $2.2: the relaxation of the column first (a minute of the pod's CPU), then 80 900 steps of 124 RKL2 stages
-on average (TRAC on), 60 s of the flare in the first 18 minutes, then ~0.6–1 s a minute once the loops pass 25 MK, conduction
-holding the step at ~1.1 ms with 128 stages. With saturated conduction the hot plasma takes three times the steps. Copy back
-`config.json`, `history.json`, `frames.bin` (190 MB), `report.html`, `flare.mp4` and, to carry the run on later, `state.bin` and
-`state.json`. More stages a step (256) did not pay: the run broke under the evaporation.
+The flare on 2048² cells (`config.json` with `"cells": [2048, 2048]`, `"every": 2.5`, `"save": 8` in `flare`; 2048 × 2422 with the
+rows above 100 Mm, a state of 320 MB) took 5 hours, the first 1.6 of them beside other runs: 134 000 steps of 126 RKL2 stages on
+average (TRAC on), 109 ms a step with the card to itself, so some 4 hours by itself, $3.6. Once the loops pass 25 MK conduction in
+the thin hot gas beside the sheet holds the step at 0.5–1 ms with 128 stages. The same on 1024² took 30–40 minutes beside others,
+on 512² 6 minutes. With saturated conduction the hot plasma takes three times the steps. Copy back `config.json`, `history.json`,
+`frames.bin` (190 MB), `report.html`, `flare.mp4` and, to carry the run on later, `state.bin` and `state.json`. More stages a step
+(256) did not pay: the run broke under the evaporation.
 
-The prominence on 1536 × 1024 cells (`config.json` with `"cells": [1536, 1024]` in `prominence2d`; the state is 100 MB): two runs
-side by side, with and without TRAC (`"trac": false`), took ~2 hours each with the card shared — 390 000 and 432 000 steps of ~32
-RKL2 stages, ~30 s of the card a simulated minute each — and 768 × 512 beside them 18 minutes; the pod ran 2.3 hours with two
-restarts from snapshots (a measure mended), $2.05. Copy back `config.json`, `history.json`, `frames.bin` (250 MB), `report.html`,
-`prominence2d.mp4` and the two states.
+The prominence on 1536 × 1024 cells, by lines (`config.json` with `"cells": [1536, 1024]` in `prominence2d`; the state is 100 MB):
+two runs side by side, with and without TRAC (`"trac": false`), took ~2 hours each with the card shared — 390 000 and 432 000
+steps of ~32 RKL2 stages, ~30 s of the card a simulated minute each — and 768 × 512 beside them 18 minutes; the pod ran 2.3 hours
+with two restarts from snapshots (a measure mended), $2.05. Copy back `config.json`, `history.json`, `frames.bin` (250 MB),
+`report.html`, `prominence2d.mp4` and the two states.
 
-The ropes and the eruption of stage 5g: 35 ropes with `"cell": 0.03125` in `rope` (2.3 million cells; the cases of the readme with
-`"within": 0.0125`), 5000–21 000 steps in 0.6–6 minutes each, one after another beside other runs; the eruption on 186 × 212 ×
-187 cells (`"cells": { "rope": 1, "low": 0.3, "wide": 50, "long": 65, "high": 110, "deep": 5, "growth": 0.05 }` in `eruption`),
-55 000 steps of 16 RKL2 stages on average, 57 minutes with other runs beside it, 52 ms a step; the same on 98 × 112 × 107
-(`"rope": 2, "low": 0.4`) 8 minutes, on the default 74 × 82 × 84 under 3. With the trials the pod ran 2.4 hours, $2.09. Copy back
-the run's directory: `state.bin` (255 MB) and `state.json`, `frames/` (220 MB), `ends/`, the small files; the page and the video
-can be drawn at home, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs started in
-the same second share a directory, so start them a few seconds apart.
+The ropes and the eruption of stage 5g, beside up to six other runs: 31 ropes with `"cell": 0.03125` in `rope` (2.3 million cells;
+the cases of the readme with `"within": 0.0125`), 3000–11 900 steps in 1.5–10 minutes each; the eruption on 186 × 212 × 187 cells
+(`"cells": { "rope": 1, "low": 0.3, "wide": 50, "long": 65, "high": 110, "deep": 5, "growth": 0.05 }` in `eruption`), 33 000 steps
+of 30 RKL2 stages on average in 2.9 hours (by lines 55 000 steps of 16, 57 minutes); the same on 98 × 112 × 107 (`"rope": 2,
+"low": 0.4`) 19 minutes, on the default 74 × 82 × 84 7 minutes with its page and video. Copy back the run's directory: `state.bin`
+(260 MB) and `state.json`, `frames/` (190 MB), `ends/`, the small files; the page and the video can be drawn afterwards on the
+laptop, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs started in the same second
+share a directory, so start them a few seconds apart.
 
 ## On a rented CPU machine
 

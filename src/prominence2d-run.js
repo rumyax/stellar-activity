@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { mhdDevice } from './mhd-device.js';
 import { measure, prominence2d } from './prominence2d.js';
 import { writeReport } from './prominence2d-report.js';
-import { restore } from './state.js';
+import { quickest, restore } from './state.js';
 
 // Stage 5f: a prominence formed in 2.5D by evaporation and condensation (prominence2d.js) on the GPU, `npm run prominence2d [--
 // config.json]`: the arcade relaxes under its background heating from −relax to 0, then the feet are heated too; every `every`
@@ -63,7 +63,7 @@ if (resume) {
     const per = 4 * (2 * px * py + (px + 1) * (py + 1)), frames = readFileSync(join(dir, 'frames.bin'));
     writeFileSync(join(dir, 'history.json'), JSON.stringify({ ...before, history, steps, gpu, stages: steps ? stageSum / steps : 0 }));
     writeFileSync(join(dir, 'frames.bin'), frames.subarray(0, history.length * per));
-    rmSync(join(dir, 'failure.json'), { force: true });
+    for (const file of ['failure.json', 'failure.bin']) rmSync(join(dir, file), { force: true });
     console.log(`continuing ${dir} from ${time.toFixed(1)} s (${history.length} outputs kept)`);
 }
 
@@ -90,8 +90,11 @@ for (let k = Math.floor((start + relax) / every + 1e-3) + 1; k * every - relax <
     } catch (error) {
         // where the state went bad: the box around the cells without matter or numbers
         const { count, box } = await device.pull({ wreck: true }), where = box && box.slice(0, 2).map(([lo, hi], q) => [lo, hi].map(i => ((i + 0.5) * m.h[q] * u.length / 1e8 - (q === 0 ? cfg.width / 2 : 0)).toFixed(2)));
-        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: count, box, where }, null, 1));
-        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${count ? `${count} cells without matter or numbers within x ${where[0].join('…')} Mm, y ${where[1].join('…')} Mm` : 'every cell still holds matter and numbers'}; the last snapshot is in state.bin`);
+        // or else the cells that hold the step down the most, and the state itself for a closer look
+        const worst = quickest(m, u).map(({ cell: [i, j], ...rest }) => ({ x: m.middle[0][m.g[0] + i] * u.length / 1e8 - cfg.width / 2, y: m.middle[1][m.g[1] + j] * u.length / 1e8, ...rest })), [slow] = worst;
+        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: count, box, where, quickest: worst }, null, 1));
+        writeFileSync(join(dir, 'failure.bin'), Buffer.concat(arrays().map(a => Buffer.from(Float32Array.from(a).buffer))));
+        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${count ? `${count} cells without matter or numbers within x ${where[0].join('…')} Mm, y ${where[1].join('…')} Mm` : `every cell still holds matter and numbers, the step is held down at x ${slow.x.toFixed(2)}, y ${slow.y.toFixed(2)} Mm (${slow.n.toExponential(1)} cm⁻³, ${slow.T.toExponential(1)} K)`}; the last snapshot is in state.bin, the state itself in failure.bin`);
         await device.close();
         process.exit(1);
     }

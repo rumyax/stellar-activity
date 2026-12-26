@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { flare, goesClass, measure } from './flare.js';
 import { writeReport } from './flare-report.js';
 import { mhdDevice } from './mhd-device.js';
-import { restore } from './state.js';
+import { quickest, restore } from './state.js';
 
 // Stage 5e: the standard flare in 2.5D (flare.js) on the GPU, `npm run flare [-- config.json]`: every `every` seconds up to `until`
 // the measures of flare.js and pictures of the temperature, the density and the flux function (at most 512 × 512, averaged over
@@ -20,8 +20,8 @@ const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toIS
 const dir = resume ?? join('runs', `${stamp}-flare`);
 if (!resume) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'config.json'), JSON.stringify(config, null, 4)); }
 
-const { m, u, density } = flare(cfg, { relax: !resume }), [nx, ny] = m.n, [gx, gy] = m.g; // (a run carried on needs no relaxed atmosphere)
-let densityAtX = density[Math.min(ny - 1, Math.floor(cfg.trigger.height / cfg.height * ny))]; // the starting density where the X point is put
+const { m, u, density } = flare(cfg, { relax: !resume }), [nx, ny] = cfg.cells, [gx, gy] = m.g; // (a run carried on needs no relaxed atmosphere)
+let densityAtX = density[Math.max(0, density.findIndex((_, j) => (m.middle[1][gy + j] + m.wide[1][gy + j] / 2) * u.length / 1e8 > cfg.trigger.height))]; // the starting density where the X point is put
 const bx = Math.max(1, Math.ceil(nx / 512)), by = Math.max(1, Math.ceil(ny / 512)), px = nx / bx, py = ny / by; // the picture's grid
 const picture = () => {
     const T = new Float32Array(px * py), n = new Float32Array(px * py), az = new Float32Array((px + 1) * (py + 1));
@@ -36,7 +36,7 @@ const picture = () => {
         if (i) for (let a = 0; a < bx; a++) row -= m.B[1][m.at(gx + (i - 1) * bx + a, gy, 0)] * m.h[0];
         let a = row;
         az[i] = a * u.field * u.length;
-        for (let j = 1; j <= py; j++) { for (let b = 0; b < by; b++) a += m.B[0][m.at(gx + i * bx, gy + (j - 1) * by + b, 0)] * m.h[1]; az[j * (px + 1) + i] = a * u.field * u.length; }
+        for (let j = 1; j <= py; j++) { for (let b = 0; b < by; b++) a += m.B[0][m.at(gx + i * bx, gy + (j - 1) * by + b, 0)] * m.wide[1][gy + (j - 1) * by + b]; az[j * (px + 1) + i] = a * u.field * u.length; }
     }
     return [T, n, az];
 };
@@ -63,14 +63,14 @@ if (resume) {
     const per = 4 * (2 * px * py + (px + 1) * (py + 1)), frames = readFileSync(join(dir, 'frames.bin'));
     writeFileSync(join(dir, 'history.json'), JSON.stringify({ ...before, history, steps, gpu, stages: steps ? stageSum / steps : 0 }));
     writeFileSync(join(dir, 'frames.bin'), frames.subarray(0, history.length * per));
-    rmSync(join(dir, 'failure.json'), { force: true });
+    for (const file of ['failure.json', 'failure.bin']) rmSync(join(dir, file), { force: true });
     console.log(`continuing ${dir} from ${time.toFixed(1)} s (${history.length} outputs kept)`);
 }
 
 const mendedBefore = mended, started = performance.now(), device = await mhdDevice(m, { start: start / u.time });
-const write = () => writeFileSync(join(dir, 'history.json'), JSON.stringify({ history, picture: [px, py], cells: [nx, ny], densityAtX, steps, stages: steps ? stageSum / steps : 0, gpu, seconds: (performance.now() - started) / 1e3 }));
+const write = () => writeFileSync(join(dir, 'history.json'), JSON.stringify({ history, picture: [px, py], cells: m.n.slice(0, 2), densityAtX, steps, stages: steps ? stageSum / steps : 0, gpu, seconds: (performance.now() - started) / 1e3 }));
 const record = () => {
-    const s = measure(m, u, device.time * u.time); // (the JS core's clock stays at the start; the GPU keeps the time)
+    const s = measure(m, u, device.time * u.time, cfg.height); // (the JS core's clock stays at the start; the GPU keeps the time)
     s.work = { steps, gpu, stageSum, mended };
     history.push(s);
     appendFileSync(join(dir, 'frames.bin'), Buffer.concat(picture().map(a => Buffer.from(a.buffer))));
@@ -87,9 +87,12 @@ for (let k = Math.floor(start / every + 1e-3) + 1; k * every <= until + 1e-9; k+
         await device.pull();
     } catch (error) {
         // where the state went bad: the box around the cells without matter or numbers
-        const { count, box } = await device.pull({ wreck: true }), where = box && box.slice(0, 2).map(([a, b], q) => [a, b].map(i => ((i + 0.5) * m.h[q] * u.length / 1e8 - (q === 0 ? cfg.width / 2 : 0)).toFixed(2)));
-        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: count, box, where }, null, 1));
-        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${count ? `${count} cells without matter or numbers within x ${where[0].join('…')} Mm, y ${where[1].join('…')} Mm` : 'every cell still holds matter and numbers'}; the last snapshot is in state.bin`);
+        const { count, box } = await device.pull({ wreck: true }), where = box && box.slice(0, 2).map(([a, b], q) => [a, b].map(i => (m.middle[q][m.g[q] + i] * u.length / 1e8 - (q === 0 ? cfg.width / 2 : 0)).toFixed(2)));
+        // or else the cells that hold the step down the most, and the state itself for a closer look
+        const worst = quickest(m, u).map(({ cell: [i, j], ...rest }) => ({ x: m.middle[0][m.g[0] + i] * u.length / 1e8 - cfg.width / 2, y: m.middle[1][m.g[1] + j] * u.length / 1e8, ...rest })), [slow] = worst;
+        writeFileSync(join(dir, 'failure.json'), JSON.stringify({ message: error.message, time: device.time * u.time, cells: count, box, where, quickest: worst }, null, 1));
+        writeFileSync(join(dir, 'failure.bin'), Buffer.concat(arrays().map(a => Buffer.from(Float32Array.from(a).buffer))));
+        console.error(`${error.message} near ${(device.time * u.time).toFixed(2)} s: ${count ? `${count} cells without matter or numbers within x ${where[0].join('…')} Mm, y ${where[1].join('…')} Mm` : `every cell still holds matter and numbers, the step is held down at x ${slow.x.toFixed(2)}, y ${slow.y.toFixed(2)} Mm (${slow.n.toExponential(1)} cm⁻³, ${slow.T.toExponential(1)} K)`}; the last snapshot is in state.bin, the state itself in failure.bin`);
         await device.close();
         process.exit(1);
     }

@@ -101,14 +101,15 @@ fn ${name}(id: vec3<u32>) -> i32 {
         // the weight of a cell (per area): its density times gravity and its width
         const heavy = (i, o) => `${value.rho(i)} * ${uneven ? `${weight(d, `(at${o})`)} * ${width(d, `at${o}`)}` : `${f(gravity[d])} * ${h[d]}`}`, offset = i => i === reach ? '' : ` ${i < reach ? '-' : '+'} ${Math.abs(i - reach)}`;
         const inner = [reach - 2, reach - 1, reach, reach + 1]; // the four cells whose total pressures decide whether the middle two are held in
-        const block = (name, slot, extra = '') => `    { ${all.map(i => `let q${i} = ${value[name](cell(i))};`).join(' ')} let q = sides(${all.map(i => `q${i}`).join(', ')}, ${name === 'rho' || name === 'p' ? f(careful) : '4.0'}); l.${slot} = q.x; r.${slot} = q.y;${extra} }`;
+        const most = (q, name, i) => fifth && (name === 'rho' || name === 'p') ? `min(${q}, ${f(1 + careful)} * q${i})` : q; // (as mhd.js: no more of either on a face than 1 + the bound times what the cell holds)
+        const block = (name, slot, extra = '') => `    { ${all.map(i => `let q${i} = ${value[name](cell(i))};`).join(' ')} let q = sides(${all.map(i => `q${i}`).join(', ')}, ${name === 'rho' || name === 'p' ? f(careful) : '4.0'}); l.${slot} = ${most('q.x', name, reach - 1)}; r.${slot} = ${most('q.y', name, reach)};${extra} }`;
         // the pressure about the balance carried out from the cell, each neighbor half its weight and half that of the next further
         // on (as mhd.js); up the axis for the side below the face, down it for the one above
         const balanced = `    { ${all.map(i => `let q${i} = ${value.p(cell(i))};`).join(' ')} press = vec4<f32>(${inner.map(i => `q${i}`).join(', ')});
         let own = vec2<f32>(q${reach - 1}, q${reach}); let half = vec2<f32>(0.5 * g${reach - 1}, -0.5 * g${reach});
         let B = vec2<f32>(q${reach - 2}, q${reach + 1}) - own + half + vec2<f32>(0.5 * g${reach - 2}, -0.5 * g${reach + 1}); let D = vec2<f32>(q${reach}, q${reach - 1}) - own - half - vec2<f32>(0.5 * g${reach}, -0.5 * g${reach - 1});
 ${fifth ? `        let A = vec2<f32>(q0, q5) - own + half + vec2<f32>(g1 + 0.5 * g0, -(g4 + 0.5 * g5)); let E = vec2<f32>(q4, q1) - own - half - vec2<f32>(g3 + 0.5 * g4, -(g2 + 0.5 * g1));
-        let q = own + half + vec2<f32>(quartic(A.x, B.x, D.x, E.x, ${f(careful)}), quartic(A.y, B.y, D.y, E.y, ${f(careful)}));` : '        let q = own + half + 0.5 * vec2<f32>(limit(-B.x, D.x), limit(-B.y, D.y));'} l.w.x = q.x; r.w.x = q.y; }`;
+        let q = own + half + vec2<f32>(quartic(A.x, B.x, D.x, E.x, ${f(careful)}), quartic(A.y, B.y, D.y, E.y, ${f(careful)}));` : '        let q = own + half + 0.5 * vec2<f32>(limit(-B.x, D.x), limit(-B.y, D.y));'} l.w.x = ${most('q.x', 'p', reach - 1)}; r.w.x = ${most('q.y', 'p', reach)}; }`;
         const field = (name, slot, q) => block(name, slot, ` let whole = vec4<f32>(${inner.map(i => `q${i}`).join(', ')})${plus(q)}; press += 0.5 * whole * whole;${fifth ? ` step.${name === 'bt1' ? 'x' : 'y'} = q${reach} - q${reach - 1};` : ''}`);
         const finish = `${background ? `    l.w.y += b0[${t1}]; l.w.z += b0[${t2}]; r.w.y += b0[${t1}]; r.w.z += b0[${t2}];
 ` : ''}    let heat = vec2<f32>(eosEnergy(l.u.x, l.w.x) / l.u.x, eosEnergy(r.u.x, r.w.x) / r.u.x); // what crosses with the mass

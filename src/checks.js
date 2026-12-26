@@ -476,7 +476,8 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 
 // the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against
 // steps four times shorter; and the flare's starting atmosphere as a column of 512 cells, which must hold with TRAC and the heating
-// of the corona alone (a heating that balanced the transition region's rows too boiled it off within ~100 s)
+// of the corona alone (a heating that balanced the transition region's rows too boiled it off within ~100 s). And as the flare has
+// it, going on above its equal cells in widening ones, the atmosphere must stand still under gravity alone
 {
     const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature });
     const layer = () => {
@@ -493,7 +494,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 
     const { flare } = await import('./flare.js');
     const fcfg = JSON.parse((await import('node:fs')).readFileSync('config.json', 'utf8')).flare;
-    const atmosphere = flare({ ...fcfg, cells: [4, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
+    const atmosphere = flare({ ...fcfg, reach: 0, cells: [4, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
     const column = mhd({ cells: [ny], extent: [fy * 1e8 / atmosphere.u.length], eos: atmosphere.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * atmosphere.u.length / atmosphere.u.velocity ** 2, 0, 0],
         radiation: { units: atmosphere.u, floor: fcfg.chromosphere.temperature, heating: { profile: atmosphere.heating, axis: 0 } },
         conduction: { units: atmosphere.u, coefficient: fcfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
@@ -504,8 +505,14 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const drift = Math.max(...[3, 5, 10].map((y, q) => Math.abs(Tat(column, y) / before[q] - 1)));
     let tc = 0;
     for (let j = 0; j < ny; j++) tc = Math.max(tc, column.value(column.cutoff, j));
+    const high = flare({ ...fcfg, cells: [4, 256], reach: 200, growth: 0.03 }, { relax: false }), hm = high.m, up = Array.from(hm.wide[1].subarray(hm.g[1], hm.g[1] + hm.n[1]));
+    const tall = mhd({ cells: [up.length], widths: [up], eos: high.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * high.u.length / high.u.velocity ** 2, 0, 0] });
+    tall.set(x => { let row = 0; while (row + 1 < up.length && x > tall.middle[0][tall.g[0] + row] + 0.4 * up[row]) row++; return { rho: high.density[row] / high.u.n0, p: high.density[row] / high.u.n0 * high.temperature[row] / high.u.temperature }; });
+    while (tall.time < 100 / high.u.time - 1e-12) tall.step(100 / high.u.time - tall.time);
+    let moving = 0;
+    for (let j = 0; j < up.length; j++) moving = Math.max(moving, Math.abs(tall.value(tall.vel[0], j)) * high.u.velocity / 1e5);
     console.log(`  saturated conduction into a cold layer: steps aware of saturation within ${apart.toExponential(1)} dex of steps four times shorter (${steps} steps); ` +
-        `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK`);
+        `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK; on 256 equal rows and ${up.length - 256} widening ones above, up to 200 Mm, under gravity alone: |v| ≤ ${moving.toExponential(1)} km/s`);
 }
 
 // the radiation of the prominence in 2.5D (stage 5f): 10:1 hydrogen and helium, a share of the losses and heating maps. A uniform
@@ -591,7 +598,9 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // that would lose more than three quarters of their mass or of their pressure at once every such run broke down within a few steps,
 // or cells fell to the floor of the pressure. And a ball a hundred times denser than the gas that moves with it, along a diagonal at
 // 5.5 times the speed of sound, all at one pressure: the gas must keep its density, and lost a quarter of it beside the ball while
-// the flow could cross 0.7 of a cell along each axis at once
+// the flow could cross 0.7 of a cell along each axis at once. And ragged gas, each cell between a thousandth and one, drifting slowly
+// at one pressure: no cell may get thinner than the thinnest was; but when the quartics took every minimum for a smooth one,
+// cells drained through faces denser than themselves, down to a thousandth of what they held
 {
     const tau = 2 * Math.PI, az = (x, y) => (Math.cos(tau * x) + Math.cos(tau * y)) / (2 * tau), until = (m, t) => { let n = 0; while (m.time < t - 1e-12) { m.step(t - m.time); n++; } return n; };
     const lost = (limiter, v, time) => {
@@ -612,8 +621,15 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     ball.set((x, y) => ({ rho: Math.hypot(x - 0.5, y - 0.5) < 0.2 ? 100 : 1, p: 1, vx: v, vy: v }));
     let thinnest = 1;
     while (ball.time < 0.5 / v - 1e-12) { ball.step(0.5 / v - ball.time); for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) thinnest = Math.min(thinnest, ball.value(ball.rho, i, j)); }
+    let drained = 1;
+    for (let seed = 1; seed <= 6; seed++) {
+        let next = seed;
+        const rho = Array.from({ length: 128 }, () => { next = (next * 1664525 + 1013904223) % 4294967296; return 10 ** (-3 * next / 4294967296); }), start = Math.min(...rho), ragged = mhd({ cells: [128], extent: [128] });
+        ragged.set(x => ({ rho: rho[Math.floor(x)], p: 1, vx: 0.05 }));
+        while (ragged.time < 4 - 1e-12) { ragged.step(4 - ragged.time); for (let i = 0; i < 128; i++) drained = Math.min(drained, ragged.value(ragged.rho, i) / start); }
+    }
     console.log(`  the order of the scheme: flux ropes in balance on 32² lose ${lost('mp5', 0, 5)} of their energy at rest and ${lost('mp5', 1, 2)} in flight (by lines ${lost('mc', 0, 5)} and ${lost('mc', 1, 2)}); clumps a thousand times denser than what they fly through: ` +
-        `ρ ${least.toFixed(1)} to ${most.toFixed(0)}, the mass kept to ${(m.total(c => m.rho[c]) / mass - 1).toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}, the coldest cell ever at ${coldest.toFixed(2)} of the clumps' temperature, the first order needed ${m.mended} times in ${steps} steps of ${N * N} cells; beside a dense ball carried along a diagonal the gas keeps ${thinnest.toFixed(3)} of its density`);
+        `ρ ${least.toFixed(1)} to ${most.toFixed(0)}, the mass kept to ${(m.total(c => m.rho[c]) / mass - 1).toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}, the coldest cell ever at ${coldest.toFixed(2)} of the clumps' temperature, the first order needed ${m.mended} times in ${steps} steps of ${N * N} cells; beside a dense ball carried along a diagonal the gas keeps ${thinnest.toFixed(3)} of its density; the thinnest cell of ragged gas ${drained.toFixed(3)}`);
 }
 
 // the energy of the field (before stage 6): the EMFs on the edges move the field and must carry its energy too. The cross-section of

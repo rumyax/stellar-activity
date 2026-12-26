@@ -109,16 +109,17 @@ export const flareReport = ({ config, run, frames }) => {
     }) : '';
 
     // the maps at five times
-    const view = cfg.view ?? { x: 30, y: 80 }, picks = [0, 0.25, 0.5, 0.75, 1].map(f => history.reduce((best, s, k) => Math.abs(s.time - f * until) < Math.abs(history[best].time - f * until) ? k : best, 0));
+    const asked = cfg.view ?? { x: 30, y: 80 }, view = { ...asked, y: Math.min(asked.y, cfg.height) }, picks = [0, 0.25, 0.5, 0.75, 1].map(f => history.reduce((best, s, k) => Math.abs(s.time - f * until) < Math.abs(history[best].time - f * until) ? k : best, 0));
     const step = (cfg.field * cfg.sheet * Mm * Math.log(Math.cosh(cfg.width / 2 / cfg.sheet))) / 25;
     const panels = (q, stops, range) => picks.map(k => { const { image, w, h } = map(at(k, q), at(k, 2), picture, cfg, view, stops, range, step); return `<div class="panel"><h3>t = ${history[k].time.toFixed(0)} s</h3><img class="map" alt="" src="${dataUri(png(w, h, image))}"></div>`; }).join('');
 
     // the numbers against others
     const heights = history.filter(s => s.time > cfg.trigger.until && s.principal).map(s => s.principal).sort((a, b) => a - b);
     // the hottest plasma below the principal X point (the downward jet, the termination shock, the loops: where Ruan et al. measure
-    // theirs, and away from the top, where the upward jet piles up), from the pictures (means over blocks of cells on grids over 512)
+    // theirs, and away from the top, where the upward jet piles up); for runs that did not measure it from the pictures (means over
+    // blocks of cells on grids over 512)
     let tmax = 0;
-    history.forEach((s, k) => { const T = at(k, 0), top = s.principal ?? cfg.height; for (let j = 0; j < py && (j + 0.5) * cfg.height / py < top; j++) for (let i = 0; i < px; i++) tmax = Math.max(tmax, 10 ** T[j * px + i]); });
+    history.forEach((s, k) => { if (s.Tbelow !== undefined) { tmax = Math.max(tmax, s.Tbelow); return; } const T = at(k, 0), top = s.principal ?? cfg.height; for (let j = 0; j < py && (j + 0.5) * cfg.height / py < top; j++) for (let i = 0; i < px; i++) tmax = Math.max(tmax, 10 ** T[j * px + i]); });
     const xHeight = heights.length ? heights[Math.floor(heights.length / 2)] : cfg.trigger.height, n0 = run.densityAtX ?? cfg.corona.density;
     const ys = 3e7 * (cfg.field / 50) ** (6 / 7) * (n0 / 1e9) ** (-1 / 7) * (xHeight * Mm / 1e9) ** (2 / 7);
     const rows = [
@@ -133,8 +134,8 @@ export const flareReport = ({ config, run, frames }) => {
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">Ruan et al. 2020</th><th class="text">Scaling laws, other models, observations</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
     const body = `<header><h1>The standard flare in 2.5D</h1><p>A vertical force-free current sheet of ${cfg.field} G over a chromosphere, in a corona that
-        conduction shapes, reconnecting from a blob of resistivity at ${cfg.trigger.height} Mm and then by an anomalous resistivity; Spitzer conduction
-        along the field, optically thin losses, gravity, on ${run.cells.join(' × ')} cells (${(cfg.width / run.cells[0] * 1000).toFixed(0)} km) for ${until.toFixed(0)} s,
+        conduction shapes, its reconnection set off by a blob of resistivity at ${cfg.trigger.height} Mm, with an anomalous resistivity after it; Spitzer conduction
+        along the field, optically thin losses, gravity, in a box of ${cfg.width} × ${run.cells[1] > cfg.cells[1] ? cfg.reach : cfg.height} Mm${cfg.sides === 'wall' ? ' between walls' : ''} on ${run.cells.join(' × ')} cells (${(cfg.width / run.cells[0] * 1000).toFixed(0)} km${run.cells[1] > cfg.cells[1] ? `, taller and taller above ${cfg.height} Mm` : ''}) for ${until.toFixed(0)} s,
         ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU. As Ruan, Xia &amp; Keppens (2020) set it up, without their electron beams.</p></header>
         ${figure('Against others', 'The flare\'s numbers against the model of Ruan et al. (2020), the scaling laws of Yokoyama &amp; Shibata and observations', '', table)}
         ${figure('Temperature', `log₁₀ T from 5.8 (black: 0.6 MK and below) to 7.7 (white: 50 MK), the field lines in white, |x| ≤ ${view.x} Mm, y ≤ ${view.y} Mm`, `<div class="panels">${panels(0, hot, [5.8, 7.7])}</div>`)}
