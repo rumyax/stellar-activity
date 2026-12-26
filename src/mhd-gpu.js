@@ -7,7 +7,7 @@
 // state holds the internal energy e and not the total, which a stage makes up from it: in single precision the difference of the
 // total and the magnetic energy would lose the heat of a low-β plasma. The step is found on the GPU (the fastest signal by an
 // atomic maximum), and until a run ends only the time and what tells a broken state come back. Tasks from Node: init (the grid and
-// the state), run (on to a time), state (U back), sample (U in some cells), close
+// the state), run (on to a time), state (U back), sample (U in some cells, and what the resistivity does there), close
 
 const decode = buffer => {
     const view = new DataView(buffer), length = view.getUint32(0, true), header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
@@ -23,6 +23,7 @@ const encode = (header, arrays = []) => {
 const send = (header, arrays) => fetch('/result', { method: 'POST', body: encode(header, arrays) });
 
 const f = x => (Number.isInteger(x) ? x.toFixed(1) : String(x)); // a WGSL f32 literal
+const spare = 1.02; // the stages of conduction carry a little more than the rate asks for (mhd.js)
 const stratified = kind => kind === 'hydrostatic' || kind === 'linetied' || kind === 'open'; // the atmosphere continued in balance
 const conducting = kind => kind === 'wall' || kind === 'linetied'; // no tangential E on it
 // WGSL that zeroes `name` on an edge lying in a conducting end of axis d (index i along d: g at the low end, g + n at the high end)
@@ -260,10 +261,10 @@ struct Params {
     hx: f32, hy: f32, hz: f32, courant: f32, rhoFloor: f32, pFloor: f32, stopAt: f32, stages: f32,
 }
 // the step and the time; the fastest signal and the explicit limit of conduction found over the cells (atomic maxima of float
-// bits); the largest η of the last resistive pass; the hydrodynamic step over the diffusive limit, by which Node picks the RKL2
-// stages; the step as it would be with no time to stop at, by which it tells how many are left; the cells, stage by stage, that
-// needed the first order; the time since the start of the run and that start: steps summed up into the time itself would lose a part
-// of each to its rounding, up to 0.7% over some hundred thousand
+// bits); the largest η and a quarter of J ∂η/∂J of the last resistive pass; the hydrodynamic step over the diffusive limit, by which
+// Node picks the stages of conduction; the step as it would be with no time to stop at, by which it tells how many are left; the
+// cells, stage by stage, that needed the first order; the time since the start of the run and that start: steps summed up into the
+// time itself would lose a part of each to its rounding, up to 0.7% over some hundred thousand
 struct State { dt: f32, time: f32, speed: atomic<u32>, diffusive: atomic<u32>, eta: atomic<u32>, ratio: f32, bad: atomic<u32>, free: f32, mended: atomic<u32>, since: f32, base: f32 }
 struct Stage { keep: f32, part: f32, last: f32, c: f32 } // X = keep X₀ + (1 − keep)(X + part dt L(X)); last: 1 in the last stage of a step
 @group(0) @binding(0) var<uniform> P: Params;
@@ -278,9 +279,9 @@ ${resistive(resistivity) ? '@group(0) @binding(10) var<storage, read_write> J: a
 ${radiation?.heating?.profile ? `struct Heating { v: array<vec4<f32>, ${Math.ceil(radiation.heating.profile.length / 4)}> }
 @group(0) @binding(12) var<uniform> HP: Heating;` : ''}
 ${radiation?.maps ? '@group(0) @binding(13) var<storage, read> HM: array<f32>; // heating maps: the first, the one added from a time; the share of the losses' : ''}
-${conduction ? `struct Rkl { mu: f32, nu: f32, muPrime: f32, oneMinusB: f32, first: f32, a: f32, b: f32, c: f32 }
+${conduction ? `struct Heat { stage: f32, a: f32, b: f32, c: f32 }
 @group(0) @binding(8) var<storage, read_write> X: array<f32>;
-@group(0) @binding(9) var<uniform> R: Rkl;` : ''}
+@group(0) @binding(9) var<uniform> R: Heat;` : ''}
 ${stretched.some(Boolean) ? `struct Grid { v: array<vec4<f32>, ${metrics.count}> }
 @group(0) @binding(14) var<uniform> G: Grid; // the measures of the stretched axes, one axis after another` : ''}
 ${conduction?.trac && !conduction.trac.local ? '@group(0) @binding(11) var<storage, read_write> TB: array<atomic<u32>>; // TRAC: the cutoffs and the peaks of the bins, A_z along the bottom' : ''}
@@ -332,13 +333,14 @@ ${dirs.map(d => `    { let v = abs(W[${d} * s + c]) / ${wide(d)}; let q = fastSp
     // a cell that holds no numbers stops the run (NaN fails every comparison, but max() passes over it: so the sums are tested)
     if (!(r > 0.0 && p > 0.0 && flow + waves < 3.0e38)) { atomicStore(&T.bad, 1u); }
 ${conduction ? `    let tp = eosTemperature(r, p) / ${f(conduction.T0)}; let cv = (eosEnergyT(r, ${f(conduction.T0)} * tp * 1.001) - eosEnergyT(r, ${f(conduction.T0)} * tp)) / (tp * 0.001);
-    let tk = ${conduction.trac ? 'max(tp, X[6 * s + c])' : 'tp'}; // (TRAC: κ at the cutoff below it)
-    var rate = 2.0 * ${f(conduction.kappa)} * pow(tk, 2.5) / cv * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')});
+    var top = tp; // the hottest of the cell and its neighbors, whose heat may reach it within the step
+${dirs.map(d => `    let lower${d} = eosTemperature(U[c - ${S[d]}], W[3 * s + c - ${S[d]}]) / ${f(conduction.T0)}; let upper${d} = eosTemperature(U[c + ${S[d]}], W[3 * s + c + ${S[d]}]) / ${f(conduction.T0)}; top = max(top, max(lower${d}, upper${d}));`).join('\n')}
+    let k0 = ${f(conduction.kappa)} * pow(${conduction.trac ? 'max(top, X[3 * s + c])' : 'top'}, 2.5); // (TRAC: κ at the cutoff below it)
+    var rate = 2.0 * k0 / cv * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')});
 ${conduction.saturation ? `    { // where the flux saturates, the effective D/(1 + |q|/q_sat) of the limited flux (as mhd.js)
         let bb = ${background ? 'length(b)' : 'sqrt(W[4 * s + c] * W[4 * s + c] + W[5 * s + c] * W[5 * s + c] + W[6 * s + c] * W[6 * s + c])'};
-        var along = 0.0;
-${dirs.map(d => `        along += ${background ? `b[${d}]` : `W[${4 + d} * s + c]`} * (eosTemperature(U[c + ${S[d]}], W[3 * s + c + ${S[d]}]) - eosTemperature(U[c - ${S[d]}], W[3 * s + c - ${S[d]}])) ${stretched[d] ? `* g${d}.w / ${f(conduction.T0)}` : `/ (${f(2 * conduction.T0)} * ${h[d]})`};`).join('\n')}
-        if (bb > 0.0) { rate = rate / (1.0 + ${f(conduction.kappa)} * pow(tk, 2.5) * ${conduction.reach ? `(abs(along) / bb + tp / ${f(conduction.reach)})` : 'abs(along) / bb'} / (${f(conduction.csat)} * r * pow(tp, 1.5))); }
+        let along = ${dirs.map(d => `${background ? `b[${d}]` : `W[${4 + d} * s + c]`} * (upper${d} - lower${d}) * ${central(d)}`).join(' + ')};
+        if (bb > 0.0) { rate = rate / (1.0 + k0 * (abs(along) / bb${conduction.reach ? ` + top / ${f(conduction.reach)}` : ''}) / (${f(conduction.csat)} * r * pow(top, 1.5))); }
     }` : ''}
     atomicMax(&T.diffusive, bitcast<u32>(rate));` : ''}
 }
@@ -347,10 +349,10 @@ ${dirs.map(d => `        along += ${background ? `b[${d}]` : `W[${4 + d} * s + c
 fn timestep() {
     let fastest = bitcast<f32>(atomicLoad(&T.speed)); let hydro = P.courant / fastest;
     var dt = hydro;
-${conduction ? `    let diffusive = bitcast<f32>(atomicLoad(&T.diffusive)); let S = P.stages;
-    dt = min(dt, (S * S + S - 2.0) / 4.0 / diffusive); T.ratio = hydro * diffusive; // the stages this step gets carry it
+${conduction ? `    let diffusive = ${f(spare)} * bitcast<f32>(atomicLoad(&T.diffusive)); let S = P.stages;
+    dt = min(dt, (S * S + S) / diffusive); T.ratio = hydro * diffusive; // the stages this step gets carry it
     atomicStore(&T.diffusive, 0u);` : ''}
-${resistive(resistivity) ? `    let etaLast = bitcast<f32>(atomicLoad(&T.eta)); // η of the last step bounds this one
+${resistive(resistivity) ? `    let etaLast = bitcast<f32>(atomicLoad(&T.eta)); // what the last step found bounds this one
     if (etaLast > 0.0) { dt = min(dt, 0.45 / (etaLast * (${dirs.map(d => `1.0 / (${h[d]} * ${h[d]})`).join(' + ')}))); }
     atomicStore(&T.eta, 0u);` : ''}
     T.free = dt; dt = min(dt, max(P.stopAt - T.since, 0.0)); // (stopAt from the start of the run as well)
@@ -419,11 +421,12 @@ ${dirs.map(d => `    { let u = c + ${S[d]}; let m = F[${d * 8} * s + u]; let m0 
     W[10 * s + c] = select(0.0, 1.0, much);
     if (much) { atomicAdd(&T.mended, 1u); }
 }
-fn isDrained(c: i32) -> bool {
+fn image(c: i32) -> i32 { // the cell inside whose image a ghost beyond a periodic end is; any other cell itself
 ${dirs.some(d => periodic[d]) ? `    var i = vec3<i32>(c % P.sy, (c / P.sy) % (P.Ny + 1), c / P.sz);
 ${dirs.filter(d => periodic[d]).map(d => `    i[${d}] = ${g[d]} + (i[${d}] - ${g[d]} + ${n[d]}) % ${n[d]};`).join('\n')}
-    return W[10 * P.size + i.x + P.sy * i.y + P.sz * i.z] > 0.5;` : '    return W[10 * P.size + c] > 0.5;'}
+    return i.x + P.sy * i.y + P.sz * i.z;` : '    return c;'}
 }
+fn isDrained(c: i32) -> bool { return W[10 * P.size + image(c)] > 0.5; }
 ${[0, 1, 2].map(emf).join('\n')}
 ${dirs.map(poynting).join('\n')}
 
@@ -541,10 +544,11 @@ ${resistive(resistivity) ? ohmic(resistivity, active, dirs, boundary, axes) : ''
 };
 
 // resistivity after the step, η per cell as in mhd.js (uniform, a trigger, an anomalous part): η of every cell and one ring of ghosts
-// into J[3] (and its maximum into the state, for the next step's limit), from |J| at the cell centers; E = η J on the edges along
-// each direction into J (η the mean of the cells around the edge; none tangential on a conductor); the resistive Poynting flux
+// into J[3] (and its largest, with a quarter of J ∂η/∂J, into the state for the next step's limit), from |J| at the cell centers; E = η J on the edges along
+// each direction into J (η the mean of the cells around the edge; none tangential on a conductor), in a plane also its sum over the
+// time on the edges along z into J[4], as mhd.js keeps it (`tally`); the resistive Poynting flux
 // E × B across the faces into the energy slot of F; then the internal energy and the field at cell centers, and the faces by Stokes
-const resistive = r => !!(typeof r === 'number' ? r : r && (r.uniform || r.anomalous || r.trigger));
+const resistive = r => !!(typeof r === 'number' ? r : r && (r.uniform || r.anomalous || r.trigger)), planar = active => active[0] && active[1] && !active[2];
 const ohmic = (resistivity, active, dirs, boundary, { S, g, n, stretched, index, grid, wide, gap, central, middle: x, h }) => {
     const ohm = typeof resistivity === 'number' ? { uniform: resistivity } : resistivity, { trigger, anomalous } = ohm;
     const at = (q, c) => `U[${5 + q} * s + ${c}]`, center = (q, c) => active[q] ? `0.5 * (${at(q, c)} + ${at(q, `${c} + ${S[q]}`)})` : at(q, c);
@@ -561,13 +565,13 @@ fn wideIndex(id: vec3<u32>) -> i32 {
 fn eta(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = wideIndex(id); if (c < 0) { return; }
 ${grid}    let s = P.size; let when = T.time;
-    var value = ${f(ohm.uniform ?? 0)};
-${anomalous ? `    if (when >= ${f(anomalous.from ?? 0)}) {
-        let drift = length(vec3<f32>(${slope(2, 1)} - ${slope(1, 2)}, ${slope(0, 2)} - ${slope(2, 0)}, ${slope(1, 0)} - ${slope(0, 1)})) / U[c];
-        if (drift > ${f(anomalous.threshold)}) {
-            let height = ${anomalous.height ? `exp(-sq((${x(anomalous.height.axis)} - ${f(anomalous.height.center)}) / ${f(anomalous.height.scale)}))` : '1.0'};
-            value += min(${f(anomalous.max)}, ${f(anomalous.coefficient)} * (drift / ${f(anomalous.threshold)} - 1.0) * height);
-        }
+    var value = ${f(ohm.uniform ?? 0)}; var coming = 0.0;
+${anomalous ? `    let drift = length(vec3<f32>(${slope(2, 1)} - ${slope(1, 2)}, ${slope(0, 2)} - ${slope(2, 0)}, ${slope(1, 0)} - ${slope(0, 1)}))${anomalous.drift === false ? '' : ' / U[c]'};
+    if (drift > ${f(anomalous.threshold)}) {
+        let height = ${anomalous.height ? `exp(-sq((${x(anomalous.height.axis)} - ${f(anomalous.height.center)}) / ${f(anomalous.height.scale)}))` : '1.0'};
+        let grown = min(${f(anomalous.max)}, ${f(anomalous.coefficient)} * (drift / ${f(anomalous.threshold)} - 1.0) * height);
+        let steep = select(0.0, ${f(anomalous.coefficient)} * drift / ${f(anomalous.threshold)} * height, grown < ${f(anomalous.max)}); // J ∂η/∂J
+        if (when >= ${f(anomalous.from ?? 0)}) { value += grown; coming = 0.25 * steep; } else { coming = grown + 0.25 * steep; } // (before its time it bounds the step already)
     }` : ''}
 ${trigger ? `    if (when < ${f(Number.isFinite(trigger.until) ? trigger.until : 3e38)}) { // (an endless trigger comes through JSON as null)
         // (a distance from squares and a root, never pow of a negative number, and in 1D the absolute value: a compiler has been seen
@@ -576,7 +580,7 @@ ${trigger ? `    if (when < ${f(Number.isFinite(trigger.until) ? trigger.until :
         if (r < 1.0) { value += ${f(trigger.eta)} * (1.0 - r) * (1.0 - r) * (1.0 + 2.0 * r); } // 2r³ − 3r² + 1, never below zero by rounding (the maximum is taken of the bits)
     }` : ''}
     J[3 * s + c] = value;
-    atomicMax(&T.eta, bitcast<u32>(value));
+    atomicMax(&T.eta, bitcast<u32>(value + coming));
 }` + [0, 1, 2].map(e => {
         const a = (e + 1) % 3, b = (e + 2) % 3, lo = [0, 1, 2].map(q => active[q] ? g[q] : '0'), ext = [0, 1, 2].map(q => q === a || q === b ? (active[q] ? `${n[q]} + 1` : '1') : n[q]);
         const around = ['c', ...(active[a] ? [`c - ${S[a]}`] : []), ...(active[b] ? [`c - ${S[b]}`] : []), ...(active[a] && active[b] ? [`c - ${S[a]} - ${S[b]}`] : [])];
@@ -593,7 +597,7 @@ ${grid}    let s = P.size;
     let current = ${active[a] ? `(${at(b, 'c')} - ${at(b, `c - ${S[a]}`)}) / ${gap(a)}` : '0.0'} - ${active[b] ? `(${at(a, 'c')} - ${at(a, `c - ${S[b]}`)}) / ${gap(b)}` : '0.0'};
     var e = (${around.map(q => `J[3 * s + ${q}]`).join(' + ')}) / ${f(around.length)} * current;
 ${[a, b].filter(d => active[d]).map(d => onConductor(boundary[d], d, index[d], g[d], n[d], 'e')).join('')}
-    J[${e} * s + c] = e;
+    J[${e} * s + c] = e;${e === 2 && planar(active) ? ' J[4 * s + c] += T.dt * e;' : ''}
 }`;
     }).join('\n') + dirs.map(d => {
         const t1 = (d + 1) % 3, t2 = (d + 2) % 3;
@@ -624,10 +628,11 @@ ${[0, 1, 2].map(q => `    { let b = ${center(q, 'c')}; let db = -dt * ${active[q
 }`;
 };
 
-// Spitzer conduction along the field by RKL2 stages: the temperature (in T₀) of every cell into X[0]; the heat flux across the faces
-// of each direction into the energy slot of F, the transverse gradients limited twice as Sharma & Hammett (2007) do, saturated; its
-// −∇· into X[1] (or X[2], the rate at the start of the super step); the stage itself from Y₀ in X[3] and the changes D_{j−1},
-// D_{j−2} from it in X[4], X[5] (as mhd.js, for the recursion amplifies each rounding). conduction: { kappa (code), T0 (K), saturation, csat (q_sat = csat ρ T'^(3/2)), reach, stages }
+// Spitzer conduction along the field by RKL1 stages, as mhd.js has them: the temperature (in T₀) of every cell into X[0]; what each
+// face has sent since the half of the step began, Q_j, into the first slot of its direction in F, which conduction leaves free (the
+// transverse gradients limited twice as Sharma & Hammett (2007) do, the flux saturated); and the energy of the cells from that at the
+// start of the half, X[1], and the change since, X[2]. conduction: { kappa (code), T0 (K), saturation, csat (q_sat = csat ρ T'^(3/2)),
+// reach, stages }
 const conductive = ({ kappa, T0, saturation, csat, reach, trac }, active, dirs, axes) => {
     const { S, h, stretched, measure, grid, wide, gap, background } = axes;
     const cell = (e, q) => active[e] ? `0.5 * (U[${5 + e} * s + ${q}] + U[${5 + e} * s + ${q} + ${S[e]}])` : `U[${5 + e} * s + ${q}]`;
@@ -636,9 +641,14 @@ const conductive = ({ kappa, T0, saturation, csat, reach, trac }, active, dirs, 
 fn heatT(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = i32(id.x) + i32(id.y) * 16776960; let s = P.size;
     if (c >= s - P.sz) { return; }
-    // an RKL2 stage may overshoot below zero internal energy where the temperature jumps: the pressure floor, as mhd.js's primitives
+    // a stage may overshoot below zero internal energy where the temperature jumps: the pressure floor, as mhd.js's primitives
     // give it (T^{5/2} of a negative T would be NaN)
     X[c] = eosTemperature(U[c], max(eosPressure(U[c], U[4 * s + c]), P.pFloor)) / ${f(T0)};
+}
+// 2 Σ 1/h² / c_v of a cell and a little to spare: the inverse of the conductivity that it bears over a time of one (mhd.js)
+fn heatLoad(c: i32) -> f32 {
+${grid}    let t = X[c];
+    return ${f(0.002 * spare)} * t * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')}) / (eosEnergyT(U[c], ${f(T0)} * t * 1.001) - eosEnergyT(U[c], ${f(T0)} * t));
 }
 ${dirs.map(d => {
         const others = [0, 1, 2].filter(e => e !== d && active[e]);
@@ -651,50 +661,42 @@ ${grid}    let s = P.size; let m = c - ${S[d]};
     var b = array<f32, 3>(0.0, 0.0, 0.0);
 ${[0, 1, 2].map(e => e === d ? `    b[${e}] = U[${5 + e} * s + c];` : `    b[${e}] = 0.5 * (${cell(e, 'm')} + ${cell(e, 'c')});`).join('\n')}${background ? `\n    { let b0 = behindFace${d}(c); b[0] += b0.x; b[1] += b0.y; b[2] += b0.z; }` : ''}
     let size = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
-    if (!(size > 0.0)) { F[${d * 8 + 4} * s + c] = 0.0; return; }
+    if (!(size > 0.0)) { F[${d * 8} * s + c] = 0.0; return; }
     var along = b[${d}] / size * (X[c] - X[m]) / ${gap(d)};
 ${others.map(e => `    {
         let se = ${S[e]}; ${stretched[e] ? `let hb = g${e}.y; let ha = ${measure(e, `i${e} + 1`)}.y;` : `let he = ${h[e]};`}
         let atm = limit((X[m] - X[m - se]) / ${stretched[e] ? 'hb' : 'he'}, (X[m + se] - X[m]) / ${stretched[e] ? 'ha' : 'he'}); let atc = limit((X[c] - X[c - se]) / ${stretched[e] ? 'hb' : 'he'}, (X[c + se] - X[c]) / ${stretched[e] ? 'ha' : 'he'});
         along += b[${e}] / size * limit(atm, atc);
     }`).join('\n')}
-    let tf = 0.5 * (X[m] + X[c]);
-    ${saturation && reach ? 'let k' : 'var q'} = ${saturation && reach ? '' : '-'}${f(kappa)} * pow(${trac ? 'max(tf, max(X[6 * s + m], X[6 * s + c]))' : 'tf'}, 2.5)${saturation && reach ? `; var q = -k` : ''} * b[${d}] / size * along;
-${saturation ? `    q = q / (1.0 + ${reach ? `(abs(q) + k * tf / ${f(reach)})` : 'abs(q)'} / (${f(csat)} * 0.5 * (U[m] + U[c]) * pow(tf, 1.5)));` : ''}
-    F[${d * 8 + 4} * s + c] = q;
+    let tf = 0.5 * (X[m] + X[c]); let across = b[${d}] / size * along;
+    var k = ${f(kappa)} * pow(${trac ? 'max(tf, max(X[3 * s + image(m)], X[3 * s + image(c)]))' : 'tf'}, 2.5);
+${saturation ? `    k = k / (1.0 + k * (abs(along)${reach ? ` + tf / ${f(reach)}` : ''}) / (${f(csat)} * 0.5 * (U[m] + U[c]) * pow(tf, 1.5)));\n` : ''}    // no better than the stages carry; and a sum that has come to run from the cold to the hot side starts anew (both told in mhd.js)
+    let w = T.dt / (P.stages * P.stages + P.stages); let over = k * w * max(heatLoad(m), heatLoad(c));
+    var sent = select(F[${d * 8} * s + c], 0.0, R.stage < 1.5) - (2.0 * R.stage - 1.0) * w * k / max(1.0, over) * across;
+    if (sent * across > 0.0 && abs(along) * ${gap(d)} > 0.2 * tf && over < 1.0) { sent = 0.0; }
+    F[${d * 8} * s + c] = sent;
 }`;
     }).join('\n')}
-fn heatRate(c: i32) -> f32 {
-${grid}    let s = P.size; var rate = 0.0;
-${dirs.map(d => `    rate += (F[${d * 8 + 4} * s + c] - F[${d * 8 + 4} * s + c + ${S[d]}]) / ${wide(d)};`).join('\n')}
-    return rate;
-}
 @compute @workgroup_size(64)
-fn heatrate0(@builtin(global_invocation_id) id: vec3<u32>) { let c = innerIndex(id); if (c < 0) { return; } X[2 * P.size + c] = heatRate(c); }
-@compute @workgroup_size(64)
-fn heatrate(@builtin(global_invocation_id) id: vec3<u32>) { let c = innerIndex(id); if (c < 0) { return; } X[P.size + c] = heatRate(c); }
-@compute @workgroup_size(64)
-fn heatsave(@builtin(global_invocation_id) id: vec3<u32>) {
-    let c = innerIndex(id); if (c < 0) { return; }
-    let s = P.size; X[3 * s + c] = U[4 * s + c]; X[4 * s + c] = 0.0; X[5 * s + c] = 0.0;
-}
-@compute @workgroup_size(64)
-fn rkl(@builtin(global_invocation_id) id: vec3<u32>) {
-    let c = innerIndex(id); if (c < 0) { return; }
-    let s = P.size; let dt = T.dt; let rate = select(X[s + c], X[2 * s + c], R.first > 0.5);
-    let w = 4.0 / (P.stages * P.stages + P.stages - 2.0); let muT = R.muPrime * w; let gammaT = -R.oneMinusB * muT;
-    let d = R.mu * X[4 * s + c] + R.nu * X[5 * s + c] + muT * dt * rate + gammaT * dt * X[2 * s + c];
-    X[5 * s + c] = X[4 * s + c]; X[4 * s + c] = d; U[4 * s + c] = X[3 * s + c] + d;
+fn heatcells(@builtin(global_invocation_id) id: vec3<u32>) {
+    let c = innerIndex(id);
+    if (c < 0) { return; }
+${grid}    let s = P.size;
+    if (R.stage < 1.5) { // a half begins, with the floor that the primitives of mhd.js put on the energy (what is no number stays)
+        let e = U[4 * s + c]; X[s + c] = select(e, eosEnergy(U[c], P.pFloor), eosPressure(U[c], e) <= P.pFloor); X[2 * s + c] = 0.0;
+    }
+    let change = X[2 * s + c] + (${dirs.map(d => `(F[${d * 8} * s + c] - F[${d * 8} * s + c + ${S[d]}]) / ${wide(d)}`).join(' + ')}) / R.stage;
+    X[2 * s + c] = change; U[4 * s + c] = X[s + c] + change;
 }${trac ? (trac.local ? localTrac(trac, kappa, T0, active, dirs, axes) : tracKernels(trac, active, dirs, axes)) : ''}`;
 };
 
-// the local TRAC as mhd.js has it (Johnston et al. 2021): each cell's cutoff in X[6] (T₀) from the temperatures X[0], its flow
+// the local TRAC as mhd.js has it (Johnston et al. 2021): each cell's cutoff in X[3] (T₀) from the temperatures X[0], its flow
 // along the field, its losses and its heating
 const localTrac = ({ floor }, kappa, T0, active, dirs, { S, grid, wide, central, background }) => `
 @compute @workgroup_size(64)
 fn traclocal(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id); if (c < 0) { return; }
-${grid}    let s = P.size; let t = X[c]; X[6 * s + c] = t;
+${grid}    let s = P.size; let t = X[c]; X[3 * s + c] = t;
     var b = vec3<f32>(${[0, 1, 2].map(e => active[e] ? `0.5 * (U[${5 + e} * s + c] + U[${5 + e} * s + c + ${S[e]}])` : `U[${5 + e} * s + c]`).join(', ')})${background ? ' + behind(c)' : ''};
     let size = length(b);
     if (!(size > 0.0) || t <= ${f(1.001 * floor)}) { return; }
@@ -706,11 +708,11 @@ ${grid}    let s = P.size; let t = X[c]; X[6 * s + c] = t;
     let r = U[c]; let flow = dot(b, vec3<f32>(U[s + c], U[2 * s + c], U[3 * s + c])) / r; let p = max(eosPressure(r, U[4 * s + c]), P.pFloor);
     let both = sources(c); let lost = max(0.0, both.y * lambda(t * ${f(T0)}).x - both.x);
     let a = select(2.5 * p / t * abs(flow), 0.0, way * abs(along) < 0.25 * t);
-    X[6 * s + c] = max(t, pow(way * (a + sqrt(a * a + ${f(4 * kappa)} * pow(t, 1.5) * lost)) / ${f(kappa)}, 0.4));
+    X[3 * s + c] = max(t, pow(way * (a + sqrt(a * a + ${f(4 * kappa)} * pow(t, 1.5) * lost)) / ${f(kappa)}, 0.4));
 }`;
 
 // TRAC as mhd.js has it, from the temperatures X[0] of the first stage: the bins in TB (the cutoffs, then the peaks, as bits of
-// positive floats, by atomic maxima; then A_z along the bottom corners), each cell's bin in X[7] and its cutoff in X[6] (T₀). In
+// positive floats, by atomic maxima; then A_z along the bottom corners), each cell's bin in X[4] and its cutoff in X[3] (T₀). In
 // a plane one invocation per column of cells walks up it, summing A_z from the faces, and hands each run of cells in one bin to
 // the bins with one atomic maximum; in a column every cell does. trac: { fraction, floor (T₀), lo, width, count (A_z, code units) }
 const tracKernels = ({ fraction, floor, lo, width, count }, active, dirs, { S, h, stretched, measure, grid }) => {
@@ -750,7 +752,7 @@ fn traccolumns(@builtin(global_invocation_id) id: vec3<u32>) {
             let inverse = sq(bx / bb / ${sx ? 'gx.x' : 'P.hx'}) + sq(by / bb / ${sy ? 'gy.x' : 'P.hy'});
             if (inverse > 0.0) { jump = abs(along) / sqrt(inverse); }
         }
-        X[7 * s + c] = f32(k);
+        X[4 * s + c] = f32(k);
         if (k != run) {
             if (run >= 0) { atomicMax(&TB[run], bitcast<u32>(cut)); atomicMax(&TB[${count} + run], bitcast<u32>(peak)); }
             run = k; cut = 0.0; peak = 0.0;
@@ -763,16 +765,16 @@ fn traccolumns(@builtin(global_invocation_id) id: vec3<u32>) {
 fn tracline(@builtin(global_invocation_id) id: vec3<u32>) { // a column: one line
     let c = innerIndex(id); if (c < 0) { return; }
 ${grid}    let s = P.size; let t = X[c]; let jump = ${stretched[dirs[0]] ? `g${dirs[0]}.x * g${dirs[0]}.w` : '0.5'} * abs(X[c + ${S[dirs[0]]}] - X[c - ${S[dirs[0]]}]);
-    X[7 * s + c] = 0.0;
+    X[4 * s + c] = 0.0;
     if (jump > 0.5 * t) { atomicMax(&TB[0], bitcast<u32>(t + 0.5 * jump)); }
     atomicMax(&TB[${count}], bitcast<u32>(t));
 }`}
 @compute @workgroup_size(64)
 fn traccutoff(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = innerIndex(id); if (c < 0) { return; }
-    let s = P.size; let k = i32(X[7 * s + c]);
+    let s = P.size; let k = i32(X[4 * s + c]);
     let cut = bitcast<f32>(atomicLoad(&TB[k])); let peak = bitcast<f32>(atomicLoad(&TB[${count} + k]));
-    X[6 * s + c] = min(max(cut, ${f(floor)}), max(${f(fraction)} * peak, ${f(floor)}));
+    X[3 * s + c] = min(max(cut, ${f(floor)}), max(${f(fraction)} * peak, ${f(floor)}));
 }`;
 };
 
@@ -807,7 +809,7 @@ fn radiate(@builtin(global_invocation_id) id: vec3<u32>) {
     let s = P.size; let dt = T.dt; let r = U[c];
     let e0 = U[4 * s + c]; if (!(abs(e0) < 3.0e38)) { return; } // (what is no number stays)
     let both = sources(c); let heat = both.x * dt; let cool = both.y * dt;
-    let Tc = ${tracT0 ? `X[6 * s + c] * ${f(tracT0)}` : '0.0'};
+    let Tc = ${tracT0 ? `X[3 * s + c] * ${f(tracT0)}` : '0.0'};
     var lo = ${f(floor)}; var hi = max(eosTemperature(r, eosPressure(r, e0)), lo) * (1.0 + heat / max(e0, 1e-30)) + lo;
     var t = clamp(eosTemperature(r, eosPressure(r, e0)), lo, hi);
     if (radNet(r, e0, heat, cool, Tc, lo).x >= 0.0) { t = lo; } else {
@@ -847,14 +849,14 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     params = new ArrayBuffer(80);
     const ints = new Int32Array(params, 0, 12), floats = new Float32Array(params, 48, 8);
     ints.set([...n, ...g, ...N, s[1], s[2], size]);
-    floats.set([...h, courant, floor.rho, floor.p, 0, config.conduction?.stages ?? 0]);
+    floats.set([...h, courant, floor.rho, floor.p, 0, Math.floor((config.conduction?.stages ?? 0) / 2)]);
     device.queue.writeBuffer(buffers[0], 0, params);
     arrays.slice(0, 8).forEach((a, q) => device.queue.writeBuffer(buffers[1], 4 * q * size, a));
     if (config.radiation?.maps) { buffers[13] = make(3 * size); arrays.slice(8, 11).forEach((a, q) => device.queue.writeBuffer(buffers[13], 4 * q * size, a)); }
     clock = config.start ?? 0;
-    // the state: no step yet; η of the start (its uniform part and the trigger) bounds the first step
+    // the state: no step yet; what the resistivity of the start gives (`stiff`) bounds the first one
     const ohm = typeof config.resistivity === 'number' ? { uniform: config.resistivity } : config.resistivity ?? {};
-    device.queue.writeBuffer(buffers[6], 0, new Float32Array([0, config.start ?? 0, 0, 0, (ohm.uniform ?? 0) + (ohm.trigger?.eta ?? 0), 0, 0, 0]));
+    device.queue.writeBuffer(buffers[6], 0, new Float32Array([0, config.start ?? 0, 0, 0, config.stiff ?? 0, 0, 0, 0]));
     if (config.radiation?.heating?.profile) {
         const profile = config.radiation.heating.profile, packed = new Float32Array(4 * Math.ceil(profile.length / 4));
         packed.set(profile);
@@ -892,11 +894,11 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     kernels.settle = [[0, 1, 3, 6], n[0] * n[1] * n[2], 64];
     if (config.radiation) kernels.radiate = [[0, 1, 6, ...(trac ? [8] : []), ...(config.radiation.maps ? [13] : config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
     if (resistive(config.resistivity)) {
-        buffers[10] = make(4 * size);
+        buffers[10] = make((planar(active) ? 5 : 4) * size);
         kernels.eta = [[0, ...(ohm.anomalous ? [1] : []), 6, 10], [0, 1, 2].reduce((m, q) => m * (active[q] ? n[q] + 2 : 1), 1), 64]; // the state only for the current
         for (let e = 0; e < 3; e++) { // (an edge with no active direction across it has no current and reads no state)
             const reads = active[(e + 1) % 3] || active[(e + 2) % 3];
-            kernels[`current${e}`] = [[0, ...(reads ? [1] : []), 10], [0, 1, 2].reduce((m, q) => m * (q === (e + 1) % 3 || q === (e + 2) % 3 ? (active[q] ? n[q] + 1 : 1) : n[q]), 1), 64];
+            kernels[`current${e}`] = [[0, ...(reads ? [1] : []), ...(e === 2 && planar(active) ? [6] : []), 10], [0, 1, 2].reduce((m, q) => m * (q === (e + 1) % 3 || q === (e + 2) % 3 ? (active[q] ? n[q] + 1 : 1) : n[q]), 1), 64];
         }
         for (const d of dirs) {
             kernels[`resistflux${d}`] = [[0, 1, 4, 10], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
@@ -905,22 +907,16 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
         kernels.resistcells = [[0, 1, 4, 6, 10], n[0] * n[1] * n[2], 64];
     }
     if (config.conduction) {
-        buffers[8] = make((trac ? 8 : 6) * size);
-        // the coefficients of each RKL2 stage j = 1 … S (Meyer, Balsara & Aslam 2014) that do not depend on how many stages a step
-        // takes: μ_j, ν_j, μ'_j (μ̃_j = μ'_j w, w = 4/(s² + s − 2) for the s stages in use) and 1 − b_{j−1} (γ̃_j = −(1 − b_{j−1}) μ̃_j)
-        const S = config.conduction.stages, bj = j => j < 2 ? 1 / 3 : (j * j + j - 2) / (2 * j * (j + 1));
-        buffers.rkl = Array.from({ length: S }, (_, q) => {
-            const j = q + 1, mu = j === 1 ? 1 : (2 * j - 1) / j * bj(j) / bj(j - 1), nu = j === 1 ? 0 : -(j - 1) / j * bj(j) / bj(j - 2);
-            const buffer = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-            device.queue.writeBuffer(buffer, 0, new Float32Array([mu, nu, j === 1 ? 1 / 3 : mu, j === 1 ? 0 : 1 - bj(j - 1), j === 1 ? 1 : 0, 0, 0, 0]));
+        buffers[8] = make((trac ? trac.local ? 4 : 5 : 3) * size);
+        // which stage of a half of the step it is, from 1
+        buffers.stages = Array.from({ length: Math.floor(config.conduction.stages / 2) }, (_, q) => {
+            const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+            device.queue.writeBuffer(buffer, 0, new Float32Array([q + 1, 0, 0, 0]));
             return buffer;
         });
         kernels.heatT = [[0, 1, 8], size, 256];
-        for (const d of dirs) kernels[`heatflux${d}`] = [[0, 1, 4, 8], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
-        kernels.heatrate0 = [[0, 4, 8], n[0] * n[1] * n[2], 64];
-        kernels.heatrate = [[0, 4, 8], n[0] * n[1] * n[2], 64];
-        kernels.heatsave = [[0, 1, 8], n[0] * n[1] * n[2], 64];
-        kernels.rkl = [[0, 1, 6, 8, 9], n[0] * n[1] * n[2], 64];
+        for (const d of dirs) kernels[`heatflux${d}`] = [[0, 1, 4, 6, 8, 9], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
+        kernels.heatcells = [[0, 1, 4, 8, 9], n[0] * n[1] * n[2], 64];
         if (trac?.local) kernels.traclocal = [[0, 1, 6, 8, ...(config.radiation.maps ? [13] : config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
         else if (trac) {
             buffers[11] = make(2 * trac.count + n[0] + 1);
@@ -934,8 +930,8 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
         // the layout written out, so that every kernel may be handed the measures of the grid whether it reads them or not
         const bound = metrics ? [...bindings, 14] : bindings, layout = device.createBindGroupLayout({ entries: bound.map(b => ({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: [0, 7, 9, 12, 14].includes(b) ? 'uniform' : [2, 13].includes(b) ? 'read-only-storage' : 'storage' } })) });
         pipelines[name] = device.createComputePipeline({ layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), compute: { module, entryPoint: name } });
-        const group = (stage = 0) => device.createBindGroup({ layout, entries: bound.map(b => ({ binding: b, resource: { buffer: b === 7 ? buffers.turns[stage] : b === 9 ? buffers.rkl[stage] : buffers[b] } })) });
-        groups[name] = (bindings.includes(7) ? buffers.turns : bindings.includes(9) ? buffers.rkl : [null]).map((_, q) => group(q));
+        const group = (stage = 0) => device.createBindGroup({ layout, entries: bound.map(b => ({ binding: b, resource: { buffer: b === 7 ? buffers.turns[stage] : b === 9 ? buffers.stages[stage] : buffers[b] } })) });
+        groups[name] = (bindings.includes(7) ? buffers.turns : bindings.includes(9) ? buffers.stages : [null]).map((_, q) => group(q));
         const total = Math.ceil(count / size2);
         counts[name] = total > 65535 ? [65535, Math.ceil(total / 65535)] : [total, 1];
     }
@@ -945,7 +941,7 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     return { header: { ok: true, adapter: [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' / ') } };
 };
 
-// the dispatches of one step: save U, ghosts, primitives, the step, then its stages; resistivity, conduction in `stages` RKL2 stages,
+// the dispatches of one step: save U, ghosts, primitives, the step, then its stages; resistivity, conduction in `stages` RKL1 stages,
 // radiation. As in mhd.js the floors are applied after the stages, before anything else works on the state, and at the end: the start
 // of the next step is saved with them
 const step = (encoder, stages) => {
@@ -973,20 +969,16 @@ const step = (encoder, stages) => {
         go('resistcells');
         for (const d of dirs) go(`resistfaces${d}`);
     }
-    if (config.conduction) { // RKL2: the rate at the start, then the stages, each from fresh ghosts and temperatures
+    if (config.conduction) { // RKL1 in two halves (as mhd.js), each stage from fresh ghosts and temperatures; TRAC's cutoffs with the first
         const trac = config.conduction.trac, plane = active[0] && active[1] && !active[2];
-        const rate = (name, first = false) => {
+        for (let half = 0; half < 2; half++) for (let j = 0; j < stages / 2; j++) {
             for (const d of dirs) go(`ghosts${d}`);
             go('heatT');
-            if (first && trac?.local) go('traclocal');
-            else if (first && trac) { go('tracclear'); if (plane) { go('tracbottom'); go('traccolumns'); } else go('tracline'); go('traccutoff'); } // TRAC's cutoffs
-            for (const d of dirs) go(`heatflux${d}`);
-            go(name);
-        };
-        rate('heatrate0', true);
-        go('heatsave');
-        go('rkl', 0);
-        for (let j = 2; j <= stages; j++) { rate('heatrate'); go('rkl', j - 1); }
+            if (!half && !j && trac?.local) go('traclocal');
+            else if (!half && !j && trac) { go('tracclear'); if (plane) { go('tracbottom'); go('traccolumns'); } else go('tracline'); go('traccutoff'); }
+            for (const d of dirs) go(`heatflux${d}`, j);
+            go('heatcells', j);
+        }
     }
     if (config.radiation) go('radiate');
     refresh();
@@ -1013,14 +1005,14 @@ const readOnce = async (buffer, count) => {
 // on to the time `until`, in groups of up to `batch` steps, a group in as many submissions as it takes to keep each to about
 // `patience` seconds by the pace of the last one (a longer one would keep the GPU from the screen and, past 10 s, outlast the
 // patience of the system), the time read back after each; the last group holds only the steps still needed. With conduction each
-// group gets the fewest RKL2 stages that carry the hydrodynamic step of the last one (a tenth to spare; the step itself is kept
+// group gets the fewest stages that carry the hydrodynamic step of the last one (a tenth to spare; the step itself is kept
 // within what they carry), at most `conduction.stages`. The groups do not depend on the pace and each is run to its end, though the
 // time may be reached before it: a step past `until` leaves the state alone, but takes anew the ratio, η and the cutoffs from which
 // the next call starts. So a run gives the same answer to the last bit however fast it goes
-let pace = 0, clock = 0; // seconds for a unit of work: each stage of a step is 10 of them and each RKL2 stage one; the time the state stands at
+let pace = 0, clock = 0; // seconds for a unit of work: each stage of a step is 10 of them and each stage of conduction one; the time the state stands at
 const run = async ({ header: { until, batch = config.conduction ? 10 : 25, patience = 0.25 } }) => {
-    const floats = new Float32Array(params, 48, 8), most = config.conduction?.stages ?? 0;
-    const stagesFor = ratio => Number.isFinite(ratio) ? Math.min(most, Math.max(2, Math.ceil((-1 + Math.sqrt(9 + 17.6 * ratio)) / 2))) : most;
+    const floats = new Float32Array(params, 48, 8), most = 2 * Math.floor((config.conduction?.stages ?? 0) / 2);
+    const stagesFor = ratio => Number.isFinite(ratio) ? Math.min(most, 2 * Math.max(1, Math.ceil((-1 + Math.sqrt(1 + 4.4 * ratio)) / 2))) : most; // (an even number: half of them for each half)
     const start = clock; // (in double precision, and the state does not go back)
     until = Math.max(until, start);
     const span = until - start;
@@ -1033,7 +1025,7 @@ const run = async ({ header: { until, batch = config.conduction ? 10 : 25, patie
     let stages = ratio0 > 0 ? stagesFor(ratio0) : most, stageSteps = 0;
     const started = performance.now();
     for (;;) {
-        floats[7] = stages;
+        floats[7] = stages / 2;
         const count = Math.min(group, allowed(stages)), submitted = performance.now();
         device.queue.writeBuffer(buffers[0], 0, params);
         const encoder = device.createCommandEncoder();
@@ -1063,32 +1055,37 @@ const run = async ({ header: { until, batch = config.conduction ? 10 : 25, patie
 // one step and everything back, for looking into the kernels: the state of the step, W, U (and J with η)
 const probe = async () => {
     const encoder = device.createCommandEncoder();
-    step(encoder, config.conduction?.stages ?? 0);
+    step(encoder, 2 * Math.floor((config.conduction?.stages ?? 0) / 2));
     device.queue.submit([encoder.finish()]);
     const t = await read(buffers[6], 8), w = await read(buffers[3], 12 * config.size), u = await read(buffers[1], 8 * config.size);
     return { header: { ok: true }, arrays: [t, w, u, ...(buffers[10] ? [await read(buffers[10], 4 * config.size)] : [])] }; // (and J, η with resistivity)
 };
 
-// the state in the cells of a list alone, eight numbers for each: to follow a run closely without the cost of the whole. No cell is
-// without matter: where one comes back so, or not a number, the state is broken, and the run fails with the page still serving
+// the state in the cells of a list alone, eight numbers for each, with resistivity four more, its electric field ηJ on the three
+// edges at the low corner of the cell and η, as the last step had them, and in a plane ∫ηJ_z dt on the edge along z since the start:
+// to follow a run closely without the cost of the whole. No cell is without matter: where one comes back so, or not a number, the
+// state is broken, and the run fails with the page still serving
 let sampler = null;
 const sample = async ({ arrays: [cells] }) => {
+    const sources = [[buffers[1], 8], ...(buffers[10] ? [[buffers[10], planar(config.active) ? 5 : 4]] : [])], per = sources.reduce((sum, [, count]) => sum + count, 0);
     if (!sampler) {
-        const code = `@group(0) @binding(0) var<storage, read> U: array<f32>; @group(0) @binding(1) var<storage, read> L: array<f32>; @group(0) @binding(2) var<storage, read_write> O: array<f32>;
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = id.x; if (q >= arrayLength(&L)) { return; } for (var v = 0u; v < 8u; v++) { O[8u * q + v] = U[v * ${config.size}u + u32(L[q])]; } }`;
+        let from = 0;
+        const copies = sources.map(([, count], q) => { const line = `for (var v = 0u; v < ${count}u; v++) { O[${per}u * q + ${from}u + v] = S${q}[v * ${config.size}u + u32(L[q])]; }`; from += count; return line; });
+        const code = `@group(0) @binding(0) var<storage, read> L: array<f32>; @group(0) @binding(1) var<storage, read_write> O: array<f32>; ${sources.map((_, q) => `@group(0) @binding(${2 + q}) var<storage, read> S${q}: array<f32>;`).join(' ')}
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>) { let q = id.x; if (q >= arrayLength(&L)) { return; } ${copies.join(' ')} }`;
         sampler = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code }), entryPoint: 'main' } });
     }
-    const make = count => device.createBuffer({ size: 4 * count, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }), list = make(cells.length), out = make(8 * cells.length);
+    const make = count => device.createBuffer({ size: 4 * count, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC }), list = make(cells.length), out = make(per * cells.length);
     device.queue.writeBuffer(list, 0, cells); // (cell numbers as floats: exact up to 2²⁴ cells)
     const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
     pass.setPipeline(sampler);
-    pass.setBindGroup(0, device.createBindGroup({ layout: sampler.getBindGroupLayout(0), entries: [buffers[1], list, out].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
+    pass.setBindGroup(0, device.createBindGroup({ layout: sampler.getBindGroupLayout(0), entries: [list, out, ...sources.map(([buffer]) => buffer)].map((buffer, binding) => ({ binding, resource: { buffer } })) }));
     pass.dispatchWorkgroups(Math.ceil(cells.length / 64));
     pass.end();
     device.queue.submit([encoder.finish()]);
-    const values = await read(out, 8 * cells.length);
+    const values = await read(out, per * cells.length);
     list.destroy(); out.destroy();
-    const good = cells.every((_, q) => values[8 * q] > 0) && values.every(Number.isFinite);
+    const good = cells.every((_, q) => values[per * q] > 0) && values.every(Number.isFinite);
     return good && !trouble ? { header: { ok: true }, arrays: [values] } : { header: { ok: false, failed: trouble || 'cells without matter or numbers among the samples' } };
 };
 

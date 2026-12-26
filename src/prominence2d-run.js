@@ -104,4 +104,4 @@ for (let k = Math.floor((start + relax) / every + 1e-3) + 1; k * every - relax <
 await device.close();
 write();
 await writeReport(dir);
-console.log(`${dir}: ${steps} steps (${(stageSum / steps).toFixed(1)} RKL2 stages a step, the first order needed ${mended} times) in ${gpu.toFixed(0)} s on the GPU, ${((performance.now() - started) / 1e3).toFixed(0)} s in all`);
+console.log(`${dir}: ${steps} steps (${(stageSum / steps).toFixed(1)} stages of conduction a step, the first order needed ${mended} times) in ${gpu.toFixed(0)} s on the GPU, ${((performance.now() - started) / 1e3).toFixed(0)} s in all`);

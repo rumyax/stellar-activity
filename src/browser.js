@@ -30,16 +30,18 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 // Chrome headless with WebGPU on `url` and the throwaway `profile`, under a watchdog shell that ends it, and removes the profile,
 // as soon as this Node process is gone however it ended — a crash, a signal, even SIGKILL — or when the shell itself is told to
-// stop: a browser left running without its server holds memory and the GPU for nothing. It exits with 127 if there is no Chrome
+// stop: a browser left running without its server holds memory and the GPU for nothing. What Chrome puts among the temporary files
+// goes into the profile too, or every start would leave a few folders there; and the profile is removed twice, for a process of
+// Chrome's may write into it on its way out and bring it back. It exits with 127 if there is no Chrome
 const watchdog = `command -v "$1" > /dev/null || exit 127
 "$@" & c=$!
-stop() { kill $c 2> /dev/null; wait $c 2> /dev/null; rm -rf "$PROFILE"; exit 0; }
+stop() { kill $c 2> /dev/null; wait $c 2> /dev/null; rm -rf "$PROFILE"; sleep 1; rm -rf "$PROFILE"; exit 0; }
 trap stop TERM INT HUP
 while kill -0 "$WATCHED" 2> /dev/null && kill -0 $c 2> /dev/null; do sleep 1; done
 stop`;
 export const launchChrome = (url, profile) => spawn('bash', ['-c', watchdog, 'chrome', process.env.CHROME ?? 'google-chrome', '--headless=new', '--enable-unsafe-webgpu',
     '--enable-features=Vulkan', '--use-angle=vulkan', '--no-first-run', '--disable-extensions', `--user-data-dir=${profile}`, url],
-{ stdio: 'ignore', env: { ...process.env, WATCHED: String(process.pid), PROFILE: profile } });
+{ stdio: 'ignore', env: { ...process.env, TMPDIR: profile, WATCHED: String(process.pid), PROFILE: profile } });
 
 export const browser = async page => {
     const root = process.cwd(), profile = mkdtempSync(join(tmpdir(), 'webgpu-'));

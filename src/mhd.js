@@ -20,10 +20,10 @@ import { k as boltzmann } from './constants.js';
 // state settle into balance. Optically thin radiation (the losses of Klimchuk, Patsourakos & Cargill 2008, n_e n_H Λ(T) of fully
 // ionized hydrogen with or without helium) and heating in physical units (units.js), implicitly in each cell after the step, the
 // temperature kept above a floor. Spitzer conduction along the field with its flux saturated (Cowie & McKee 1977), the transverse
-// gradients limited as Sharma & Hammett (2007) do so that heat never flows from cold to hot, advanced by RKL2 super steps (Meyer,
-// Balsara & Aslam 2014) of a fixed number of stages, the step then also kept within what they can carry. Ohmic resistivity η
-// after the step: E = ηJ on the edges (J = ∇×B from the faces) moving the face field by Stokes and the energy by the resistive
-// Poynting flux ηJ × B, so the field stays divergence-free and the magnetic energy it loses becomes heat.
+// gradients limited as Sharma & Hammett (2007) do so that heat never flows from cold to hot, advanced by RKL1 super steps (Meyer,
+// Balsara & Aslam 2014), two to a step, of at most a given number of stages, the step kept within what they can carry. Ohmic
+// resistivity η after the step: E = ηJ on the edges (J = ∇×B from the faces) moving the face field by Stokes and the energy by the
+// resistive Poynting flux ηJ × B, so the field stays divergence-free and the magnetic energy it loses becomes heat.
 //
 // Arrays hold the grid with three ghost cells (the lines: two) on each side of an active direction, indexed c = i + sy j + sz k
 // with one spare layer in each direction for the high faces; a face array at c holds the face on the low side of cell c, an edge
@@ -105,6 +105,13 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     });
     const all = [0, 1, 2].map(d => [0, N[d]]), inner = [0, 1, 2].map(d => [g[d], g[d] + n[d]]);
     const widened = (by, except) => [0, 1, 2].map(d => d === except ? inner[d] : [inner[d][0] - (active[d] ? by : 0), inner[d][1] + (active[d] ? by : 0)]);
+
+    // of an array over the cells that is no part of the state, its images beyond periodic ends
+    const images = a => {
+        for (let d = 0; d < 3; d++) if (active[d] && periodicAxis[d]) each(...[0, 1, 2].map(e => e === d ? [0, 1] : [0, N[e]]), base => {
+            for (let q = 0; q < g[d]; q++) { a[base + q * s[d]] = a[base + (q + n[d]) * s[d]]; a[base + (g[d] + n[d] + q) * s[d]] = a[base + (g[d] + q) * s[d]]; }
+        });
+    };
 
     // ghost cells and faces, axis by axis over the whole extent of the others (so corners are filled too): periodic copies, outflow
     // (the nearest active cell, the outermost face), or a wall (the mirror image of the cells inside, the normal velocity and the
@@ -352,9 +359,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         });
         if (!any) return;
         mended += any;
-        for (let d = 0; d < 3; d++) if (active[d] && periodicAxis[d]) each(...[0, 1, 2].map(e => e === d ? [0, 1] : [0, N[e]]), base => { // their images beyond periodic ends
-            for (let q = 0; q < g[d]; q++) { drained[base + q * s[d]] = drained[base + (q + n[d]) * s[d]]; drained[base + (g[d] + n[d] + q) * s[d]] = drained[base + (g[d] + q) * s[d]]; }
-        });
+        images(drained);
         for (let d = 0; d < 3; d++) if (active[d]) each(...faces(d), (c, i, j, k) => { if (drained[c] || drained[c - s[d]]) cross(c, d, pick(d, i, j, k), true); });
     };
 
@@ -526,32 +531,34 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         en[c] = rest + own[c];
     });
 
-    // the largest stable step for the state as it is (its primitives up to date): the fastest signal crosses at most `courant` of a
-    // cell along any axis, and at most twice that over all of them, Σ |v_d| / h_d + √Σ (c_d / h_d)². In the linear theory a wave may
-    // cross 1.74 cells in 1D and 0.99 along each axis on the diagonal of a 3D grid; but beyond 0.7 the quartics overshoot at shocks,
-    // and where the field holds thousands of times the pressure that is too much heat behind them. The flow alone crosses at most
-    // `courant` over all the axes together, which matters where it runs obliquely and faster than the waves: a dense clump carried
-    // so along a diagonal would else leave the thin gas beside it up to half too thin. The explicit limit of conduction is kept for
-    // the RKL2 stages of the step
+    // the largest stable step for the state as it is (its primitives up to date): the fastest signal crosses at most `courant` of
+    // a cell along any axis, and at most twice that over all of them, Σ |v_d| / h_d + √Σ (c_d / h_d)². In the linear theory a
+    // wave may cross 1.74 cells in 1D and 0.99 along each axis on the diagonal of a 3D grid; but beyond 0.7 the quartics
+    // overshoot at shocks, and where the field holds thousands of times the pressure that is too much heat behind them. The flow
+    // alone crosses at most `courant` over all the axes together, which matters where it runs obliquely and faster than the
+    // waves: a dense clump carried so along a diagonal would else leave the thin gas beside it up to half too thin. The explicit
+    // limit of conduction is kept for the stages of conduction of the step, with a little to spare: at the very edge of what they
+    // carry they leave a wave two cells long as it is
+    const spare = 1.02;
     let lastDiffusive = 0, stagesUsed = 0;
     const limit = () => {
         let fastest = 0, diffusive = 0;
         if (conduction) {
-            // the explicit limit of conduction: 1 / (2 Σ D/h²), D = κ / c_v, and where the flux saturates the effective D/(1 + |q|/q_sat)
-            // of the limited flux (|q| from the gradient along the field by central differences), so that a saturated cell no longer
-            // asks for the stages and the short steps of the full Spitzer flux
-            if (heat.saturation) for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
+            // the explicit limit of conduction: 1 / (2 Σ D/h²), D = κ / c_v, κ that of the hottest of the cell and its neighbors, whose
+            // heat may reach it within the step; and where the flux saturates the effective D/(1 + |q|/q_sat) of the limited flux (|q|
+            // from the gradient along the field by central differences), so that a saturated cell no longer asks for the stages and the
+            // short steps of the full Spitzer flux
+            for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
             each(...inner, (c, i, j, k) => {
-                const T = eos.temperature(rho[c], pr[c]) / heat.T0, cv = (eos.energyT(rho[c], heat.T0 * T * 1.000001) - eos.energyT(rho[c], heat.T0 * T)) / (T * 1e-6);
-                let sum = 0;
-                for (let d = 0; d < 3; d++) if (active[d]) sum += 1 / wide[d][pick(d, i, j, k)] ** 2;
-                const Tk = trac ? Math.max(T, cutoff[c]) : T;
-                let rate = 2 * heat.kappa * Tk ** 2.5 / cv * sum;
+                let sum = 0, T = temperature[c];
+                for (let d = 0; d < 3; d++) if (active[d]) { sum += 1 / wide[d][pick(d, i, j, k)] ** 2; T = Math.max(T, temperature[c - s[d]], temperature[c + s[d]]); }
+                const k0 = heat.kappa * (trac ? Math.max(T, cutoff[c]) : T) ** 2.5;
+                let rate = 2 * k0 / capacity(rho[c], temperature[c]) * sum;
                 if (heat.saturation) {
                     const size2 = Math.hypot(cb[0][c], cb[1][c], cb[2][c]);
                     let along = 0;
                     for (let d = 0; d < 3; d++) if (active[d] && size2 > 0) along += cb[d][c] / size2 * (temperature[c + s[d]] - temperature[c - s[d]]) / straddle[d][pick(d, i, j, k)];
-                    rate /= 1 + heat.kappa * Tk ** 2.5 * (Math.abs(along) + (heat.reach ? T / heat.reach : 0)) / (heat.csat * rho[c] * T ** 1.5);
+                    rate /= 1 + k0 * (Math.abs(along) + (heat.reach ? T / heat.reach : 0)) / (heat.csat * rho[c] * T ** 1.5);
                 }
                 diffusive = Math.max(diffusive, rate);
             });
@@ -566,13 +573,15 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             }
             fastest = Math.max(fastest, flow, (flow + Math.sqrt(waves)) / 2);
         });
-        const stages = conduction?.stages ?? 0, ohmic = etaMax > 0 ? 0.45 / (etaMax * h.reduce((sum, v, d) => sum + (active[d] ? 1 / (v * v) : 0), 0)) : Infinity;
-        lastDiffusive = diffusive;
-        return Math.min(courant / fastest, diffusive ? (stages * stages + stages - 2) / 4 / diffusive : Infinity, ohmic);
+        const half = Math.floor((conduction?.stages ?? 0) / 2), ohmic = etaMax > 0 ? 0.45 / (etaMax * h.reduce((sum, v, d) => sum + (active[d] ? 1 / (v * v) : 0), 0)) : Infinity;
+        lastDiffusive = diffusive *= spare;
+        return Math.min(courant / fastest, diffusive ? (half * half + half) / diffusive : Infinity, ohmic);
     };
 
+    let begun = false;
     const step = (dtMax = Infinity) => {
         if (passive) throw new Error('a passive core makes no steps');
+        if (!begun) { begun = true; if (ohm.anomalous) etaMax = Math.max(etaMax, resistivityAt(time).stiff); } // (no step before the first tells how steep the resistivity is)
         const dt = Math.min(dtMax, limit());
         rho0.set(rho); en0.set(en);
         for (let q = 0; q < 3; q++) { mom0[q].set(mom[q]); B0[q].set(B[q]); }
@@ -671,7 +680,8 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             csat: 0.4 * (u.ne ?? 1) * u.n0 * boltzmann * u.temperature * Math.sqrt(2 * boltzmann * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity), // q_sat = csat ρ T'^(3/2)
             saturated: (r, T) => 0.4 * r * (u.ne ?? 1) * u.n0 * boltzmann * T * u.temperature * Math.sqrt(2 * boltzmann * T * u.temperature / (Math.PI * 9.1093837e-28)) / (u.pressure * u.velocity) };
     })();
-    const temperature = working(), rate0 = working(), rate = working(), Y0 = working(), Y1 = working(), Y2 = working();
+    if (conduction && !(conduction.stages >= 2)) throw new Error('conduction takes two halves a step, of a stage each at least: `stages` of 2 or more');
+    const temperature = working(), Y0 = working(), change = working();
 
     // TRAC (Johnston & Bradshaw 2019; Johnston et al. 2020) along every field line, as thread.js has it along its one line: below
     // the cutoff T_c — the hottest temperature at which the grid fails to put two cells across T/|b·∇T|, at most `fraction` (a
@@ -716,7 +726,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     });
     const tracCutoff = (when = time) => {
         for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
-        if (trac.local) { localCutoff(when); return; }
+        if (trac.local) { localCutoff(when); images(cutoff); return; }
         const w = n[0] + 1;
         if (plane) { // A_z at the corners: along the bottom from B_y, then up each column from B_x
             let a = 0;
@@ -752,14 +762,33 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             peak[k] = Math.max(peak[k], T);
         });
         each(...inner, c => { const k = binOf[c]; cutoff[c] = Math.min(Math.max(cut[k], trac.floor), Math.max(trac.fraction * peak[k], trac.floor)); });
+        images(cutoff);
     };
 
-    // −∇·q into `out` over the active cells, from the energies as they are (ghosts and primitives refreshed here)
-    const flow = out => {
+    // Stage j of one half of conduction, RKL1 written by what passes the faces: with q the heat flux of the state as it is
+    // (ghosts and primitives refreshed here) and w the time that a stage of weight one spans, a face has sent Q_j = Q_{j−1} + (2j
+    // − 1) w q since the half began, and the cells gain −∇·Q_j / j by the stage. Two rules go with it, for κ follows T as steeply
+    // as T^(5/2). No face conducts better than the stages carry, c_v / (2 w Σ 1/h²) of either cell beside it: their number was
+    // chosen for the state at the start of the step, and a flow that presses plasma together may heat it past that within the
+    // step. And a face whose sum has come to run from the cold to the hot side, having sent more than the two could even out,
+    // starts it anew: or a hot spot a cell or two wide would fall under its surroundings, and under zero. Not where T changes
+    // along the field by less than a fifth over a cell, for what is smoother than that the stages even out as fast as they do by
+    // overshooting; nor at that bound, where κ does not follow T and is never higher: RKL1 makes no new extremes there by itself,
+    // and a sum begun anew would. (The rule judges by T as the stage begins: a spot with sharp edges at the pressure of the
+    // plasma around it, some five times hotter if it is one cell wide, ten to fifteen if two or three, may still fall under that
+    // in a step of an unlucky length, and comes back in the next ones)
+    const capacity = (r, T) => (eos.energyT(r, heat.T0 * T * 1.000001) - eos.energyT(r, heat.T0 * T)) / (T * 1e-6); // c_v per volume, for T in T₀
+    const sent = workings(), gain = working(), bears = working();
+    const conduct = (stage, w) => {
         fill();
         primitives();
         for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
-        each(...inner, c => { out[c] = 0; });
+        each(...widened(1, -1), (c, i, j, k) => {
+            let sum = 0;
+            for (let d = 0; d < 3; d++) if (active[d]) sum += 1 / wide[d][pick(d, i, j, k)] ** 2;
+            bears[c] = capacity(rho[c], temperature[c]) / (2 * spare * w * sum);
+        });
+        each(...inner, c => { gain[c] = 0; });
         for (let d = 0; d < 3; d++) {
             if (!active[d]) continue;
             const sd = s[d], others = [0, 1, 2].filter(e => e !== d && active[e]), range = inner.map((r, q) => q === d ? [r[0], r[1] + 1] : r);
@@ -774,31 +803,36 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                     const se = s[e], i = pick(e, ci, cj, ck), at = q => limit2((T[q] - T[q - se]) / gap[e][i], (T[q + se] - T[q]) / gap[e][i + 1]);
                     along += b[e] / size2 * limit2(at(m), at(c));
                 }
-                const Tf = 0.5 * (T[m] + T[c]), Tk = trac ? Math.max(Tf, cutoff[m], cutoff[c]) : Tf;
-                let q = -heat.kappa * Tk ** 2.5 * b[d] / size2 * along;
-                if (heat.saturation) q /= 1 + (Math.abs(q) + (heat.reach ? heat.kappa * Tk ** 2.5 * Tf / heat.reach : 0)) / heat.saturated(0.5 * (rho[m] + rho[c]), Tf);
-                out[c] += q / wide[d][own]; // the low face of c, the high face of m
-                out[m] -= q / wide[d][own - 1];
+                const Tf = 0.5 * (T[m] + T[c]), across = b[d] / size2 * along; // (of the gradient along the field what points across the face)
+                const most = Math.min(bears[m], bears[c]);
+                let k = heat.kappa * (trac ? Math.max(Tf, cutoff[m], cutoff[c]) : Tf) ** 2.5;
+                if (heat.saturation) k /= 1 + k * (Math.abs(along) + (heat.reach ? Tf / heat.reach : 0)) / heat.saturated(0.5 * (rho[m] + rho[c]), Tf); // (the flux along the field saturates, whatever part of it the face sees)
+                let Q = (stage > 1 ? sent[d][c] : 0) - (2 * stage - 1) * w * Math.min(k, most) * across;
+                if (Q * across > 0 && Math.abs(along) * gap[d][own] > Tf / 5 && k < most) Q = 0;
+                sent[d][c] = Q;
+                gain[c] += Q / stage / wide[d][own]; // the low face of c, the high face of m
+                gain[m] -= Q / stage / wide[d][own - 1];
             });
         }
     };
 
-    // RKL2 over dt in s stages: Y₁ = Y₀ + μ̃₁ τ L(Y₀); Y_j = μ_j Y_{j−1} + ν_j Y_{j−2} + (1 − μ_j − ν_j) Y₀ + μ̃_j τ L(Y_{j−1}) + γ̃_j τ L(Y₀);
-    // s the fewest stages that carry dt, (s² + s − 2)/4 explicit limits (at most `stages`, which the step was kept within). Carried
-    // as the changes D_j = Y_j − Y₀ (D_j = μ_j D_{j−1} + ν_j D_{j−2} + μ̃_j τ L(Y_{j−1}) + γ̃_j τ L(Y₀)): the recursion amplifies each
-    // rounding many times over, and on Y itself, the total energy, a rounding is one of the magnetic energy, which at low β is many
-    // times the thermal (in float32 on the GPU, 128 stages took a static corona at β = 0.02 down by a fifth in a thousand steps)
+    // conduction over dt in two halves, each by RKL1 (Meyer, Balsara & Aslam 2012, 2014) in s stages over τ = dt/2, the fewest that
+    // carry it, (s² + s)/2 explicit limits (at most half of `stages`, which the step was kept within): Y_j = μ_j (Y_{j−1} + w L(Y_{j−1})) +
+    // ν_j Y_{j−2} with μ_j = (2j − 1)/j, ν_j = (1 − j)/j and w = 2τ/(s² + s), the same as Y_j = Y_{j−1} − ∇·Q_j/j in `conduct`. Of what
+    // conduction should even out many times over within the step this leaves a twentieth on average and about a sixth at most (more
+    // of a wave two cells long, in a column, where the stages are few and just carry the step); RKL2, of the second order and as many
+    // stages in one piece, left half of everything. The stages sum up the change since Y₀ and not the energy itself, for that is the total one,
+    // and a rounding of it is one of the magnetic energy, at low β many times the thermal (in float32 on the GPU, 128 stages on it
+    // took a static corona at β = 0.02 down by a fifth in a thousand steps)
     const diffuse = dt => {
-        const S = Math.min(conduction.stages, Math.max(2, Math.ceil((-1 + Math.sqrt(9 + 16 * dt * lastDiffusive * (1 - 1e-12))) / 2)));
-        const w = 4 / (S * S + S - 2), b = j => j < 2 ? 1 / 3 : (j * j + j - 2) / (2 * j * (j + 1));
-        stagesUsed = S;
-        flow(rate0);
-        Y0.set(en); Y2.fill(0);
-        each(...inner, c => { Y1[c] = w / 3 * dt * rate0[c]; en[c] = Y0[c] + Y1[c]; });
-        for (let j = 2; j <= S; j++) {
-            flow(rate);
-            const mu = (2 * j - 1) / j * b(j) / b(j - 1), nu = -(j - 1) / j * b(j) / b(j - 2), muT = mu * w, gammaT = -(1 - b(j - 1)) * muT;
-            each(...inner, c => { const d = mu * Y1[c] + nu * Y2[c] + muT * dt * rate[c] + gammaT * dt * rate0[c]; Y2[c] = Y1[c]; Y1[c] = d; en[c] = Y0[c] + d; });
+        const S = Math.min(Math.floor(conduction.stages / 2), Math.max(1, Math.ceil((-1 + Math.sqrt(1 + 4 * dt * lastDiffusive * (1 - 1e-12))) / 2)));
+        stagesUsed = 2 * S;
+        for (let half = 0; half < 2; half++) {
+            for (let j = 1; j <= S; j++) {
+                conduct(j, dt / (S * S + S));
+                if (j === 1) { Y0.set(en); change.fill(0); }
+                each(...inner, c => { change[c] += gain[c]; en[c] = Y0[c] + change[c]; });
+            }
         }
         fill();
         primitives();
@@ -807,25 +841,33 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // resistivity η per cell, as in Yokoyama & Shibata (2001) and Ruan, Xia & Keppens (2020): a uniform part; a trigger that places
     // the first X point, η₀ (2(r/R)³ − 3(r/R)² + 1) within R of `center` until the time `until`; and from the time `from` an anomalous
     // part switched on by the current, coefficient (v_d/v_c − 1) up to `max` once the drift speed v_d, |J|/ρ in code units, passes
-    // `threshold` = v_c, weighted by exp(−((x_axis − center)/scale)²) if `height` = { axis, center, scale } is given. `resistivity`
-    // is a number (uniform) or { uniform, trigger: { eta, center, radius, until }, anomalous: { coefficient, threshold, max, from,
-    // height } } in code units; |J| at the cell centers from the cell field
+    // `threshold` = v_c, weighted by exp(−((x_axis − center)/scale)²) if `height` = { axis, center, scale } is given; with `drift`
+    // false |J| itself stands in place of v_d, so that sheets of the same field are held at the same thickness, B/v_c, whatever their
+    // density. `resistivity` is a number (uniform) or { uniform, trigger: { eta, center, radius, until }, anomalous: { coefficient,
+    // threshold, max, from, height, drift } } in code units; |J| at the cell centers from the cell field
     const ohm = typeof resistivity === 'number' ? { uniform: resistivity } : resistivity;
     const resistive = !!(ohm.uniform || ohm.anomalous || ohm.trigger);
     const eta = working();
-    let etaMax = (ohm.uniform ?? 0) + (ohm.trigger?.eta ?? 0); // the largest η of the last resistive step, for the next step's limit
+    // what the last resistive step tells the next one's limit: the largest η, and with it a quarter of J ∂η/∂J where the current
+    // sets it, for ηJ grows steeper than η there and near the threshold η alone, next to nothing, would let the step overshoot it
+    // and come back (a quarter: η follows the current at cell centers, blind to what alternates from cell to cell)
+    let etaMax = (ohm.uniform ?? 0) + (ohm.trigger?.eta ?? 0);
+    // in a plane, ∫ηJ_z dt on every edge along z since the start: what the resistivity has added to −A_z there. (ηJ_z itself, read now
+    // and then, would not do: it is highest at the end of a long step, which has let the flow thin the sheet, and lowest in one cut short)
+    const tally = resistive && active[0] && active[1] && !active[2] ? working() : null;
     const resistivityAt = when => {
-        let top = 0;
+        let top = 0, stiff = 0;
         each(...widened(1, -1), (c, i, j, k) => {
             const x = d => middle[d][pick(d, i, j, k)];
             const slope = (q, a) => active[a] ? (part[q][c + s[a]] - part[q][c - s[a]]) / straddle[a][pick(a, i, j, k)] : 0; // ∂B_q/∂x_a
-            let value = ohm.uniform ?? 0;
+            let value = ohm.uniform ?? 0, coming = 0;
             const anomalous = ohm.anomalous;
-            if (anomalous && when >= (anomalous.from ?? 0)) {
-                const drift = Math.hypot(slope(2, 1) - slope(1, 2), slope(0, 2) - slope(2, 0), slope(1, 0) - slope(0, 1)) / rho[c];
+            if (anomalous) {
+                const drift = Math.hypot(slope(2, 1) - slope(1, 2), slope(0, 2) - slope(2, 0), slope(1, 0) - slope(0, 1)) / (anomalous.drift === false ? 1 : rho[c]);
                 if (drift > anomalous.threshold) {
                     const height = anomalous.height ? Math.exp(-(((x(anomalous.height.axis) - anomalous.height.center) / anomalous.height.scale) ** 2)) : 1;
-                    value += Math.min(anomalous.max, anomalous.coefficient * (drift / anomalous.threshold - 1) * height);
+                    const grown = Math.min(anomalous.max, anomalous.coefficient * (drift / anomalous.threshold - 1) * height), steep = grown < anomalous.max ? anomalous.coefficient * drift / anomalous.threshold * height : 0; // J ∂η/∂J
+                    if (when >= (anomalous.from ?? 0)) { value += grown; coming = steep / 4; } else coming = grown + steep / 4; // (before its time it bounds the step already, or the one that crosses it would be too long)
                 }
             }
             if (ohm.trigger && when < ohm.trigger.until) {
@@ -836,8 +878,9 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             }
             eta[c] = value;
             top = Math.max(top, value);
+            stiff = Math.max(stiff, value + coming);
         });
-        return top;
+        return { top, stiff };
     };
 
     // resistivity over dt, explicitly: J on the edges, E = ηJ there (η the mean of the cells around the edge), the faces by Stokes,
@@ -847,7 +890,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     const resist = dt => {
         fill();
         primitives();
-        etaMax = resistivityAt(time + dt);
+        etaMax = resistivityAt(time + dt).stiff;
         const component = (q, c) => B[q][c]; // a face value in an active direction, the cell value in another
         for (let e = 0; e < 3; e++) {
             const a = (e + 1) % 3, b = (e + 2) % 3, range = inner.map((r, q) => q === a || q === b ? (active[q] ? [r[0], r[1] + 1] : r) : r);
@@ -863,6 +906,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                 if (conducting(ends[d][0])) J[e][c + g[d] * s[d]] = 0;
                 if (conducting(ends[d][1])) J[e][c + (g[d] + n[d]) * s[d]] = 0;
             });
+            if (tally && e === 2) each(...range, c => { tally[c] += dt * J[2][c]; });
         }
         // the energy flux across the faces of each direction, (E × B)_d at the face center
         for (let d = 0; d < 3; d++) {
@@ -915,13 +959,13 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     const total = f => { let sum = 0; each(...inner, (c, i, j, k) => { sum += f(c) * (wide[0][i] / h[0]) * (wide[1][j] / h[1]) * (wide[2][k] / h[2]); }); return sum * h[0] * h[1] * h[2]; };
 
     return {
-        n, h, g, N, s, at, active, widths, wide, middle, background, part, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, fall, weight, friction, radiation, conduction, heat, resistivity, ohm, eta, open, share,
+        n, h, g, N, s, at, active, widths, wide, middle, background, part, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, fall, weight, friction, radiation, conduction, heat, resistivity, ohm, eta, tally, open, share,
         diffuse, limit,
         step, set, divergence, total, primitives, fill,
         get time() { return time; },
-        get etaMax() { return etaMax; }, // the largest η of the last step
-        resistivityAt, // η of every cell into `eta` for the state as it is (primitives up to date) at a time: the largest
-        get stages() { return stagesUsed; }, // the RKL2 stages of the last step
+        get etaMax() { return etaMax; }, // what bounds the next step
+        resistivityAt, // η of every cell into `eta` for the state as it is (primitives up to date) at a time: { top (the largest), stiff (as etaMax) }
+        get stages() { return stagesUsed; }, // the stages of conduction of the last step
         get mended() { return mended; }, // the cells, stage by stage, that the first order had to step in for
         trac, cutoff, tracCutoff, get tracBins() { return bins; }, // TRAC: its settings, the cutoff of each cell (T₀), its update, the bins of A_z
         // the value of a cell-centered array at active cell (i, j, k), counted from 0

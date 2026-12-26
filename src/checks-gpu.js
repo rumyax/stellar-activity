@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { axis } from './axis.js';
 import { ideal } from './eos.js';
-import { flare, measure as flareMeasure } from './flare.js';
+import { flare, measure as flareMeasure, sheet as flareSheet } from './flare.js';
 import { gem, measure } from './gem.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
@@ -118,7 +118,7 @@ for (const across of [false, true]) {
 }
 console.log(`  conduction along a field at 45° on 32²: a mode along it decays as it should to ${((along[0] - 1) * 100).toFixed(2)}%, one across it keeps ${along[1].toFixed(4)} of itself`);
 
-// a static corona of β = 0.02 (2.5 MK, 10⁹ cm⁻³, a vertical 36 G) beside a static band at 30 MK that drives RKL2 to 128 stages:
+// a static corona of β = 0.02 (2.5 MK, 10⁹ cm⁻³, a vertical 36 G) beside a static band at 30 MK that drives conduction to 128 stages:
 // nothing may change. Rounding in the stages of the total energy, here fifty times the thermal, once took it down by a fifth
 {
     const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), h = 0.0488e8 / cu.length;
@@ -130,7 +130,23 @@ console.log(`  conduction along a field at 45° on 32²: a mode along it decays 
     await device.close();
     let drift = 0;
     for (let j = 0; j < 32; j++) for (let i = 4; i < 88; i++) drift = Math.max(drift, Math.abs(m.value(m.pr, i, j) / 2.5 - 1));
-    console.log(`  a static corona at β = 0.02 beside a 30 MK band, ${run.steps} steps of ${run.stages.toFixed(0)} RKL2 stages: the temperature kept to ${drift.toExponential(1)}`);
+    console.log(`  a static corona at β = 0.02 beside a 30 MK band, ${run.steps} steps of ${run.stages.toFixed(0)} stages: the temperature kept to ${drift.toExponential(1)}`);
+}
+
+// conduction where T changes much within the step, as checks.js has it: a hot spot a cell wide along the field, a front of 30 MK running
+// into 3 MK, and plasma pressed together at 600 km/s; and the spot along the diagonal of a plane, its flux saturated
+{
+    const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature });
+    const line = (N, cell, B, T, v = () => 0, rho = at => 2 / T(at)) => { const m = mhd({ cells: [N], extent: [N * cell * 1e5 / cu.length], eos: ceos, boundary: ['outflow'], conduction: { units: cu, coefficient: 8e-7, stages: 128, saturation: false } });
+        m.set(x => { const at = x * cu.length / (cell * 1e5) - N / 2; return { rho: rho(at), p: rho(at) * T(at), vx: v(at) * 1e5 / cu.velocity, bx: B / cu.field }; }); return m; };
+    const plane = () => { const m = mhd({ cells: [32, 32], extent: [0.624, 0.624], eos: ceos, boundary: ['outflow', 'outflow', 'periodic'], conduction: { units: cu, coefficient: 8e-7, stages: 128, saturation: true, reach: 100 } });
+        m.set((x, y) => ({ rho: 2 / (2 + 18 * Math.exp(-((x - 0.312) ** 2 + (y - 0.312) ** 2) / 0.03 ** 2)), p: 2 }), (x, y) => [0, 0, 15 * (y - x) / Math.SQRT2]); return m; };
+    const spot = await pair(() => line(65, 195, 35, at => 2 + 18 * Math.exp(-at * at)), 4e-4), front = await pair(() => line(200, 195, 35, at => at < -50 ? 30 : 3, undefined, () => 1), 0.002);
+    const pressed = await pair(() => line(64, 50, 5, () => 2, at => -600 * Math.tanh(at / 8)), 0.02), flat = await pair(plane, 1e-3);
+    const T = m => { let top = 0; for (let j = 0; j < m.n[1]; j++) for (let i = 0; i < m.n[0]; i++) top = Math.max(top, m.eos.temperature(m.value(m.rho, i, j), m.value(m.pr, i, j)) / 1e6); return top.toFixed(3); };
+    const reach = m => Array.from({ length: m.n[0] }, (_, i) => m.eos.temperature(m.value(m.rho, i), m.value(m.pr, i)) / 1e6).findIndex(v => v < 6) - 50;
+    console.log(`  conduction where T changes much within the step: a spot of 20 MK ${T(spot.gpu)} MK (JS ${T(spot.cpu)}) after ${spot.run.steps} steps, a front ${reach(front.gpu)} cells on (${reach(front.cpu)}) after ${front.run.steps}, plasma pressed together ${T(pressed.gpu)} MK (${T(pressed.cpu)}) after ${pressed.run.steps}, ` +
+        `a spot in a plane with a saturated flux ${T(flat.gpu)} (${T(flat.cpu)}) after ${flat.run.steps}; p within ${[spot, front, pressed, flat].map(q => difference(q.cpu, q.gpu, 'pr').toExponential(1)).join(', ')} of JS`);
 }
 
 const ohmic = mhd({ cells: [32, 4], extent: [1, 0.125], resistivity: 0.01 });
@@ -156,20 +172,63 @@ let apart = 0;
 for (let i = 0; i < 64; i++) for (const q of [1, 2]) apart = Math.max(apart, Math.abs(varying.cpu.value(varying.cpu.cb[q], i) - varying.gpu.value(varying.gpu.cb[q], i)));
 console.log(`  resistivity varying in space, 64 cells, t = 2: B within ${apart.toExponential(1)} of JS`);
 
+// fast reconnection at a spot of resistivity that stays: the inflow beside the sheet, over the Alfvén speed there, must settle near
+// M = (η₀/(l v_A))^½ [5(1 + β)/(2(4 + 5β))]^¼, which Baty, Forbes & Priest (2014, Phys. Plasmas 21, 112111, eq. 34) derived for η₀
+// exp(−y²/l²) along the sheet, v_A and β just beside it; their own runs lie 5% under and 8% over it. The core's trigger has this
+// curvature at the X point for R = √3 l
+{
+    const eta0 = 5e-4, l = 0.3, w = 0.1;
+    const across = axis({ high: 1, zones: [{ to: 0.05, cell: 0.003 }], growth: 0.08, symmetric: true }), along = axis({ high: 2, zones: [{ to: 0.4, cell: 0.02 }], growth: 0.04, symmetric: true });
+    const m = mhd({ cells: [across.length, along.length], widths: [across, along], boundary: ['outflow', 'outflow', 'periodic'], resistivity: { trigger: { eta: eta0, center: [1, 2], radius: Math.sqrt(3) * l, until: Infinity } } });
+    m.set(x => ({ rho: 1, p: 0.175 + (1 - Math.tanh((x - 1) / w) ** 2) / 2 }), x => [0, 0, -w * Math.log(Math.cosh((x - 1) / w))]);
+    const device = await mhdDevice(m), row = Array.from({ length: across.length / 2 }, (_, i) => m.at(m.g[0] + across.length / 2 + i, m.g[1] + along.length / 2, 0)), seen = [];
+    for (const t of [8, 10, 12]) {
+        await device.run(t);
+        const v = await device.sample(row), current = i => (v[i + 1][6] - v[i - 1][6]) / (m.middle[0][m.g[0] + across.length / 2 + i + 1] - m.middle[0][m.g[0] + across.length / 2 + i - 1]);
+        let i = 1;
+        while (current(i) > current(1) / 20) i++; // the edge of the sheet
+        const [rho, flow, , , e, bx, by] = v[i], field2 = bx * bx + by * by, vA = Math.sqrt(field2 / rho), beta = 2 * (m.eos.gamma - 1) * e / field2;
+        seen.push([-flow / rho / vA, Math.sqrt(eta0 / l / vA) * (5 * (1 + beta) / (2 * (4 + 5 * beta))) ** 0.25]);
+    }
+    await device.close();
+    console.log(`  reconnection at a fixed spot of resistivity, ${across.length}×${along.length}: the inflow at t = 8, 10, 12 ${seen.map(q => q[0].toFixed(4)).join(', ')} of the Alfvén speed beside the sheet, by the formula ${seen.map(q => q[1].toFixed(4)).join(', ')}`);
+}
+
 // the flare of stage 5e in a small box for 3 s, its physics at once: gravity, a photosphere below and an open top, the trigger,
-// conduction along the field in adaptive RKL2 stages, radiation and the heating that holds the atmosphere, the rows above 51.2 Mm
-// widening. The anomalous resistivity takes over where the trigger ends, long after that; it is tried by itself on a quarter of the
-// cells, the trigger over at once and the threshold low enough for it to reconnect
+// conduction along the field in as many stages as it takes, radiation and the heating that holds the atmosphere, the rows above 51.2 Mm
+// widening. The anomalous resistivity is tried by itself on a quarter of the cells, the trigger over at once and the threshold low
+// enough for it to reconnect: set in by the drift speed, as Yokoyama & Shibata have it; and with the trigger that of sheets
+// thinner than a given thickness, on columns that widen away from the sheet, there also the electric field that the two give up the
+// sheet, as read back from the last step, and its sum over the time, which must be the flux reconnected
 const cfg = JSON.parse(readFileSync('config.json', 'utf8')).flare, box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, reach: 70, growth: 0.05, trigger: { ...cfg.trigger, height: 58 } }; // (the trigger among the widening rows, so that they are tried)
-const drift = { ...box, cells: [32, 64], trigger: { ...box.trigger, until: 1e-3 }, anomalous: { ...cfg.anomalous, threshold: 1 } };
-const fu = flare(box).u, small = await pair(() => flare(box).m, 3 / fu.time), switched = await pair(() => flare(drift).m, 3 / fu.time), [fa, fb, da, db] = [small.cpu, small.gpu, switched.cpu, switched.gpu].map(m => flareMeasure(m, fu, 3));
+const alone = { ...box, cells: [32, 64], trigger: { ...box.trigger, until: 1e-3 } }, drift = { ...alone, anomalous: { coefficient: 1e-4, threshold: 1, max: 0.1, scale: 10 } };
+const thin = { ...box, cells: [32, 64], columns: { cell: 0.3, within: 1.5, growth: 0.05 }, anomalous: { thickness: 2, strength: 0.3 } };
+const fu = flare(box).u, three = 3 / fu.time, small = await pair(() => flare(box).m, three), switched = await pair(() => flare(drift).m, three), narrow = await pair(() => flare(thin).m, three);
+const [fa, fb, da, db, ta, tb] = [small.cpu, small.gpu, switched.cpu, switched.gpu, narrow.cpu, narrow.gpu].map(m => flareMeasure(m, fu, 3));
+const given = await (async () => { // up the middle of the sheet: ηJ_z against what JS makes of the same state, and its sum over the time against that of JS
+    const { m } = flare(thin), device = await mhdDevice(m), column = Array.from({ length: m.n[1] }, (_, j) => m.at(m.g[0] + m.n[0] / 2, m.g[1] + j, 0)), [sx, sy] = m.s;
+    await device.run(three);
+    await device.run(three); // (a step of no length, which takes the field anew)
+    const read = await device.sample(column);
+    await device.pull();
+    await device.close();
+    m.resistivityAt(three);
+    const way = (d, i) => m.middle[d][i] - m.middle[d][i - 1], X = flareSheet(m, fu, read.map(v => v[5])).principal, off = [0, 0], top = [0, 0];
+    column.forEach((c, j) => {
+        if (!j) return; // (no field on the photosphere)
+        const current = (m.B[1][c] - m.B[1][c - sx]) / way(0, m.g[0] + m.n[0] / 2) - (m.B[0][c] - m.B[0][c - sy]) / way(1, m.g[1] + j), field = (m.eta[c] + m.eta[c - sx] + m.eta[c - sy] + m.eta[c - sx - sy]) / 4 * current;
+        [[read[j][10], field], [read[j][12], narrow.cpu.tally[c]]].forEach(([mine, js], q) => { off[q] = Math.max(off[q], Math.abs(mine - js)); top[q] = Math.max(top[q], Math.abs(js)); });
+    });
+    return { field: off[0] / top[0], sum: off[1] / top[1], share: read[X.row][12] / -X.a };
+})();
 let hotter = 0, faster = 0;
 for (let j = 0; j < small.cpu.n[1]; j++) for (let i = 0; i < 64; i++) {
     hotter = Math.max(hotter, Math.abs(small.cpu.value(small.cpu.pr, i, j) / small.cpu.value(small.cpu.rho, i, j) - small.gpu.value(small.gpu.pr, i, j) / small.gpu.value(small.gpu.rho, i, j)));
     faster = Math.max(faster, Math.abs(small.cpu.value(small.cpu.vel[0], i, j) - small.gpu.value(small.gpu.vel[0], i, j)), Math.abs(small.cpu.value(small.cpu.vel[1], i, j) - small.gpu.value(small.gpu.vel[1], i, j)));
 }
 console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] - 128} rows more up to 70, 3 s: T_max ${(fb.Tmax / 1e6).toFixed(3)} MK against ${(fa.Tmax / 1e6).toFixed(3)}, reconnected flux ${fb.flux.toExponential(3)} against ${fa.flux.toExponential(3)} Mx/cm, ` +
-    `T within ${(hotter * fu.temperature / 1e6).toFixed(4)} MK and v within ${(faster * fu.velocity / 1e5).toFixed(2)} km/s of JS; ${small.run.seconds.toFixed(1)} s against ${small.cpuSeconds.toFixed(0)} s in JS; by the anomalous resistivity alone, on 32×64: ${db.flux.toExponential(3)} against ${da.flux.toExponential(3)} Mx/cm, η up to ${db.eta.toExponential(3)} against ${da.eta.toExponential(3)} cm²/s`);
+    `T within ${(hotter * fu.temperature / 1e6).toFixed(4)} MK and v within ${(faster * fu.velocity / 1e5).toFixed(2)} km/s of JS; ${small.run.seconds.toFixed(1)} s against ${small.cpuSeconds.toFixed(0)} s in JS; by the anomalous resistivity alone, on 32×64: ${db.flux.toExponential(3)} against ${da.flux.toExponential(3)} Mx/cm, η up to ${db.eta.toExponential(3)} against ${da.eta.toExponential(3)} cm²/s; ` +
+    `by the trigger and that of thin sheets, on ${narrow.cpu.n[0]} columns that widen: ${tb.flux.toExponential(3)} against ${ta.flux.toExponential(3)} Mx/cm, η up to ${tb.eta.toExponential(3)} against ${ta.eta.toExponential(3)} cm²/s, the field that they give up the sheet within ${given.field.toExponential(1)} of JS, summed over the time within ${given.sum.toExponential(1)}: ${(100 * given.share).toFixed(1)}% of the flux at the X point`);
 
 // TRAC along a column (the flare above runs it in a plane): the flare's atmosphere on 256 cells for 20 s, saturated conduction
 {

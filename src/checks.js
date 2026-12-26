@@ -390,6 +390,68 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  conduction along a field at 45°: a mode along it decays as it should to ${((out[0] - 1) * 100).toFixed(2)}% on 32², ${((out[2] - 1) * 100).toFixed(2)}% on 64²; one across it keeps ${out[1].toFixed(4)} and ${out[3].toFixed(4)} of itself`);
 }
 
+// and what conduction evens out many times over within one step must be all but gone after it, for the heat of a flare runs along its
+// field lines in far less than a step: of a sine of T along the field that should fall by e^−7 to e^−700 in a step a sixth may be
+// left at most (RKL2, which the core had until 26 December 2026, left half of it, however fast it should have gone)
+{
+    const u = units(), eos = ideal({ T0: u.temperature }), N = 64, wave = x => Math.sin(2 * Math.PI * x);
+    const make = coefficient => { const m = mhd({ cells: [N], extent: [1], eos, conduction: { units: u, coefficient, stages: 800, saturation: false } }); m.set(x => ({ rho: 1, p: 1 + 1e-3 * wave(x), bx: 1 })); return m; };
+    const strong = 1.2e5 / (make(1).heat.kappa / 1.5 * 4 * Math.PI ** 2), left = [7, 20, 100, 700].map(times => {
+        const m = make(strong);
+        m.step(times / 1.2e5);
+        let a = 0;
+        for (let i = 0; i < N; i++) a += 2 / N * (m.value(m.pr, i) / m.value(m.rho, i) - 1) * wave((i + 0.5) / N) / 1e-3;
+        return `${a.toFixed(3)} (${m.stages} stages)`;
+    });
+    console.log(`  conduction far faster than the step: of a sine of T that should fall by e^−7, e^−20, e^−100 and e^−700 in one step ${left.join(', ')} is left`);
+}
+
+// and κ follows T^(5/2) within the step: a hot spot a cell wide along the field, in balance with what is around it, must cool no
+// further than that and keep its heat; the front of plasma of 30 MK running into plasma of 3 MK as dense must not wait for the next
+// step to get on, nor must hot plasma ten times denser than the cool it meets raise teeth from cell to cell; two flows pressing plasma
+// together must not take the stages past what they were chosen to carry; and a saturated flux must run along the field too
+{
+    const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature });
+    const line = (N, cell, B, T, v = () => 0, rho = at => 2 / T(at), trac = false) => { // N cells of `cell` km along a field of B G; unless told otherwise 10⁹ cm⁻³ where it has 2 MK, at one pressure
+        const m = mhd({ cells: [N], extent: [N * cell * 1e5 / u.length], eos, boundary: ['outflow'], conduction: { units: u, coefficient: 8e-7, stages: 128, saturation: false, trac } });
+        m.set(x => { const at = x * u.length / (cell * 1e5) - N / 2; return { rho: rho(at), p: rho(at) * T(at), vx: v(at) * 1e5 / u.velocity, bx: B / u.field }; });
+        return m;
+    };
+    const temperatures = m => Array.from({ length: m.n[0] }, (_, i) => m.eos.temperature(m.value(m.rho, i), m.value(m.pr, i)) / 1e6);
+    const spot = line(65, 195, 35, at => 2 + 18 * Math.exp(-at * at)), heat = spot.total(c => spot.en[c]);
+    spot.step();
+    const lone = line(65, 195, 35, at => Math.abs(at) < 0.5 ? 60 : 2, undefined, undefined, true); // (TRAC's conductivity must fill a cell again that has sent all it had)
+    lone.step();
+    const T = temperatures(spot), front = () => line(200, 195, 35, at => at < -50 ? 30 : 3, undefined, () => 1), long = front(), short = front();
+    for (let q = 0; q < 3; q++) long.step();
+    while (short.time < long.time * (1 - 1e-12)) short.step(Math.min(long.time / 300, long.time - short.time));
+    const ran = temperatures(long), exact = temperatures(short), off = ran.reduce((sum, v, i) => sum + Math.abs(v - exact[i]), 0) / exact.reduce((sum, v) => sum + v - 3, 0), at = Ts => Ts.findIndex(v => v < 6) - 50;
+    // a blob of 15 MK in plasma of 1 MK in a field at an angle to the grid, its flux saturated: the angle at which it stretches
+    const stretches = angle => {
+        const a = angle * Math.PI / 180, N = 48, d = 0.039, m = mhd({ cells: [N, N], extent: [N * d, N * d], eos, boundary: ['outflow', 'outflow', 'periodic'], conduction: { units: u, coefficient: 1e-6, stages: 32 } });
+        m.set((x, y) => ({ rho: 1, p: 1 + 14 * Math.exp(-((x / d - N / 2) ** 2 + (y / d - N / 2) ** 2) / 20), bx: Math.cos(a), by: Math.sin(a) }));
+        const spread = () => { let w = 0, xx = 0, yy = 0, xy = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const X = i + 0.5 - N / 2, Y = j + 0.5 - N / 2, h = m.value(m.pr, i, j) - 1; w += h; xx += h * X * X; yy += h * Y * Y; xy += h * X * Y; } return [xx / w, yy / w, xy / w]; };
+        for (const [start] = spread(); spread()[0] < start + 25;) m.diffuse(m.limit());
+        const [xx, yy, xy] = spread();
+        return 0.5 * Math.atan2(2 * xy, xx - yy) * 180 / Math.PI;
+    };
+    // TRAC cell by cell where the hot plasma lies across a periodic end: both copies of a face there must send the same
+    const ring = mhd({ cells: [10, 8, 6], extent: [0.2, 0.16, 0.12], eos, radiation: { units: u, floor: 1e4, heating: { rate: 1e-4 } }, conduction: { units: u, coefficient: 8e-7, stages: 32, saturation: false, trac: { local: true } } });
+    ring.set(x => ({ rho: 2 / (0.05 + 5 / (1 + Math.exp((Math.abs((x / 0.2 + 0.3) % 1 - 0.5) - 0.2) / 0.03))), p: 2, bx: 30, by: 10, bz: 5 }));
+    const held = ring.total(c => ring.en[c]) - 0.5 * 1025 * 0.2 * 0.16 * 0.12;
+    ring.tracCutoff(0); ring.diffuse(ring.limit());
+    const lost = (ring.total(c => ring.en[c]) - 0.5 * 1025 * 0.2 * 0.16 * 0.12) / held - 1;
+    const dense = () => line(160, 195, 35, at => at < -40 ? 20 : 2, undefined, at => at < -40 ? 10 : 1), thick = dense(), slow = dense(), whole = thick.step();
+    for (let q = 0; q < 100; q++) slow.step(whole / 100);
+    const quick = temperatures(thick), right = temperatures(slow), tooth = Ts => Ts.reduce((most, v, i) => i && i < Ts.length - 1 ? Math.max(most, Math.min(Math.abs(v - Ts[i - 1]), Math.abs(v - Ts[i + 1])) * ((v - Ts[i - 1]) * (v - Ts[i + 1]) > 0)) : most, 0);
+    const pressed = line(64, 50, 5, () => 2, at => -600 * Math.tanh(at / 8));
+    let hottest = 0;
+    for (let q = 0; q < 60; q++) { pressed.step(); hottest = Math.max(hottest, ...temperatures(pressed)); }
+    console.log(`  conduction where T changes much within the step: a spot of 20 MK a cell wide in plasma of 2 MK, after one step ${T[32].toFixed(2)} MK, beside it ${T[33].toFixed(2)}, the coldest cell ${Math.min(...T).toFixed(2)}, the energy kept to ${(spot.total(c => spot.en[c]) / heat - 1).toExponential(0)}; a single cell of 60 MK with TRAC ${temperatures(lone)[32].toFixed(2)} MK; ` +
+        `the front of 30 MK running into 3 MK, after three steps (${(long.time * u.time * 1e3).toFixed(0)} ms, ${long.stages} stages) ${at(ran)} cells on, in 300 short ones ${at(exact)}, its heat misplaced by ${(100 * off).toFixed(1)}%; ` +
+        `20 MK, ten times denser, beside 2 MK, after one step: at most ${Math.max(...quick).toFixed(1)} MK (${Math.max(...right).toFixed(1)} in a hundred short ones), teeth of ${tooth(quick).toFixed(1)} MK (${tooth(right).toFixed(1)}); a hot blob with a saturated flux in a field at 10° and 20° stretches at ${stretches(10).toFixed(1)}° and ${stretches(20).toFixed(1)}°; plasma of 2 MK pressed together at 600 km/s: never over ${hottest.toFixed(1)} MK in 60 steps; hot plasma across a periodic end, with TRAC cell by cell: the heat kept to ${lost.toExponential(0)}`);
+}
+
 // resistivity (stage 5): the force-free field B = (0, −sin 2πx, cos 2πx) must decay as e^(−ηk²t) with no flow, its energy turning to
 // heat with the total kept, ∇·B zero
 {
@@ -472,6 +534,24 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  resistivity varying in space: errors ${errors.map(e => e.toExponential(2)).join(', ')} on 32, 64, 128 cells (orders ${errors.slice(1).map((e, q) => Math.log2(errors[q] / e).toFixed(2)).join(', ')}), ` +
         `energy kept to ${kept.toExponential(1)}; an atmosphere under a vertical field, tied to a photosphere and open above, after 5 sound times: |v| ≤ ${still.fastest.toExponential(1)}; ` +
         `a potential arcade over it kicked at its foot (0.1 of the sound speed): the field through the photosphere moved by ${kicked.moved.toExponential(1)}; of a flux rope that leaves through an open end at its Alfvén speed ${left(null)} of the field's energy stays behind, ${left({ straight: true })} with the field straight there`);
+}
+
+// a resistivity that the current switches on (stage 5e): a sheet three times thinner than its threshold J_c allows, in a plasma too
+// heavy to move, must widen until its current is back at J_c, the field turning over B/J_c, and never swing about it, by the steps
+// that the core takes from the first on as by steps an eighth as long (kept within the diffusion by η alone, next to nothing near
+// the threshold, it did)
+{
+    const N = 64, d = 4 / N, widened = shorter => {
+        const m = mhd({ cells: [N], extent: [1], resistivity: { anomalous: { coefficient: 0.5, threshold: 1 / d, max: 10, drift: false } } });
+        m.set(x => ({ rho: 1e6, p: 1e3, by: Math.tanh(3 * (x - 0.25) / d) - Math.tanh(3 * (x - 0.75) / d) - 1 }));
+        const current = () => { let top = 0; for (let i = 1; i < N / 2; i++) top = Math.max(top, (m.value(m.cb[1], i + 1) - m.value(m.cb[1], i - 1)) * N * d / 2); return top; }; // over J_c, at the cell centers as the core takes it
+        const first = current();
+        let now = first, steps = 0, rises = 0;
+        for (; m.time < 0.1 - 1e-12; steps++) { const before = now; m.step(Math.min(0.1 - m.time, shorter > 1 ? 0.45 / (m.resistivityAt(m.time).stiff * N * N) / shorter : Infinity)); now = current(); if (now > before + 1e-6) rises++; }
+        return { first, now, steps, rises };
+    };
+    const [whole, eighth] = [1, 8].map(widened);
+    console.log(`  a resistivity that sets in at a current J_c: a sheet widens until its current falls from ${whole.first.toFixed(2)} to ${whole.now.toFixed(3)} J_c in ${whole.steps} steps, rising in ${whole.rises} of them (to ${eighth.now.toFixed(3)} by steps an eighth as long)`);
 }
 
 // the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against

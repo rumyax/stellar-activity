@@ -23,11 +23,11 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                prominence-run.js ── threads.js (a friction run's state.bin: corona.js, friction.js, filaments.js, fieldlines.js)
                  │   ── worker threads: prominence-worker.js ── thread.js ──► history.json, pictures.bin, final.bin
                  └── prominence-report.js, prominence-views.js ──► report.html, prominence.mp4
-               gem-run.js ── gem.js ── mhd.js (eos.js); mhd-device.js ── browser.js ── mhd-gpu.html, mhd-gpu.js (WGSL)
+               gem-run.js ── gem.js ── mhd.js (eos.js), resistivity.js; mhd-device.js ── browser.js ── mhd-gpu.html, mhd-gpu.js (WGSL)
                  │   ──► history.json, frames.bin                       checks-gpu.js ── mhd.js, mhd-device.js, gem.js, flare.js,
                  │                                                                     prominence2d.js
                  └── gem-report.js ──► report.html
-               flare-run.js ── flare.js ── mhd.js, units.js, thread.js (Λ); mhd-device.js ── browser.js ── mhd-gpu.js
+               flare-run.js ── flare.js ── mhd.js, resistivity.js, units.js, thread.js (Λ); mhd-device.js ── browser.js ── mhd-gpu.js
                  │   ──► history.json, frames.bin, state.bin (resumable)
                  └── flare-report.js (encoder.js, font.js, png.js) ──► report.html, flare.mp4
                prominence2d-run.js ── prominence2d.js ── mhd.js, units.js; mhd-device.js ── browser.js ── mhd-gpu.js
@@ -88,9 +88,10 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
 | `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with; the cells that hold the step of a broken run down | `restore`, `quickest` |
 | `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
-| `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0` |
-| `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids and resistivities, and their page | `gemReport`, `writeReport`, `references` |
-| `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the anomalous resistivity, on equal cells and widening rows above them; what a run measures (X and O points, the reconnected flux, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
+| `resistivity.js` | the resistivity of thin sheets, a setting of the MHD core: nothing until a sheet has thinned to a given thickness, then growing with the current | `thinSheets` |
+| `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0`, `beside` |
+| `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids, resistivities and with that of thin sheets, and their page | `gemReport`, `writeReport`, `references`, `collisionless` |
+| `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, the force-free sheet, the trigger and the resistivity, on equal cells or columns narrow at the sheet, and widening rows above them; what a run measures (X and O points, the reconnected flux, the inflow beside the sheet, the hottest plasma, outflows, evaporation, loop density, GOES's channels from free-free emission) | `flare`, `sheet`, `measure`, `freeFree`, `goesBands`, `goesTemperature`, `goesClass` |
 | `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
 | `prominence2d.js` | the prominence in 2.5D set up on the MHD core after Xia, Chen & Keppens (2012): the sheared arcade of Low (1977), the atmosphere with helium, the heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure` |
 | `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
@@ -467,19 +468,60 @@ the step, implicitly in each cell (backward Euler in T by bracketed Newton); the
 field (√(4πp₀), so that p_B = B²/2) and heating rate. The GPU core bakes gravity and the radiation's constants into its shader.
 `conduction` = { units, coefficient, stages, saturation } adds Spitzer conduction along the field: the heat flux across each face
 from the temperature difference along the face's normal and the transverse gradients at the face, each the limited (MC) mean of
-the limited gradients of the two cells beside it (Sharma & Hammett 2007), so heat never runs from cold to hot; the flux is
-saturated as q/(1 + |q|/q_sat) with q_sat = 0.4 n_e kT (2kT/πm_e)^½ (Cowie & McKee 1977). It is advanced after the step by an
-RKL2 super step (Meyer, Balsara & Aslam 2014) of a fixed number of stages s, and the step is kept within (s² + s − 2)/4 of the
-explicit diffusive limit — where the flux saturates, the limit of the limited flux, D/(1 + |q|/q_sat) with |q| from the gradient
-along the field by central differences, which is conservative (the flux's slope is D/(1 + |q|/q_sat)²). The stages carry the
-change of the energy since the start of the super step, D_j = Y_j − Y₀, not the
-energy itself: the recursion amplifies each rounding many times over, and at low β the total energy is mostly magnetic, so in
-single precision a recursion on it rounded away the thermal energy (with 128 stages a static corona at β = 0.02 cooled by a
-fifth in a thousand steps; `checks:gpu` now holds it). `resistivity` η (code units) acts after the step too: J = ∇×B on the
-edges from the faces, the faces moved by Stokes with E = ηJ, a field component at cell centers by −∇×(ηJ), the energy by
-−∇·(ηJ × B), the step kept within 0.45/(η Σ 1/h²). On the GPU these are kernels of their own (temperatures, fluxes, the rate,
-each RKL2 stage with its coefficients in a uniform of its own; currents, resistive fluxes, cells, faces) with scratch buffers bound
-at 8 and 10, and the diffusive limit found by a second atomic maximum.
+the limited gradients of the two cells beside it (Sharma & Hammett 2007), so heat never runs from cold to hot; the flux along the
+field is saturated as q/(1 + |q|/q_sat) with q_sat = 0.4 n_e kT (2kT/πm_e)^½ (Cowie & McKee 1977), and each face passes its part
+of it. It is advanced after the step in two halves, each a super step of the first-order Runge–Kutta–Legendre scheme, RKL1 (Meyer,
+Balsara & Aslam 2014), of s stages, and the step is kept within s² + s explicit limits 1/(2D Σ 1/h²), D = κ/c_v, 2s the most
+stages allowed. The limit of a cell takes κ at the hottest of the cell and its neighbors, whose heat may reach it within the step;
+where the flux saturates it is that of the limited flux, D/(1 + |q|/q_sat) with |q| from the gradient along the field by central
+differences, which is conservative (the flux's slope is D/(1 + |q|/q_sat)²); and the stages carry 2% more than it asks, for at the
+very edge they would leave a wave two cells long as it is.
+
+The stages are written by what passes the faces. With q the heat flux at stage j and w = dt/(s² + s), a face has sent Q_j =
+Q_{j−1} + (2j − 1) w q since the half began, and the cells have the energy Y_j = Y_{j−1} − ∇·Q_j/j: the recursion of RKL1 in other
+terms. What is summed up is the change since the start of the half and not the energy itself: at low β the total energy is mostly
+magnetic, so in single precision the stages on it rounded away the thermal energy (with 128 stages a static corona at β = 0.02
+cooled by a fifth in a thousand steps; `checks:gpu` now holds it).
+
+Two rules go with the stages, for the conductivity follows T^(5/2). No face conducts better than they carry: they are chosen for
+the state at the start of the step, and a flow that presses plasma together may heat it past that within the step. And a sum that
+has come to run from the cold to the hot side starts anew, where T changes along the field by more than a fifth within the width
+of a cell. RKL1 is fast because it overshoots: a face goes on sending for some stages after T has evened out across it, and where
+T differs much from cell to cell that took thin hot spots under their surroundings, and under zero. (Holding the conductivity of
+each face over a half cures the spots as well, but then a front of hot plasma has to wait for the next half to get on: plasma of
+30 MK running into plasma of 3 MK for three steps came 20 cells far instead of 42. With the rule it comes 41 far.) The second rule
+rests at faces held by the first, where κ does not follow T: there the stages make no new extremes by themselves, and sums begun
+anew raised teeth from cell to cell. And the rule judges by T as a stage begins: a spot with sharp edges at the pressure of the
+plasma around it, some five times hotter if it is one cell wide, ten to fifteen if two or three, may still fall under that in a
+step of an unlucky length, and at two to three times these ratios, without TRAC, to next to nothing, to come back in the next
+ones. The saved states of the flares hold nothing of the kind: no plasma over 1 MK in them is more than 1.4 times hotter than what
+lies a cell away on both sides along its field line.
+
+Until 26 December 2026 it was one RKL2 super step of as many stages, without these rules. RKL2 is of the second order, but of
+whatever conduction evens out many times over within a step it leaves half, however fast it should have gone, and in a flare that
+is all the heat along the field lines of the exhaust and the loops: the next step starts from it. The two halves of the first
+order leave a twentieth on average and about a sixth at most (more of a wave two cells long where the stages are few), at the same
+cost. A spot of 20 MK a cell wide in plasma of 2 MK, which a step should cool to 3.3 MK, was left at 16 MK and is now at 3.0; and
+plasma of 2 MK pressed together at 600 km/s within some sixteen cells ran away to thousands of MK, and now heats as by steps eight
+times shorter, to 6.9 MK in 60 steps (`checks` holds the spot, the front and this). Five seconds of the flare from 60 s on, on
+cells of 195 km, against steps eight times shorter: the temperature of the plasma over 5 MK was off by 16% on average and the
+X-rays at 1–8 Å by 1.0%, now by 7% and 0.1%, with steps half as long by 1% and 0.1% (the X-rays at 0.5–4 Å by 0.4, 0.7 and 0.1%);
+the reconnected flux grew 2.4 and 2.3% too fast, 0.3% with steps half as long. What a step only begins to even out fared better by
+RKL2: a sine that falls by half in two steps now ends 3% too low, where it was 1% too high. And the flux saturated face by face,
+each by the part of it that the face sees, which turned a strongly saturated flux off a field oblique to the grid: a hot blob in a
+field at 10° stretched at 16°, now at 9.7° (`checks` again).
+
+The stages before, run again with it on their coarse grids: the prominence on 156 km cells is the same, with cold gas from 72 min
+on and its mass at 143 min within 0.3%. The eruption on 3 Mm keeps its course, the mass of the ejecta and the reconnected flux
+within 1% and its speeds within 9%; but the soft X-rays of the flare under it come out 2.4 times brighter, for its plasma stays
+hotter, at 390 s 53 MK at the most instead of 36. That is all due to the flux that no longer strays from the field: with the two
+halves of RKL1 but the old flux the X-rays are those of before within 3%.
+
+`resistivity` η (code units) acts after the step too: J = ∇×B on the edges from the faces, the faces moved by Stokes with E = ηJ, a
+field component at cell centers by −∇×(ηJ), the energy by −∇·(ηJ × B), the step kept within 0.45/(η Σ 1/h²). On the GPU these are
+kernels of their own (temperatures, what the faces send, the cells, for each stage of conduction with its number in a uniform of
+its own; currents, resistive fluxes, cells, faces) with scratch buffers bound at 8 and 10, and the diffusive limit found by a
+second atomic maximum.
 
 `mhd-gpu.js` is the same scheme in WGSL, single precision, written for the grid it is given: only its active directions get
 kernels, and the boundaries, the limiter and the equation of state's WGSL are spliced in. The variables share five storage buffers
@@ -507,7 +549,7 @@ then in whole groups. With the third ghost cell it did not at first. The ghosts 
 as copies of the last cell and once in balance, and the two parts of the kernel numbered them from opposite ends, so that the copy
 of one thread could land on what another had already put right. With two ghosts both writes fall within one group of threads,
 whose writes come out in order on the GPU tried: the code of stage 5 repeats there. Each ghost is written once now. The number of
-RKL2 stages is chosen for groups of ten steps, no longer for as many as the pace of the machine puts into one submission, and
+stages of conduction is chosen for groups of ten steps, no longer for as many as the pace of the machine puts into one submission, and
 every group is run to its end: a step past the time asked for leaves the state alone, but it takes anew the resistivity, the
 cutoffs of TRAC and the ratio of the two steps, from which the next call starts.
 
@@ -546,25 +588,29 @@ mirrored and reversed) and the field is tied to (no tangential E on it, from the
 never changes), and `open`, the velocity carried out as outflow does (and with `open.straight` the field leaves it at right
 angles, as at the top of Ruan, Xia & Keppens 2020: its part along the end, in the plane of the grid, is turned over in the
 ghosts). The resistivity is η per cell — a uniform part, a trigger η₀ (2(r/R)³ − 3(r/R)² + 1) within R of a point until a time,
-and from a time an anomalous part α (v_d/v_c − 1) up to a cap where the drift speed v_d = |J|/ρ (code units) passes v_c, weighted
-by a Gaussian in height (Yokoyama & Shibata 2001; Ruan, Xia & Keppens 2020) — from |J| at cell centers; E = ηJ on each edge with
-the mean η of the cells around it; the step is kept within the explicit limit of the largest η of the step before (the GPU finds
-it by an atomic maximum). RKL2 takes the fewest stages that carry the step, up to `conduction.stages`: in JS each step, on the GPU
-every ten steps, from the ratio of the hydrodynamic step to the diffusive limit read back with the time (the stage coefficients
-that do not depend on the number of stages stay in uniforms; the weight 4/(s² + s − 2) comes from the parameters). A heating may
-come as a profile along an axis (a uniform buffer on the GPU). `conduction.trac` turns on TRAC (Johnston & Bradshaw 2019; Johnston
-et al. 2020) along every field line, as thread.js has it along its one: the cutoff T_c of a line is the hottest temperature at
-which the grid fails to put two cells across T/|b·∇T|, at most a fifth of the line's hottest and never below the losses' floor;
-below it κ stays κ(T_c) — at the faces, against the cutoffs of the two cells — and the losses and the heating are scaled by
-(T/T_c)^{5/2}. The lines: a column (1D) is one; in a plane (x, y) with z invariant they are the contours of A_z, which is summed
-up from the faces (along the bottom from B_y, then up each column from B_x) and binned in 4 max(n_x, n_y) bins fixed from the
-first state (two lines mirror to each other share a bin). The cutoffs come from the state after the hydrodynamic and resistive
-parts of a step and serve its conduction and radiation and the next step's limit. On the GPU one invocation per column of cells
-walks up it, sums A_z, and hands each run of cells in one bin to the bins by atomic maxima of float bits (`tracbottom`,
-`traccolumns`, `traccutoff`; `tracline` for a column); X gets two more slots, the cutoff and the bin of each cell. HLLD falls back
-to HLL where the wave speeds would put the contact outside the fan or the total pressure below zero (star states of negative
-density). A GPU run whose state goes non-finite, whose time stops or whose step shrinks so far that ten million more would not do
-returns a failure with the page still serving, so that Node can pull the state and see where it broke.
+and from a time an anomalous part α (v_d/v_c − 1) up to a cap where the drift speed v_d = |J|/ρ (code units), or with `drift`
+false |J| itself, passes v_c, weighted if asked by a Gaussian in height (Yokoyama & Shibata 2001; Ruan, Xia & Keppens 2020) — from
+|J| at cell centers; E = ηJ on each edge with the mean η of the cells around it. The step is kept within 0.45/(η′ Σ 1/h²), η′ the
+largest value found in the step before (on the GPU by an atomic maximum) of η plus, where the current sets it, a quarter of J
+∂η/∂J: near the threshold η is next to nothing, but ηJ rises there as steeply as elsewhere, and a step bounded by η alone
+overshoots the threshold and comes back, over and over (`checks` holds a sheet to widening down to its threshold without a swing;
+a quarter is enough, for a current taken at cell centers does not see what alternates from cell to cell). Conduction takes the
+fewest stages that carry the step, up to `conduction.stages`: in JS each step, on the GPU every ten steps, from the ratio of the
+hydrodynamic step to the diffusive limit read back with the time (each stage has its number in a uniform of its own; the weight
+dt/(s² + s) comes from the step and the parameters). A heating may come as a profile along an axis (a uniform buffer on the GPU).
+`conduction.trac` turns on TRAC (Johnston & Bradshaw 2019; Johnston et al. 2020) along every field line, as thread.js has it along
+its one: the cutoff T_c of a line is the hottest temperature at which the grid fails to put two cells across T/|b·∇T|, at most a
+fifth of the line's hottest and never below the losses' floor; below it κ stays κ(T_c) — at the faces, against the cutoffs of the
+two cells — and the losses and the heating are scaled by (T/T_c)^{5/2}. The lines: a column (1D) is one; in a plane (x, y) with z
+invariant they are the contours of A_z, which is summed up from the faces (along the bottom from B_y, then up each column from
+B_x) and binned in 4 max(n_x, n_y) bins fixed from the first state (two lines mirror to each other share a bin). The cutoffs come
+from the state after the hydrodynamic and resistive parts of a step and serve its conduction and radiation and the next step's
+limit. On the GPU one invocation per column of cells walks up it, sums A_z, and hands each run of cells in one bin to the bins by
+atomic maxima of float bits (`tracbottom`, `traccolumns`, `traccutoff`; `tracline` for a column); X gets two more slots, the
+cutoff and the bin of each cell. HLLD falls back to HLL where the wave speeds would put the contact outside the fan or the total
+pressure below zero (star states of negative density). A GPU run whose state goes non-finite, whose time stops or whose step
+shrinks so far that ten million more would not do returns a failure with the page still serving, so that Node can pull the state
+and see where it broke.
 
 Added for the prominence (stage 5f): the core's clock may start at any time (`start`, so a run can relax before its t = 0); a
 heating may come as a map over the cells, with `added`, a second map from a time on (`from`), and `losses`, the share of the
@@ -639,10 +685,86 @@ the flux function 0.1 cos(2πx/Lx) cos(πy/Ly) about the center; the face field 
 n₀ = 1: lengths in d_i, times in Ω_i⁻¹. `measure` gives the reconnected flux (half the integral of |B_y| along the midplane), A_z
 at the X line (the center) and the O line (the sides) from the low wall, where A_z stays zero since the wall has no tangential
 E, so that −E_z = ∂A_z/∂t there; J_z on the edges of the X and O lines, where the flow vanishes by symmetry and E_z is ηJ_z but
-for the scheme's own reconnection; the mass, the energies and the largest B_y on the walls. `gem-run.js` runs the grids of
-`gem.cells` and then the resistivities of `gem.scan` on the GPU, measuring every `every` and keeping J_z and A_z of the finest
-grid at the `frames`; `gem-report.js` draws Ψ(t) against the resistive runs of two other codes (the points of their figures),
-the electric field at the X line against η|J_X|, the energies, the scan, and |J_z| with the field lines.
+for the scheme's own reconnection; the mass, the energies and the largest B_y on the walls. Where the sheet tears into several
+islands, half the integral of |B_y| counts them all, so `between` gives the flux between the X line that has reconnected the most
+and the O line, the largest less the smallest A_z along the midplane. `gem-run.js` runs the grids of `gem.cells`, the
+resistivities of `gem.scan` and those of thin sheets of `gem.thin` (δ in d_i, the strength by the field and the density beside the
+sheet) on the GPU, measuring every `every` and keeping J_z and A_z of the finest grid at the `frames`; `gem-report.js` draws Ψ(t)
+against the resistive runs of other codes (the points of their figures), the electric field at the X line against η|J_X|, the
+energies, the scan, the runs with thin sheets against the collisionless codes of the challenge, and |J_z| with the field lines.
+
+## The flare (`flare.js`, `resistivity.js`, `flare-run.js`, `flare-report.js`)
+
+The setting of the flare is told in the [readme](../readme.md) and at the head of `flare.js`; this is about what reconnects it.
+
+**Who reconnects** can be read off a run. The flux that has passed the X point grows by the electric field there, and the
+resistivity's part of that field is ηJ_z on the edge of the grid where the X point lies. Both cores sum ηJ_z up over the time on
+every such edge (`tally`); every half second (`follow`) `flare-run.js` reads the sums up the middle of the sheet along with the
+field across it, finds the principal X point as the outputs do and adds what its edge has gained (`resistive` in `history.json`,
+Mx cm⁻¹). What the flux has gained more than that is the work of the grid. (The field itself, read every half second, gave too
+little, 82–95% where the sum has 99–100%: the sheet is thinnest at the end of a whole step, and the step that lands on the time of
+a reading is a short one.)
+
+**Until 26 December 2026 nearly all of it was the grid's.** The anomalous resistivity had the constants of Ruan, Xia & Keppens
+(2020), α = 10⁻⁴ and v_c = 1000 in code units, and gave 3% of the field at the X point at 40 s and 0.3% at 60 s on cells of 49 km,
+next to nothing on coarser ones: in a sheet four cells across that α needs a drift speed of about a hundred v_c to carry the
+field, and such a sheet has 1.4. The sheet collapsed to two or three cells and tore, and the rate came out at 0.05–0.06 B₀v_A
+whatever the cells. But a rate that the grid gives hangs on more than the field: in the same sheet in a uniform plasma, without
+gravity, conduction and radiation, it was 0.02.
+
+**The resistivity of thin sheets** (`resistivity.js`) sets in where |J| passes B₀/δ, the current of a sheet of the half-thickness
+δ (`thickness`), and grows from there as s v_A δ (|J| δ/B₀ − 1), s its `strength`, up to s v_A δ at twice that current. It keeps
+the form that Yokoyama & Shibata (1998, 2001) gave it, with three changes. The threshold is on the current and not on the drift
+speed |J|/ρ, for the density falls by 40% between 50 and 100 Mm: a drift speed that holds the sheet at 0.8 Mm at the X point would
+set in for the whole sheet, of the half-thickness w = 1.5 Mm, from 117 Mm up, before the flare has begun. The coefficient is given
+in v_A δ, so that sheets of any δ are alike. And it stops growing at twice the threshold, where theirs went on to 4 (1998) and to
+101 times (2001). On the Sun they thin to some meters, about the inertial length of the ions (6 m at the X point), before the
+collisionless motions of electrons and ions reconnect them, at up to about 0.1 B₀v_A in the codes that follow the particles; a δ
+of 0.8 Mm is 10⁵ times that. What makes such a stand-in worth having is that the rate should not feel δ.
+
+How far it does not, the flare's sheet tells in a uniform plasma (1.4·10⁹ cm⁻³ at 2.5 MK, the density at the X point), without
+gravity, conduction and radiation, set off by the same trigger, on columns of 98 km at the sheet (49 km for the thinnest δ) and
+rows of 390 km. The mean rates in B₀v_A, and how much of the flux the resistivity reconnected:
+
+| | 35–50 s | 50–75 s | 75–100 s |
+|---|---|---|---|
+| δ = 0.2 Mm, s = 0.3 | 0.036 (92%) | 0.039 (96%) | 0.045 (91%) |
+| δ = 0.4 Mm, s = 0.3 | 0.030 (100%) | 0.042 (98%) | 0.043 (99%) |
+| δ = 0.8 Mm, s = 0.3 | 0.041 (100%) | 0.039 (100%) | 0.043 (100%) |
+| δ = 0.4 Mm, s = 0.1 | 0.026 (100%) | 0.034 (98%) | 0.034 (96%) |
+| δ = 0.4 Mm, s = 1 | 0.037 (100%) | 0.047 (100%) | 0.047 (98%) |
+| a uniform resistivity, 10¹⁴ cm² s⁻¹ | 0.016 (100%) | 0.012 (100%) | 0.009 (100%) |
+| none: the grid alone | 0.020 | 0.024 | 0.018 |
+
+From 50 s on the rate does not feel δ over a factor of four, and the strength little: ten times the strength makes it 1.4 times as
+fast. A steady layer under such a law tells why. With x = |J| δ/B₀ at the X point its resistivity carries M = s x (x − 1) of
+B₀v_A, and what flows in and leaves along its length L at v_A makes M = δ/(x L). By their rates the runs have x at 1.27, 1.13 and
+1.045 for s = 0.1, 0.3 and 1, a current just over the threshold, so the layer is held at about δ. Were L the length of the whole
+sheet, the rate would fall with δ, and to next to nothing on the scale of the Sun. But a layer some twenty times longer than thick
+tears: L/δ = 1/(x M) comes out at 23, 21 and 20 for these three, and at 21 and 22 for δ = 0.2 and 0.8 Mm. So δ drops out, and
+little is left of the strength: at L/δ = 21 the two relations give 0.037, 0.042 and 0.046, a power of 0.1, where a layer far above
+the threshold would have ⅓ (Kulsrud 2001; Malyshkin, Linde & Kulsrud 2005). Kliem, Karlický & Benz (2000) had found the like of a
+long flare sheet under such a resistivity: it tears anew once a layer is long enough, about as fast over a range of thresholds.
+That the same holds down to the 6 m of the Sun, four and a half decades further, is what the argument says; the runs try it over a
+factor of four. A uniform resistivity knows no thickness: it wears the sheet wide and reconnects it ever more slowly, and in the
+flare it heats all of the sheet, to 29 MK at 95 Mm within 25 s, before the reconnection has got going.
+
+**In the flare** the resistivity reconnects all of the flux, 99.4–100.4% by the sums. The mean rates in B₀v_A, by the Alfvén speed
+at 50 Mm (2030 km/s), beside those of the grid alone:
+
+| | 35–60 s | 60–100 s | 100–125 s | hottest plasma below the X point |
+|---|---|---|---|---|
+| δ = 0.8 Mm on columns of 195 km, the default | 0.062 | 0.056 | 0.054 | 31 MK |
+| δ = 0.8 Mm on columns of 98 km at the sheet | 0.060 | 0.061 | 0.062 | 30 MK |
+| δ = 0.4 Mm on the same | 0.053 | 0.054 | 0.062 | 45 MK |
+| the default without conduction, to 100 s | 0.040 | 0.053 | | 1180 MK |
+| the grid alone on 195 km, four runs | 0.048 | 0.055 | 0.054 | 36–39 MK |
+| the grid alone without conduction, to 100 s | 0.027 | 0.032 | | 680 MK |
+
+By the Alfvén speed at the height to which the X point has climbed, 61–81 Mm in the default run, where the corona is thinner, its
+rate falls from 0.05 to 0.04, that of the bare sheet; on columns of 98 km it stays between 0.044 and 0.065. Without conduction the
+default flare is slower for half a minute and then nearly as fast; the grid alone is 1.7 times slower without it, all the way. So
+the 0.05–0.06 that the grid gave hung on the heat's leaving along the field, and would have been another in other plasma.
 
 ## The flux rope (`rope.js`, `rope-run.js`, `rope-report.js`)
 

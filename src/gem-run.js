@@ -5,7 +5,8 @@ import { writeReport } from './gem-report.js';
 import { mhdDevice } from './mhd-device.js';
 
 // Stage 5d: the GEM reconnection challenge (gem.js) in resistive MHD on the GPU, `npm run gem [-- config.json]`. Each grid of
-// `gem.cells` at the resistivity `gem.resistivity`, then the grid of `gem.scan` at each of its resistivities, from t = 0 to `until`
+// `gem.cells` at the resistivity `gem.resistivity`, then the grid of `gem.scan` at each of its resistivities, and each of `gem.thin`,
+// the resistivity of thin sheets ({ cells, thickness, strength }), from t = 0 to `until`
 // (in Ω_i⁻¹): the reconnected flux, the flux function and the current at the X and O lines and the energies every `every`; on the
 // finest grid also the current and the flux function at the times of `frames`. Writes runs/<start>-gem/: config.json,
 // history.json, frames.bin (float32, for each frame J_z at the cell centers and then A_z at the corners), report.html
@@ -34,7 +35,8 @@ const picture = m => {
 };
 
 const started = performance.now(), runs = [], frames = [], pictures = [];
-const jobs = [...cfg.cells.map(cells => ({ cells, resistivity: cfg.resistivity })), ...(cfg.scan?.resistivity ?? []).map(resistivity => ({ cells: cfg.scan.cells, resistivity }))];
+const jobs = [...cfg.cells.map(cells => ({ cells, resistivity: cfg.resistivity })), ...(cfg.scan?.resistivity ?? []).map(resistivity => ({ cells: cfg.scan.cells, resistivity })),
+    ...(cfg.thin ?? []).map(({ cells, ...resistivity }) => ({ cells, resistivity }))];
 for (const { cells, resistivity } of jobs) {
     const m = gem({ cells, resistivity }), finest = cells === cfg.cells.at(-1) && resistivity === cfg.resistivity, series = [{ ...measure(m), time: 0 }];
     const keep = t => { if (finest && cfg.frames.some(f => Math.abs(f - t) < 1e-9)) { frames.push(t); pictures.push(picture(m)); } };
@@ -51,8 +53,8 @@ for (const { cells, resistivity } of jobs) {
     }
     await device.close();
     runs.push({ cells, resistivity, h: m.h.slice(0, 2), steps, seconds, series });
-    const at = t => series.find(s => Math.abs(s.time - t) < 1e-9)?.flux.toFixed(3) ?? '–';
-    console.log(`${cells.join('×')}, η = ${resistivity}: the reconnected flux ${[10, 20, 30, 40].map(t => `${at(t)} at t = ${t}`).join(', ')}; ${steps} steps in ${seconds.toFixed(0)} s on the GPU ` +
+    const thin = resistivity.thickness !== undefined, at = t => series.find(s => Math.abs(s.time - t) < 1e-9)?.[thin ? 'between' : 'flux'].toFixed(3) ?? '–';
+    console.log(`${cells.join('×')}, ${thin ? `the resistivity of sheets thinner than ${resistivity.thickness}, strength ${resistivity.strength}` : `η = ${resistivity}`}: the reconnected flux ${[10, 20, 30, 40].map(t => `${at(t)} at t = ${t}`).join(', ')}; ${steps} steps in ${seconds.toFixed(0)} s on the GPU ` +
         `(${(seconds / steps / cells[0] / cells[1] * 1e9).toFixed(0)} ns a cell-step), the energy kept to ${(series.at(-1).energy / series[0].energy - 1).toExponential(1)}`);
 }
 const seconds = (performance.now() - started) / 1e3;

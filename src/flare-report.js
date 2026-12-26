@@ -13,6 +13,9 @@ import { png } from './png.js';
 // numbers against Ruan, Xia & Keppens (2020), the scaling law of Yokoyama & Shibata (1998, 2001) and observations.
 // `node src/flare-report.js runs/<start>-flare` draws them again
 
+// what reconnects the sheet besides the trigger, in words
+const reconnecting = ({ anomalous, uniform }) => [anomalous?.thickness ? `a resistivity where the sheet is thinner than ${anomalous.thickness} Mm on either side` : anomalous ? 'an anomalous resistivity where the drift speed is high, once the blob is gone' : '',
+    uniform ? `a uniform resistivity of ${format(uniform, 2)} cm² s⁻¹` : ''].filter(Boolean).join(' and ');
 const dataUri = buffer => `data:image/png;base64,${buffer.toString('base64')}`;
 // ticks from 0 to max at 1, 2 or 5 times a power of ten, about five of them
 const ticks = max => {
@@ -69,13 +72,14 @@ export const flareReport = ({ config, run, frames }) => {
     });
     // reconnection: the flux through the principal X point and its rate in units of B₀ v_A (B₀ and the starting density at the X point)
     const vA = cfg.field / Math.sqrt(4 * Math.PI * 1.67262192e-24 * (run.densityAtX ?? cfg.corona.density));
-    const rate = history.slice(1, -1).map((s, k) => [s.time, (history[k + 2].flux - history[k].flux) / (history[k + 2].time - history[k].time) / (cfg.field * vA)]); // over the outputs either side
+    const over = key => history.slice(1, -1).map((s, k) => [s.time, (history[k + 2][key] - history[k][key]) / (history[k + 2].time - history[k].time) / (cfg.field * vA)]); // over the outputs either side
+    const rate = over('flux'), followed = history.every(s => Number.isFinite(s.resistive)), given = followed ? over('resistive') : []; // (runs from before 2026-12-26 did not follow what the resistivity gives)
     const rTop = Math.max(0.01, ...rate.map(r => r[1]), ...history.map(s => s.plasmoids / 100)); // (the dots of the plasmoids too)
     const rateChart = chart({
         x: { min: 0, max: until, ticks: xTicks, format: v => String(v), label: 'time, s' },
         y: { min: Math.min(0, ...rate.map(r => r[1])), max: rTop * 1.1, ticks: ticks(rTop * 1.1), format: v => String(v), label: 'reconnection rate, B₀ v_A' },
-        series: [{ name: 'rate', slot: 1, points: rate }, { name: 'plasmoids / 100', slot: 3, points: history.map(s => [s.time, s.plasmoids / 100]), dots: true, dotsOnly: true }],
-        hover: { columns: history.slice(1, -1).map((s, k) => ({ x: rate[k][0], rows: [[null, `t = ${rate[k][0].toFixed(1)} s`, ''], [1, rate[k][1].toFixed(4), 'rate'], [3, String(s.plasmoids), 'plasmoids'], [null, (s.flux).toExponential(2), 'flux, Mx cm⁻¹']] })) },
+        series: [{ name: 'rate', slot: 1, points: rate }, ...(followed ? [{ name: 'by the resistivity', slot: 2, points: given }] : []), { name: 'plasmoids / 100', slot: 3, points: history.map(s => [s.time, s.plasmoids / 100]), dots: true, dotsOnly: true }],
+        hover: { columns: history.slice(1, -1).map((s, k) => ({ x: rate[k][0], rows: [[null, `t = ${rate[k][0].toFixed(1)} s`, ''], [1, rate[k][1].toFixed(4), 'rate'], ...(followed ? [[2, given[k][1].toFixed(4), 'by the resistivity']] : []), [3, String(s.plasmoids), 'plasmoids'], [null, (s.flux).toExponential(2), 'flux, Mx cm⁻¹']] })) },
         label: 'the rate of reconnection and the plasmoids',
     });
     const vTop = Math.max(...history.map(s => Math.max(s.up, -s.down, s.evaporation)));
@@ -114,7 +118,8 @@ export const flareReport = ({ config, run, frames }) => {
     const panels = (q, stops, range) => picks.map(k => { const { image, w, h } = map(at(k, q), at(k, 2), picture, cfg, view, stops, range, step); return `<div class="panel"><h3>t = ${history[k].time.toFixed(0)} s</h3><img class="map" alt="" src="${dataUri(png(w, h, image))}"></div>`; }).join('');
 
     // the numbers against others
-    const heights = history.filter(s => s.time > cfg.trigger.until && s.principal).map(s => s.principal).sort((a, b) => a - b);
+    const after = history.filter(s => s.time > cfg.trigger.until && s.principal), median = key => { const v = after.map(s => s[key]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+    const heights = after.map(s => s.principal).sort((a, b) => a - b), share = followed && after.length > 1 ? (after.at(-1).resistive - after[0].resistive) / (after.at(-1).flux - after[0].flux) : null;
     // the hottest plasma below the principal X point (the downward jet, the termination shock, the loops: where Ruan et al. measure
     // theirs, and away from the top, where the upward jet piles up); for runs that did not measure it from the pictures (means over
     // blocks of cells on grids over 512)
@@ -125,6 +130,8 @@ export const flareReport = ({ config, run, frames }) => {
     const rows = [
         ['Hottest plasma below the X point', `${(tmax / 1e6).toFixed(1)} MK`, '30 MK below the termination shock', `Yokoyama & Shibata: T_max ≈ ${(ys / 1e6).toFixed(0)} MK for B = ${cfg.field} G, n₀ = ${format(n0, 2)} cm⁻³ and L = ${xHeight.toFixed(0)} Mm, the median height of the X point`],
         ['Flare temperature (GOES ratio)', `${(peak.goesT / 1e6).toFixed(1)} MK at the peak`, 'loops ~20 MK; SXR spectrum 17 MK', `T ≈ T_max/3 ≈ ${(ys / 3e6).toFixed(0)} MK (Shibata & Yokoyama 2002)`],
+        ...(share === null ? [] : [['Reconnected by the resistivity', `${(100 * share).toFixed(0)}% of the flux after the trigger`, 'not given', 'the rest is the work of the grid']]),
+        ...(after.length && after[0].mach !== undefined ? [['Inflow beside the X point', `${median('inflow').toFixed(0)} km/s, ${median('mach').toFixed(3)} of the Alfvén speed there (medians after the trigger)`, '—', 'mostly 0.01–0.07 of an Alfvén speed, uncertain by factors of a few to 50 (Isobe et al. 2005; Narukage & Shibata 2006)']] : []),
         ['Reconnection outflows', `${Math.max(...history.map(s => s.up)).toFixed(0)} up, ${Math.max(...history.map(s => -s.down)).toFixed(0)} down (km/s)`, 'up to 1600 km/s', ''],
         ['Evaporation', `${Math.max(...history.map(s => s.rising ?? 0)).toFixed(0)} km/s mass-weighted at most, the fastest ${Math.max(...history.map(s => s.evaporation)).toFixed(0)}`, '~500 km/s, n ~ 10¹⁰ cm⁻³', 'blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009)'],
         ['Loop density (over 5 MK)', `${format(Math.max(...history.map(s => s.loopDensity)), 2)} cm⁻³`, '~10¹⁰ cm⁻³', '10¹⁰–10¹¹ cm⁻³ in flare loops'],
@@ -134,16 +141,16 @@ export const flareReport = ({ config, run, frames }) => {
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">Ruan et al. 2020</th><th class="text">Scaling laws, other models, observations</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
     const body = `<header><h1>The standard flare in 2.5D</h1><p>A vertical force-free current sheet of ${cfg.field} G over a chromosphere, in a corona that
-        conduction shapes, its reconnection set off by a blob of resistivity at ${cfg.trigger.height} Mm, with an anomalous resistivity after it; Spitzer conduction
-        along the field, optically thin losses, gravity, in a box of ${cfg.width} × ${run.cells[1] > cfg.cells[1] ? cfg.reach : cfg.height} Mm${cfg.sides === 'wall' ? ' between walls' : ''} on ${run.cells.join(' × ')} cells (${(cfg.width / run.cells[0] * 1000).toFixed(0)} km${run.cells[1] > cfg.cells[1] ? `, taller and taller above ${cfg.height} Mm` : ''}) for ${until.toFixed(0)} s,
-        ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU. As Ruan, Xia &amp; Keppens (2020) set it up, without their electron beams.</p></header>
+        conduction shapes, its reconnection set off by a blob of resistivity at ${cfg.trigger.height} Mm${reconnecting(cfg) ? `, with ${reconnecting(cfg)}` : ' and left to the grid after it'}; Spitzer conduction
+        along the field, optically thin losses, gravity, in a box of ${cfg.width} × ${run.cells[1] > cfg.cells[1] ? cfg.reach : cfg.height} Mm${cfg.sides === 'wall' ? ' between walls' : ''} on ${run.cells.join(' × ')} cells (${cfg.columns ? `${(cfg.columns.cell * 1000).toFixed(0)} km wide at the sheet, wider away from it, and ${(cfg.height / cfg.cells[1] * 1000).toFixed(0)} km tall` : `${(cfg.width / run.cells[0] * 1000).toFixed(0)} km`}${run.cells[1] > cfg.cells[1] ? `, taller and taller above ${cfg.height} Mm` : ''}) for ${until.toFixed(0)} s,
+        ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU. After Ruan, Xia &amp; Keppens (2020), without their electron beams${cfg.anomalous && !cfg.anomalous.thickness ? '' : ' and with another resistivity'}.</p></header>
         ${figure('Against others', 'The flare\'s numbers against the model of Ruan et al. (2020), the scaling laws of Yokoyama &amp; Shibata and observations', '', table)}
         ${figure('Temperature', `log₁₀ T from 5.8 (black: 0.6 MK and below) to 7.7 (white: 50 MK), the field lines in white, |x| ≤ ${view.x} Mm, y ≤ ${view.y} Mm`, `<div class="panels">${panels(0, hot, [5.8, 7.7])}</div>`)}
         ${figure('Density', 'log₁₀ n from 8.5 (dark blue) to 11.5 (yellow), cm⁻³', `<div class="panels">${panels(1, viridis, [8.5, 11.5])}</div>`)}
         <div class="pair">
         ${figure('GOES', `The two channels at Earth from thermal free-free emission only (lines and recombination would add), for ${cfg.depth} Mm along the sheet`, `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}
         ${figure('Temperatures', 'The hottest plasma and the temperature of the ratio of the two channels', `${legend([['line s1', 'hottest'], ['line s2', 'GOES ratio']])}${tempChart}`)}
-        ${figure('Reconnection', `The rate at the principal X point, dΦ/dt over B₀ v_A (v_A of ${format(vA / 1e5, 3)} km/s at the starting density there); dots: the plasmoids along the sheet, a hundredth of their number`, `${legend([['line s1', 'rate'], ['dot s3', 'plasmoids / 100']])}${rateChart}`)}
+        ${figure('Reconnection', `The rate at the principal X point, dΦ/dt over B₀ v_A (v_A of ${format(vA / 1e5, 3)} km/s at the starting density there); ${followed ? 'below it what the resistivity gives of it, the rest being the grid\'s; ' : ''}dots: the plasmoids along the sheet, a hundredth of their number`, `${legend([['line s1', 'rate'], ...(followed ? [['line s2', 'by the resistivity']] : []), ['dot s3', 'plasmoids / 100']])}${rateChart}`)}
         ${figure('Outflows and evaporation', 'The fastest flows along the sheet (within 1 Mm), and the evaporation: the mass-weighted mean of the upflows faster than 50 km/s in plasma over 2 MK between 3 and 15 Mm, more than 1 Mm from the sheet', `${legend([['line s1', 'upward outflow'], ['line s2', 'downward outflow'], ['line s3', 'evaporation']])}${speedChart}`)}
         ${figure('Energies', 'The magnetic energy released and where it went, per cm along the sheet', `${legend(parts.map(([name, slot]) => [`line s${slot}`, name]))}${energyChart}`)}
         ${demChart ? figure('Emission measure', `Its distribution over temperature, for ${cfg.depth} Mm along the sheet: any instrument's response turns it into a flux`, `${legend(demPicks.map((k, q) => [`line s${q + 1}`, `t = ${history[k].time.toFixed(0)} s`]))}${demChart}`) : ''}

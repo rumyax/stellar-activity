@@ -24,7 +24,7 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
         // conduction; TRAC with the bins of A_z the JS core fixed (from this state, if it has not yet), or one bin for a column
         conduction: m.conduction && { kappa: m.heat.kappa, T0: m.heat.T0, saturation: m.heat.saturation, csat: m.heat.csat, reach: m.heat.reach, stages: m.conduction.stages,
             trac: m.trac && { fraction: m.trac.fraction, floor: m.trac.floor, local: m.trac.local, ...(m.trac.local ? {} : m.active[0] && m.active[1] ? (m.tracBins ?? (m.tracCutoff(), m.tracBins)) : { lo: 0, width: 1, count: 1 }) } },
-        resistivity: m.ohm };
+        resistivity: m.ohm, stiff: m.ohm.anomalous ? Math.max(m.etaMax, m.resistivityAt(start).stiff) : m.etaMax };
     // the GPU keeps the internal energy in place of the total: in single precision the difference of the total and the magnetic loses
     // the heat of a low-β plasma
     const center = (q, c) => m.active[q] ? 0.5 * (m.B[q][c] + m.B[q][Math.min(c + m.s[q], m.size - 1)]) : m.B[q][c];
@@ -36,7 +36,7 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
     let time = start;
     return {
         adapter: header.adapter,
-        // on to the time `until`: { time, steps, seconds, stages (the mean RKL2 stages a step), mended (the cells, stage by stage,
+        // on to the time `until`: { time, steps, seconds, stages (the mean stages of conduction a step), mended (the cells, stage by stage,
         // that needed the first order, since the start) }; a run whose state went non-finite or whose time stopped throws, the page
         // still there for `pull`. `more`: other than usual { batch, patience } (mhd-gpu.js)
         run: async (until, more = {}) => {
@@ -58,11 +58,14 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
             m.primitives();
             return broken;
         },
-        // the state of the GPU in the cells of a list alone: for each [ρ, ρv, e (internal), B on its low faces or at its center]
+        // the state of the GPU in the cells of a list alone: for each [ρ, ρv, e (internal), B on its low faces or at its center] and,
+        // with resistivity, [E = ηJ on the edges along x, y and z at its low corner, η], as the last step had them, and in a plane
+        // [∫E_z dt on the edge along z since the start]
         sample: async cells => {
             const { header, arrays: [values] = [] } = await page.call({ task: 'sample' }, [Float32Array.from(cells)]);
             if (header.failed) throw new Error(`the GPU run failed: ${header.failed}`);
-            return Array.from({ length: cells.length }, (_, q) => values.subarray(8 * q, 8 * q + 8));
+            const per = values.length / cells.length;
+            return Array.from({ length: cells.length }, (_, q) => values.subarray(per * q, per * (q + 1)));
         },
         get time() { return time; },
         close: () => page.close(),

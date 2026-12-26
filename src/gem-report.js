@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chart, escape, format } from './charts.js';
+import { beside } from './gem.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
 
@@ -11,12 +12,20 @@ import { png } from './png.js';
 
 // the resistive runs (η = 0.005, no Hall term) of two other codes: Nazarov, Rodriguez-Velasco & Tomas (2026, arXiv:2607.14286,
 // Fig. 3: the points of its vector figure; finite elements with artificial resistivity) and Landinez & Lora-Clavijo (2024, Phys.
-// Lett. A, arXiv:2410.06391, Fig. 3: read off its pixels to about ±0.005; 64 × 128 cells, HLLE)
+// Lett. A, arXiv:2410.06391, Fig. 3: read off its pixels to about ±0.005; 64 × 128 cells, HLLE), and the MHD run of the challenge
+// itself (Birn et al. 2001, Fig. 1, read off to about ±0.03)
 export const references = [
     { name: 'Nazarov et al. 2026', points: [[0, 0.1999], [0.18, 0.1986], [0.49, 0.1930], [5.67, 0.1959], [7.73, 0.2064], [9.89, 0.2172], [12.10, 0.2390], [13.87, 0.2539],
         [15.16, 0.2678], [21.08, 0.3607], [22.85, 0.3943], [25.53, 0.4457], [27.75, 0.4937], [31.02, 0.5619], [34.22, 0.6264], [35.10, 0.6474], [40, 0.7897]] },
     { name: 'Landinez & Lora-Clavijo 2024', points: [[0, 0.2], [2.5, 0.195], [5, 0.197], [7.5, 0.205], [10, 0.218], [12.5, 0.238], [15, 0.265], [17.5, 0.297], [20, 0.332],
         [22.5, 0.371], [25, 0.412], [27.5, 0.454], [29.5, 0.487]] },
+    { name: 'Birn et al. 2001', points: [[0, 0.2], [10, 0.22], [15, 0.25], [20, 0.31], [25, 0.37], [30, 0.43], [39, 0.50]] },
+];
+// the codes of the challenge that know the motions of the ions apart from those of the electrons, read off Fig. 1 of Birn et al.
+// (2001) to about ±0.03
+export const collisionless = [
+    { name: 'particles (Birn et al. 2001)', points: [[0, 0.2], [10, 0.26], [15, 0.54], [20, 1.94], [25, 2.86], [30, 3.21]] },
+    { name: 'Hall MHD (Birn et al. 2001)', points: [[0, 0.2], [10, 0.31], [15, 0.51], [20, 1.11], [25, 2.16], [30, 3.13]] },
 ];
 // a published curve at time t, linearly between its points
 const reference = (r, t) => { const p = r.points, k = p.findIndex(q => q[0] >= t); return k < 0 ? null : k === 0 ? p[0][1] : p[k - 1][1] + (p[k][1] - p[k - 1][1]) * (t - p[k - 1][0]) / (p[k][0] - p[k - 1][0]); };
@@ -47,7 +56,7 @@ export const gemReport = ({ config, history, pictures }) => {
     // the grids at the resistivity of the challenge, and the resistivities on the grid of the scan (its run at that of the challenge
     // among them)
     const cfg = config.gem, eta = cfg.resistivity, all = history.runs.map(r => ({ ...r, resistivity: r.resistivity ?? eta })), same = (a, b) => a.join() === b.join();
-    const runs = all.filter(r => r.resistivity === eta), scan = cfg.scan ? all.filter(r => same(r.cells, cfg.scan.cells)).sort((a, b) => a.resistivity - b.resistivity) : [];
+    const runs = all.filter(r => r.resistivity === eta), scan = cfg.scan ? all.filter(r => same(r.cells, cfg.scan.cells) && !r.resistivity.thickness).sort((a, b) => a.resistivity - b.resistivity) : [];
     const slots = [1, 2, 3, 4, 5], label = r => `${r.cells.join(' × ')}`;
     const finest = runs.at(-1), [nx, ny] = finest.cells, at = (r, t) => r.series.find(s => Math.abs(s.time - t) < 1e-9);
     const until = finest.series.at(-1).time, times = [10, 20, 30, 40].filter(t => t <= until + 1e-9);
@@ -129,12 +138,36 @@ export const gemReport = ({ config, history, pictures }) => {
             `<div class="scroll"><table><thead><tr><th>η</th>${times.map(t => `<th>Ψ(${t})</th>`).join('')}<th>peak dΨ/dt</th><th>at t</th><th>power of η from the one above</th></tr></thead><tbody>${scanRows}</tbody></table></div>`);
     }
 
+    // the resistivity of thin sheets against the collisionless codes: the flux between the leading X line and the O line, its fastest
+    // growth over about four units of time, and that in units of the Alfvén speed beside the sheet instead of the one in its middle
+    const thin = all.filter(r => r.resistivity.thickness);
+    let sheets = '';
+    if (thin.length) {
+        const name = r => `δ = ${r.resistivity.thickness}, ${label(r)}`, span = r => Math.max(1, Math.round(4 / (r.series[1].time - r.series[0].time)));
+        const fastest = r => { let best = { rate: 0, time: 0 }; for (let k = span(r); k < r.series.length; k++) { const a = r.series[k - span(r)], b = r.series[k], rate = (b.between - a.between) / (b.time - a.time); if (rate > best.rate) best = { rate, time: (a.time + b.time) / 2 }; } return best; };
+        const value = (r, t) => r === finest ? at(r, t)?.flux : at(r, t)?.between, shown = [...thin, finest], names = [...thin.map(name), `uniform η = ${eta}`], most = Math.max(...collisionless.flatMap(c => c.points.map(p => p[1])));
+        const thinChart = chart({
+            width: 1120, height: 420,
+            x: { min: 0, max: until, ticks: [0, 10, 20, 30, 40].filter(t => t <= until), format: v => String(v), label: 'time, Ω_i⁻¹' },
+            y: { min: 0, max: most * 1.05, ticks: ticks(most * 1.05), format: v => String(v), label: 'reconnected flux Ψ, B₀ d_i' },
+            series: [...shown.map((r, q) => ({ name: names[q], slot: slots[q], points: r.series.map(s => [s.time, value(r, s.time)]) })),
+                { name: collisionless[0].name, slot: 'ref', points: collisionless[0].points }, { name: collisionless[1].name, slot: 'ref', points: collisionless[1].points, dots: true, dotsOnly: true }],
+            hover: { columns: finest.series.filter(s => Number.isInteger(s.time)).map(s => ({ x: s.time, rows: [[null, `t = ${s.time}`, ''], ...shown.map((r, q) => [slots[q], value(r, s.time)?.toFixed(3) ?? '–', names[q]]),
+                ...collisionless.map(ref => ['ref', reference(ref, s.time)?.toFixed(2) ?? '–', ref.name])] })) },
+            label: 'reconnected flux in time with the resistivity of thin sheets and in the collisionless codes',
+        });
+        const thinRows = thin.map(r => { const p = fastest(r); return `<tr><td class="text">${name(r)}</td>${times.map(t => `<td>${at(r, t)?.between.toFixed(3) ?? '–'}</td>`).join('')}<td>${p.rate.toFixed(3)}</td><td>${(p.rate * Math.sqrt(beside)).toFixed(3)}</td><td>${p.time}</td></tr>`; }).join('');
+        sheets = figure('A resistivity of thin sheets', `Ψ with a resistivity that sets in where the current passes that of a sheet of the half-thickness δ (d_i), as in the flare of stage 5e, against the uniform one and, in gray, the collisionless codes of the challenge (a line: particles; dots: Hall MHD). Ψ is here the flux between the X line that has reconnected the most and the O line, the largest less the smallest A_z along the midplane, for half the integral of |B_y| would count the small islands between them as well`,
+            `${legend([...names.map((n, q) => [`line s${slots[q]}`, n]), ['line ref', collisionless[0].name], ['dot ref', collisionless[1].name]])}${thinChart}`,
+            `<div class="scroll"><table><thead><tr><th class="text">δ, grid</th>${times.map(t => `<th>Ψ(${t})</th>`).join('')}<th>fastest dΨ/dt, B₀ V_A</th><th>by V_A beside the sheet</th><th>at t</th></tr></thead><tbody>${thinRows}</tbody></table></div>`);
+    }
+
     const f30 = at(finest, 30)?.flux, f40 = at(finest, 40)?.flux;
     const summary = f30 === undefined ? '' : ` On the finest grid Ψ reaches ${f30.toFixed(3)} at t = 30${f40 === undefined ? '' : ` and ${f40.toFixed(3)} at t = 40`}; ` +
-        `the code of Nazarov et al. gives ${reference(references[0], 30).toFixed(3)}${f40 === undefined ? '' : ` and ${reference(references[0], 40).toFixed(3)}`}, that of Landinez & Lora-Clavijo ${reference(references[1], 29.5).toFixed(3)} at t = 29.5.`;
+        `the code of Nazarov et al. gives ${reference(references[0], 30).toFixed(3)}${f40 === undefined ? '' : ` and ${reference(references[0], 40).toFixed(3)}`}, that of Landinez & Lora-Clavijo ${reference(references[1], 29.5).toFixed(3)} at t = 29.5, the MHD run of the challenge itself ${reference(references[2], 30).toFixed(2)} at t = 30.`;
     const body = `<header><h1>The GEM reconnection challenge in resistive MHD</h1><p>A Harris sheet of half-width λ = 0.5 d_i in a box of 25.6 × 12.8 d_i, periodic along
         the sheet and closed by conducting walls across it, perturbed into one island (Birn et al. 2001); uniform resistivity η = ${eta}, no Hall term, on the GPU.
-        Without the Hall term the sheet reconnects only as fast as the resistivity lets it, several times slower than the codes with it (the point of the
+        Without the Hall term the sheet reconnects only as fast as the resistivity lets it, some twenty times slower than the codes with it (the point of the
         challenge).${summary}</p></header>
         ${figure('Reconnected flux', `Half the integral of |B_y| along the midplane, the flux between the X and the O line, on each grid; in gray the resistive runs of two other codes (a line: Nazarov, Rodriguez-Velasco & Tomas 2026; dots: Landinez & Lora-Clavijo 2024)`,
             `${legend([...runs.map((r, q) => [`line s${slots[q]}`, label(r)]), ['line ref', references[0].name], ['dot ref', references[1].name]])}${flux}`, table)}
@@ -143,6 +176,7 @@ export const gemReport = ({ config, history, pictures }) => {
         ${figure('Energies', `On the ${label(finest)} grid: the magnetic energy released and where it went. By t = ${until} ${(100 * parts[1][2](finest.series.at(-1)) / parts[0][2](finest.series.at(-1))).toFixed(0)}% of it is heat: the resistivity dissipates the whole sheet, not only at the X line; the jets carry ${(100 * Math.max(...finest.series.map(s => s.kinetic)) / parts[0][2](finest.series.at(-1))).toFixed(1)}% at most`, `${legend(parts.map(([name, slot]) => [`line s${slot}`, name]))}${energies}`)}
         </div>
         ${scanned}
+        ${sheets}
         ${figure('Current and field lines', `|J_z| on the ${label(finest)} grid (magma, white at ${jTop.toFixed(1)} B₀/d_i and above), the field lines every 0.25 B₀ d_i of the flux function, the separatrix through the X line in cyan`, `<div class="panels wide">${maps}</div>`)}`;
     return page('GEM reconnection', body);
 };
