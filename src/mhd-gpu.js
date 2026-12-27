@@ -122,6 +122,8 @@ ${fifth ? `        let A = vec2<f32>(q0, q5) - own + half + vec2<f32>(g1 + 0.5 *
     F[base + c] = out.u.x; F[base + ${1 + d} * size + c] = out.u.y; F[base + ${1 + t1} * size + c] = out.u.z; F[base + ${1 + t2} * size + c] = out.u.w;
     F[base + 4 * size + c] = out.w.x; F[base + ${5 + t1} * size + c] = out.w.y; F[base + ${5 + t2} * size + c] = out.w.z; F[base + ${5 + d} * size + c] = out.w.w;
     W[${7 + d} * size + c] = select(heat.y, heat.x, out.u.x > 0.0);`;
+        // on a tied wall the state beyond is the mirror image of the one within (as mhd.js)
+        const [low, high] = Array.isArray(boundary[d]) ? boundary[d] : [boundary[d], boundary[d]], closed = low === 'linetied' || high === 'linetied' ? `    { let face = ${index[d]};${low === 'linetied' ? ` if (face == ${g[d]}) { l = Side(vec4<f32>(r.u.x, -r.u.yzw), r.w); }` : ''}${high === 'linetied' ? ` if (face == ${g[d]} + ${n[d]}) { r = Side(vec4<f32>(l.u.x, -l.u.yzw), l.w); }` : ''} }\n` : '';
         const start = `    let sd = ${sd}; let size = P.size;${background ? ` let b0 = behindFace${d}(c);` : ''}${pulled && uneven ? ` let at = ${index[d]};` : ''}`;
         return `
 fn mean${d}(c: i32) -> Side { let size = P.size; return Side(vec4<f32>(${['rho', 'vn', 'vt1', 'vt2'].map(q => value[q]('c')).join(', ')}), vec4<f32>(${['p', 'bt1', 'bt2'].map(q => value[q]('c')).join(', ')}, 0.0)); }
@@ -146,7 +148,7 @@ ${block('vt2', 'u.w')}
     if (closing.y > 0.0 && press.z > 1.001 * max(press.y, press.w)) { if (holds${d}(c, closing.y, press.z${b0})) { r.u.y = ${value.vn('c')}; } }
     if (!(l.u.x > 0.0 && l.w.x > 0.0)) { l = mean${d}(c - sd); }
     if (!(r.u.x > 0.0 && r.w.x > 0.0)) { r = mean${d}(c); }
-${fifth ? `    { let jump = r.w.yz - l.w.yz; let kept = clamp(jump, min(step, vec2<f32>()), max(step, vec2<f32>())); let middle = 0.5 * (l.w.yz + r.w.yz); // the field's, kept within the difference between the cells (as mhd.js)
+${closed}${fifth ? `    { let jump = r.w.yz - l.w.yz; let kept = clamp(jump, min(step, vec2<f32>()), max(step, vec2<f32>())); let middle = 0.5 * (l.w.yz + r.w.yz); // the field's, kept within the difference between the cells (as mhd.js)
     let left = select(middle - 0.5 * kept, l.w.yz, kept == jump); let right = select(middle + 0.5 * kept, r.w.yz, kept == jump); l.w.y = left.x; l.w.z = left.y; r.w.y = right.x; r.w.z = right.y; }
 ` : ''}${finish}
 }
@@ -161,7 +163,7 @@ ${start}
     var l = mean${d}(c - sd); var r = mean${d}(c);
 ${pulled ? `    { let p = l.w.x + 0.5 * ${heavy('c - sd', ' - 1')}; if (p > 0.0) { l.w.x = p; } }
     { let p = r.w.x - 0.5 * ${heavy('c', '')}; if (p > 0.0) { r.w.x = p; } }
-` : ''}${finish}
+` : ''}${closed}${finish}
 }`;
     };
 
@@ -207,7 +209,8 @@ ${other(t1, t2, '-')}${other(t2, t1, '+')}    F[${d * 8 + 4} * s + c] += more;
 
     // the ghosts of one end of axis d: periodic copies, a mirror for a wall, the nearest cell and face otherwise; then, for the
     // stratified kinds, the atmosphere continued in balance at the temperature (p/ρ) of the last active cell, the velocity of the
-    // mirror cell with its normal part reversed (hydrostatic) or all of it (linetied), or that of the last cell (open). Each ghost
+    // mirror cell with its normal part reversed (hydrostatic) or all of it (linetied), or that of the last cell (open). Beyond a tied
+    // wall the field along it and the pressure's departure from the balance go on by their slopes, as in mhd.js (`lean`). Each ghost
     // is written once: at the low end the two parts of this kernel number the ghosts from opposite ends, and what one thread
     // wrote for another's ghost would stand or not by which came last
     const ghosts = d => {
@@ -220,10 +223,12 @@ ${other(t1, t2, '-')}${other(t2, t1, '+')}    F[${d * 8 + 4} * s + c] += more;
             return `    {
         let origin = ${from}; // ('from' is reserved in WGSL)
 ${cellArrays.filter(v => v > 4 || !stratified(kind)).map(v => kind === 'open' && open?.straight && v > 4 && active[v - 5] ? `        U[${v} * s + ${cell}] = -U[${v} * s + ${lo ? 'base + (2 * gd - 1 - q) * sd' : 'base + (gd + nd - 1 - q) * sd'}]; // (straight out, as mhd.js)`
+    : kind === 'linetied' && v > 4 ? `        U[${v} * s + ${cell}] = beyond(${v} * s + origin, ${lo ? '-' : ''}sd, ${lo ? 'gd - q' : 'q + 1'});`
     : `        U[${v} * s + ${cell}] = ${wall && v === 1 + d ? '-' : ''}U[${v} * s + origin];`).join('\n')}
         U[${5 + d} * s + ${face}] = ${wall ? '-' : ''}U[${5 + d} * s + ${fromFace}];
     }`;
         };
+        const heavy = (side, o) => { const i = side < 0 ? `(${g[d]} + ${o})` : `(${g[d]} + ${n[d]} - 1 - ${o})`; return `${weight(d, i)} * ${width(d, i)}`; }; // gravity times the width of the o-th cell from an end
         const balance = (side, kind) => { const own = stretched[d] ? f(metrics.edge[d][side < 0 ? 0 : 1]) : h[d], pull = f(fall && gravity[d] ? gravity[d] / (1 + edges[d][side < 0 ? 0 : 1] / fall) ** 2 : gravity[d]); return `    {
         let edge = base + ${side < 0 ? 'gd' : '(gd + nd - 1)'} * sd; let ghost = edge + ${side} * (q + 1) * sd; let mirror = ${kind === 'open' ? 'edge' : `edge - ${side} * q * sd`};
         let p0 = max(eosPressure(U[edge], U[4 * s + edge]), P.pFloor); let theta = p0 / max(U[edge], P.rhoFloor); // (the stage may have left the cell under the floors, and 0/0 would be no number)${kind === 'open' && open?.above ? `
@@ -237,7 +242,12 @@ ${cellArrays.filter(v => v > 4 || !stratified(kind)).map(v => kind === 'open' &&
         }
         let r = p / tq;` : `
         let k = clamp(${side}.0 * ${pull} * ${own} / (2.0 * theta), -0.75, 0.75); // (as mhd.js: no balance at 1)
-        let p = p0 * pow((1.0 + k) / (1.0 - k), f32(q + 1)); let r = p / theta;`}
+        ${kind === 'linetied' ? 'var' : 'let'} p = p0 * pow((1.0 + k) / (1.0 - k), f32(q + 1));${kind === 'linetied' ? `
+        { let c1 = edge - (${side} * sd); let c2 = edge - (${2 * side} * sd); let p1 = eosPressure(U[c1], U[4 * s + c1]); let p2 = eosPressure(U[c2], U[4 * s + c2]);
+        ${gravity[d] ? `let w0 = U[edge] * ${heavy(side, 0)}; let w1 = U[c1] * ${heavy(side, 1)}; let w2 = U[c2] * ${heavy(side, 2)};
+        let more = lean(p0 - p1 - ${side}.0 * 0.5 * (w0 + w1), p1 - p2 - ${side}.0 * 0.5 * (w1 + w2));` : 'let more = lean(p0 - p1, p1 - p2);'}
+        if (more != 0.0) { p = max(p + f32(q + 1) * more, 0.1 * p0); } }` : ''}
+        let r = p / theta;`}
 ${[0, 1, 2].map(e => `        let v${e} = ${kind === 'linetied' || (kind === 'hydrostatic' && e === d) ? '-' : ''}U[${1 + e} * s + mirror] / U[mirror]; U[${1 + e} * s + ghost] = r * v${e};`).join('\n')}
         U[ghost] = r; U[4 * s + ghost] = eosEnergy(r, p);
     }`; };
@@ -536,7 +546,9 @@ ${active[d2] ? `    rate += (E[${d1} * s + c + ${S[d2]}] - E[${d1} * s + c]) / $
     U[${5 + d} * s + c] = blend(U[${5 + d} * s + c] + dt * rate, U0[${5 + d} * s + c]);
 }`;
     }).join('\n')}
-${dirs.map(ghosts).join('\n')}
+${boundary.flat().includes('linetied') ? `fn lean(one: f32, two: f32) -> f32 { return select(0.0, sign(one) * min(abs(one), 2.0 * abs(two)), one * two > 0.0); }
+fn beyond(last: i32, out: i32, q: i32) -> f32 { return U[last] + f32(q) * lean(U[last] - U[last - out], U[last - out] - U[last - 2 * out]); } // of the q-th cell beyond a tied wall, \`last\` the one at it, \`out\` the way out
+` : ''}${dirs.map(ghosts).join('\n')}
 ${radiation ? radiate(radiation, axes, conduction?.trac ? conduction.T0 : 0) : ''}
 ${conduction ? conductive(conduction, active, dirs, axes) : ''}
 ${resistive(resistivity) ? ohmic(resistivity, active, dirs, boundary, axes) : ''}

@@ -52,7 +52,7 @@ export const quartic = (A, B, D, E, bound = 4) => {
 export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], limiter = 'mp5', courant = limiter === 'mp5' ? 0.7 : 0.4, floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], fall = 0, radiation = null, conduction = null, resistivity = 0, open = null, start = 0, share = 0.125, background = null, friction = null, passive = false }) => {
     const n = [cells[0], cells[1] ?? 1, cells[2] ?? 1], L = [0, 1, 2].map(d => widths[d] ? widths[d].reduce((a, b) => a + b, 0) : extent[d] ?? 1);
     const fifth = limiter === 'mp5', reach = fifth ? 3 : 2; // the cells on either side of a face that its states are made from
-    if (n.some(v => v > 1 && v < reach)) throw new Error(`an axis needs ${reach} cells or more, or a single one`);
+    if (n.some((v, d) => v > 1 && v < ([].concat(boundary[d]).includes('linetied') ? 3 : reach))) throw new Error(`an axis needs ${reach} cells or more (three with a tied end), or a single one`);
     const active = n.map(v => v > 1), g = active.map(a => a ? reach : 0), N = n.map((v, d) => v + 2 * g[d]);
     const h = n.map((v, d) => widths[d] ? Math.min(...widths[d]) : L[d] / v); // the width of a cell, on a stretched axis of its narrowest
     const s = [1, N[0] + 1, (N[0] + 1) * (N[1] + 1)], size = s[2] * (N[2] + 1);
@@ -116,15 +116,23 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // ghost cells and faces, axis by axis over the whole extent of the others (so corners are filled too): periodic copies, outflow
     // (the nearest active cell, the outermost face), or a wall (the mirror image of the cells inside, the normal velocity and the
     // normal field reversed: a closed, perfectly conducting wall that the field lies along). Three kinds continue the atmosphere
-    // through the ghosts in hydrostatic balance, the field as outflow does: `hydrostatic`, a closed wall the plasma slips along;
-    // `linetied`, a closed wall the plasma sticks to and the field is tied to (a photosphere: no velocity and no tangential E on
-    // it, so the field through it never changes); `open`, the velocity carried out as outflow does (the top of a corona), and with
-    // open.straight the field leaves it at right angles (Ruan et al. 2020): its part along the end, in the plane of the grid, is
-    // turned over in the ghosts, so that its pressure falls off toward the end and drives plasmoids out
+    // through the ghosts in hydrostatic balance, the field, but for that of a tied wall, as outflow does: `hydrostatic`, a closed
+    // wall the plasma slips along; `linetied`, a closed wall the plasma sticks to and the field is tied to (a photosphere: no
+    // velocity and no tangential E on it, so the field through it never changes), the field along it carried on beyond it
+    // (`beyond`); `open`, the velocity carried out as outflow does (the top of a corona), and with open.straight the field leaves
+    // it at right angles (Ruan et al. 2020): its part along the end, in the plane of the grid, is turned over in the ghosts, so
+    // that its pressure falls off toward the end and drives plasmoids out
     // A boundary is one kind for both ends of its axis, or [low, high] (periodic only on both)
     const stratified = kind => kind === 'hydrostatic' || kind === 'linetied' || kind === 'open';
     const conducting = kind => kind === 'wall' || kind === 'linetied'; // no tangential E on it
     const ends = boundary.map(b => Array.isArray(b) ? b : [b, b]);
+    // beyond a tied wall the field along it goes on by its slope between the last two cells, none where it turns there and at most
+    // twice that of the two before (`lean`), and so does the pressure where it departs from the hydrostatic balance (`balance`):
+    // the q-th cell beyond, `last` the cell at the wall and `sd` the way out. With copies of the last cell the limiter saw no slope
+    // and made that cell flat; three quarters of the tension of the field was missing there, plasma ran through the field along the wall, and
+    // the lines of a flux rope slipped at its feet at about a hundredth of the Alfvén speed: a rope that should stand sank
+    const lean = (one, two) => one * two > 0 ? Math.sign(one) * Math.min(Math.abs(one), 2 * Math.abs(two)) : 0;
+    const beyond = (a, last, sd, q) => a[last] + q * lean(a[last] - a[last - sd], a[last - sd] - a[last - 2 * sd]);
     const fill = () => {
         for (let d = 0; d < 3; d++) {
             if (!active[d]) continue;
@@ -148,6 +156,10 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                     // the field leaves an open end `straight`: its part along the end, in the plane of the grid, turned over beyond it
                     if (open?.straight) for (let e = 0; e < 3; e++) if (e !== d && active[e]) { if (low === 'open') B[e][lo] = -B[e][base + (2 * gd - 1 - q) * sd]; if (high === 'open') B[e][hi] = -B[e][base + (gd + nd - 1 - q) * sd]; }
                 }
+                for (const side of [-1, 1]) if (ends[d][side < 0 ? 0 : 1] === 'linetied') for (let e = 0; e < 3; e++) if (e !== d) {
+                    const last = base + (side < 0 ? gd : gd + nd - 1) * sd;
+                    for (let q = 1; q <= gd; q++) B[e][last + side * q * sd] = beyond(B[e], last, side * sd, q);
+                }
                 if (stratified(low)) balance(base, d, -1);
                 if (stratified(high)) balance(base, d, 1);
             });
@@ -163,20 +175,30 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         const kinetic = q => 0.5 * (mom[0][q] ** 2 + mom[1][q] ** 2 + mom[2][q] ** 2) / rho[q];
         const p0 = Math.max(eos.pressure(rho[edge], en[edge] - kinetic(edge) - 0.5 * bb(edge)), floor.p), theta = p0 / Math.max(rho[edge], floor.rho), w = wide[d][side < 0 ? gd : gd + nd - 1], half = side * weight[d][side < 0 ? gd : gd + nd - 1] * w / 2;
         // (with the floors: a stage may have left the cell without heat, and 0/0 is no number)
-        // the field of the q-th ghost: its normal faces are copies of the wall's, the rest copies of the last cell's, or at a `straight`
-        // open end the image of the q-th cell from it
-        const along = (e, c) => (active[e] ? 0.5 * (B[e][c] + B[e][c + s[e]]) : B[e][c]) ** 2;
-        const ghostField = q => { let sum = B[d][base + (side < 0 ? gd : gd + nd) * sd] ** 2; for (let e = 0; e < 3; e++) if (e !== d) sum += along(e, kind === 'open' && open?.straight && active[e] ? edge - side * (q - 1) * sd : edge); return sum; };
+        // the field of the q-th ghost: its normal faces are copies of the wall's, the rest copies of the last cell's, at a tied wall
+        // carried on from there, or at a `straight` open end the image of the q-th cell from it (worked out anew: the ghosts of the next
+        // column, whose faces this one shares, may not be filled yet)
+        const along = (e, c, q) => { const v = c => kind === 'linetied' ? beyond(B[e], c, side * sd, q) : B[e][c]; return (active[e] ? 0.5 * (v(c) + v(c + s[e])) : v(c)) ** 2; };
+        const ghostField = q => { let sum = B[d][base + (side < 0 ? gd : gd + nd) * sd] ** 2; for (let e = 0; e < 3; e++) if (e !== d) sum += along(e, kind === 'open' && open?.straight && active[e] ? edge - side * (q - 1) * sd : edge, q); return sum; };
         // an open end hotter than open.above lets the temperature of its ghosts fall off as θ (1 − s/open.scale) (at most by half), so
         // that conduction carries heat out through it (Ruan et al. 2020 at their top); otherwise the ghosts keep the edge's
         const falls = kind === 'open' && open && theta > open.above, at = q => falls ? theta * Math.max(0.5, 1 - q * w / open.scale) : theta;
         // (a cell so cold that it would outweigh its own pressure, k ≥ 1, has no such balance; a flow that expands can cool one that
         // far within a step, so k stays below 3/4)
         const k = T => Math.max(-0.75, Math.min(0.75, half / T));
-        let p = p0;
+        // at a tied wall the pressure's departure from the balance goes on as the field does: where the two share in it, a field that
+        // went on alone would push on the last cell
+        let more = 0;
+        if (kind === 'linetied') {
+            const inward = o => edge - side * o * sd, own = o => o ? eos.pressure(rho[inward(o)], en[inward(o)] - kinetic(inward(o)) - 0.5 * bb(inward(o))) : p0, last = side < 0 ? gd : gd + nd - 1, weigh = o => rho[inward(o)] * weight[d][last - side * o] * wide[d][last - side * o];
+            const off = o => own(o) - own(o + 1) - side * (weigh(o) + weigh(o + 1)) / 2; // of the o-th cell from the wall against the next one
+            more = lean(off(0), off(1));
+        }
+        let still = p0;
         for (let q = 1; q <= gd; q++) {
             const ghost = edge + side * q * sd, mirror = kind === 'open' ? edge : edge - side * (q - 1) * sd;
-            p *= (1 + k(at(q - 1))) / (1 - k(at(q)));
+            still *= (1 + k(at(q - 1))) / (1 - k(at(q)));
+            const p = more ? Math.max(still + q * more, 0.1 * p0) : still;
             rho[ghost] = p / at(q);
             for (let e = 0; e < 3; e++) mom[e][ghost] = (kind === 'linetied' || (kind === 'hydrostatic' && e === d) ? -1 : 1) * mom[e][mirror] / rho[mirror] * rho[ghost];
             en[ghost] = eos.energy(rho[ghost], p) + kinetic(ghost) + 0.5 * ghostField(q);
@@ -322,6 +344,10 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         if (background) { fn = steady.face[d][d][c]; f1 = steady.face[d][t1][c]; f2 = steady.face[d][t2][c]; }
         for (let m = 0; m < 2 * reach; m++) state(c + (m - reach) * sd, d, around[m]);
         rebuild(c - sd, d, at - 1, reach - 1, 1, wl, plain); rebuild(c, d, at, reach, -1, wr, plain);
+        // on a tied wall the state beyond is the mirror image of the one within, so that nothing passes it, to the rounding: neither
+        // mass nor heat, nor in 1D and 2D the field along the other axes. The cells beyond only give the last ones their slopes
+        if (at === g[d] && ends[d][0] === 'linetied') { wl.set(wr); for (let q = 1; q < 4; q++) wl[q] = -wr[q]; }
+        if (at === g[d] + n[d] && ends[d][1] === 'linetied') { wr.set(wl); for (let q = 1; q < 4; q++) wr[q] = -wl[q]; }
         if (fifth && !plain) for (let q = 5; q < 7; q++) {
             const D = around[reach][q] - around[reach - 1][q], jump = wr[q] - wl[q], kept = Math.min(Math.max(jump, Math.min(D, 0)), Math.max(D, 0)), middle = 0.5 * (wl[q] + wr[q]);
             if (kept !== jump) { wl[q] = middle - kept / 2; wr[q] = middle + kept / 2; }

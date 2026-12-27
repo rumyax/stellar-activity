@@ -32,7 +32,7 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
     const state = [m.rho, ...m.mom, m.en.map((e, c) => m.rho[c] > 0 ? e - rest(c) : 0), ...m.B].map(a => Float32Array.from(a));
     const extra = maps ? [Float32Array.from(heating.map ?? new Float64Array(m.size), v => v / u.rate), Float32Array.from(heating.added?.map ?? new Float64Array(m.size), v => v / u.rate),
         Float32Array.from(r.losses ?? new Float64Array(m.size).fill(1))] : [];
-    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state, ...extra]);
+    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state, ...extra]).catch(async error => { await page.close(); throw error; });
     let time = start;
     return {
         adapter: header.adapter,

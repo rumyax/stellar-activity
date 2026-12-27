@@ -221,7 +221,13 @@ Each stage ends with a report checked against observations or the literature.
    turned out to lag in the hot plasma along the field lines: its one super step of the second order left half of what it
    should have evened out within a step, and two of the first order now leave a twentieth, at the same cost. And where the flux
    saturates it had strayed from the field: run again without that (a rented RTX 4090, an hour, $0.91) the eruption keeps its
-   course, but the flare under it is 1.4 to 3 times brighter, C1.7 on 1 Mm ([architecture.md](architecture.md)).
+   course, but the flare under it is 1.4 to 3 times brighter, C1.7 on 1 Mm ([architecture.md](architecture.md)). Last (done
+   2026-12-27) the ropes that are held, for stage 6 is to get such ropes from magnetofriction and to let them wait. They sank,
+   because the lines of the field slipped at their feet along the wall they are tied to, and because the formulas end their
+   current in a step that the grid wears down. The wall is mended in both cores. With the spots at 1.8 of its height a rope
+   with a smooth edge now stands for as long as it was followed, 160 Alfvén times on cells of 1/24 and 1/32 of that height;
+   nearer to where it lets go it still leaves in the end, the later the finer the cells, which stays open for stage 6. The thin
+   ropes of the formulas let go within 2% of where those of Chen et al. do (a rented RTX 4090, an hour and a half, $1.35).
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

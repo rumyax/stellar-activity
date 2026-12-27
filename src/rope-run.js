@@ -29,9 +29,9 @@ if (!options.into) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir
 // the field at a point as the curl of a vector potential
 const curl = (A, x, y, z, h = 1e-4) => { const d = (q, i) => { const p = [x, y, z], m = [x, y, z]; p[i] += h; m[i] -= h; return (A(...p)[q] - A(...m)[q]) / (2 * h); }; return [d(2, 1) - d(1, 2), d(0, 2) - d(2, 0), d(1, 0) - d(0, 1)]; };
 
-// the core over the rope of one case: { depth d, radius a, guide B_et/B_ep, spots L }
-export const ropeCore = ({ depth, radius, guide = 0, spots }, { cell, near: [nx, ny, nz], box: [side, top], growth = 0.08, gamma = 1.01, pressure = 1e-4, alfven = 3, courant, calm }) => {
-    const ring = { R: 1 + depth, a: radius, d: depth, L: spots, guide }, rope = titovDemoulin({ ...ring, scale: 1 / Math.hypot(...curl(titovDemoulin(ring).potential, 0, 0, 1)) });
+// the core over the rope of one case: { depth d, radius a, guide B_et/B_ep, smooth: the power by which its current falls off (rope.js), spots L }
+export const ropeCore = ({ depth, radius, guide = 0, smooth = 0, spots }, { cell, near: [nx, ny, nz], box: [side, top], growth = 0.08, gamma = 1.01, pressure = 1e-4, alfven = 3, courant, calm }) => {
+    const ring = { R: 1 + depth, a: radius, d: depth, L: spots, guide, smooth }, rope = titovDemoulin({ ...ring, scale: 1 / Math.hypot(...curl(titovDemoulin(ring).potential, 0, 0, 1)) });
     const widths = [axis({ high: side, zones: [{ to: nx, cell }], growth, symmetric: true }), axis({ high: side, zones: [{ to: ny, cell }], growth, symmetric: true }), axis({ high: top, zones: [{ to: nz, cell }], growth })];
     const m = mhd({ cells: widths.map(w => w.length), widths, eos: ideal({ gamma }), courant, boundary: ['linetied', 'linetied', 'linetied'], floor: { rho: 1e-8, p: 1e-10, alfven }, passive: true,
         friction: calm && { rate: calm.rate, until: calm.until }, background: { field: (x, y, z) => rope.external(x - side, y - side, z), wgsl: rope.wgsl(side, side) } });
@@ -48,22 +48,33 @@ export const ropeCore = ({ depth, radius, guide = 0, spots }, { cell, near: [nx,
 // one rope, followed until it has left, has sunk, or the time is over: whether it left. A rope whose run fails is written down so and
 // gives no answer (undefined); the others go on
 const run = async (ring, L) => {
-    const calm = ('calm' in ring ? ring : cfg).calm ?? null, { m, rope, axis: start } = ropeCore({ ...ring, spots: L }, { ...cfg, calm }), line = middleLine({ m }), device = await mhdDevice(m), sample = cfg.sample ?? 0.1, track = [[0, start, 0]];
-    let height = start, last = null, steps = 0, seconds = 0, failed;
-    try { for (let q = 1; q <= Math.round(cfg.until / sample) && height < cfg.stop && height > start - cfg.fall; q++) {
-        const run = await device.run(q * sample), now = line.profile(await device.sample(line.cells)), v0 = last ? line.at(last, height) : 0, v1 = line.at(now, height + sample * v0);
-        height += sample * (v0 + v1) / 2; last = now; steps += run.steps; seconds += run.seconds;
-        track.push([+(q * sample).toFixed(3), +height.toFixed(5), +v1.toFixed(6)]);
-    } } catch (error) { failed = error.message; }
-    await device.close();
+    const calm = ('calm' in ring ? ring : cfg).calm ?? null, sample = cfg.sample ?? 0.1, track = [], energy = []; // (a rope may wear down and keep its height: the energy of its field at the start, at the end of the friction and at the end, [τ_A, B²h³])
+    let height, last = null, steps = 0, seconds = 0, failed, device, core;
+    try {
+        core = ropeCore({ ...ring, spots: L }, { ...cfg, calm });
+        const line = middleLine(core), start = height = core.axis;
+        const weigh = async t => { if (t) await device.pull(); energy.push([+t.toFixed(3), +core.m.total(c => 0.5 * (core.m.part[0][c] ** 2 + core.m.part[1][c] ** 2 + core.m.part[2][c] ** 2)).toPrecision(6)]); };
+        track.push([0, start, 0]);
+        await weigh(0);
+        device = await mhdDevice(core.m);
+        for (let q = 1; q <= Math.round(cfg.until / sample) && height < cfg.stop && height > start - cfg.fall; q++) {
+            const run = await device.run(q * sample), now = line.profile(await device.sample(line.cells)), v0 = last ? line.at(last, height) : 0, v1 = line.at(now, height + sample * v0);
+            height += sample * (v0 + v1) / 2; last = now; steps += run.steps; seconds += run.seconds;
+            track.push([+(q * sample).toFixed(3), +height.toFixed(5), +v1.toFixed(6)]);
+            if (calm && q === Math.round(calm.until / sample)) await weigh(q * sample);
+        }
+        if (track.at(-1)[0] > energy.at(-1)[0]) await weigh(track.at(-1)[0]);
+    } catch (error) { failed = error.message; }
+    await device?.close();
+    const cells = core?.m.n;
     if (failed) {
-        appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells: m.n, steps, failed, track }) + '\n');
-        console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}: failed after t = ${track.at(-1)[0]}: ${failed}`);
+        appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells, steps, failed, track }) + '\n');
+        console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}: failed after t = ${track.at(-1)?.[0] ?? 0}: ${failed}`);
         process.exitCode = 1;
         return;
     }
-    appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells: m.n, steps, seconds: +seconds.toFixed(1), decay: rope.decay(height), track }) + '\n');
-    console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}${calm ? ' settled' : ''}: ${height >= cfg.stop ? `left at t = ${track.at(-1)[0]}` : `at ${height.toFixed(3)} at t = ${track.at(-1)[0]}, v ${track.at(-1)[2].toExponential(1)}`}; ${steps} steps on ${m.n.join('×')} cells in ${seconds.toFixed(0)} s`);
+    appendFileSync(join(dir, 'runs.jsonl'), JSON.stringify({ ...ring, spots: L, calm, cell: cfg.cell, cells, steps, seconds: +seconds.toFixed(1), decay: core.rope.decay(height), energy, track }) + '\n');
+    console.log(`  d ${ring.depth}, a ${ring.radius}, guide ${ring.guide ?? 0}, L ${L}${calm ? ' settled' : ''}: ${height >= cfg.stop ? `left at t = ${track.at(-1)[0]}` : `at ${height.toFixed(3)} at t = ${track.at(-1)[0]}, v ${track.at(-1)[2].toExponential(1)}`}, its field at ${energy.map(e => (100 * e[1] / energy[0][1]).toFixed(1)).slice(1).join('% and ')}% of its energy; ${steps} steps on ${cells.join('×')} cells in ${seconds.toFixed(0)} s`);
     return height >= cfg.stop;
 };
 for (const { spots = [], between, ...ring } of cfg.cases) {

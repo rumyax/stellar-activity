@@ -555,6 +555,7 @@ stage will run on — in units with p_B = B²/2:
 | The same atmosphere under gravity alone, 256 equal rows and above them 72 that widen up to 200 Mm, 100 s | at rest to 2·10⁻¹³ km/s | |
 | An open top at 10 MK that lets heat out above 5 MK, 10 s | 5.01 MK (7.30 without) | 5.02 MK, within 5·10⁻⁴ dex |
 | A flux rope in balance carried out through an open top at its Alfvén speed, the field copied there or leaving it straight | after twice the time it needs nothing of its field is left behind (0.00% of the energy) | |
+| A wall that the field is tied to: an arcade sheared by 45°, without forces, at rest for four Alfvén times, 24 and 48 cells across / one held by the pressure of its plasma, on 16² and 32² / an Alfvén wave between two such walls after 50 periods, 16 cells | its field off by 0.27% and 0.06% (1.9% and 0.26% until 27 December 2026) / moves at 0.009 and 0.003 of the Alfvén speed (0.07 and 0.04) / keeps 83% of its energy, the box its mass to 10⁻¹⁵ | |
 | Resistive decay of a force-free field over an e-folding time | within 0.07% (16 and 64 cells); energy kept to 10⁻¹⁵ | within 0.12% (32); energy to 2·10⁻⁸ |
 | A resistivity that sets in where the current passes a threshold: a sheet three times too thin for it, in a plasma at rest | widens until its current is 1.000 of the threshold, without a swing about it | |
 | Reconnection at a fixed spot of resistivity: the inflow beside the sheet, over the Alfvén speed there | | 0.036–0.038, by the formula of Baty, Forbes & Priest (2014) 0.040–0.041, which their own runs miss by 5–8% |
@@ -566,7 +567,7 @@ stage will run on — in units with p_B = B²/2:
 | Plasma of 1 MK and 10⁹ cm⁻³ in a strong field: a force-free field that turns once in 25 Mm carried 100 Mm over cells of 0.78 Mm / shocks across 36 G at 200, 1000 and 3000 km/s, across 100 G at 1000, along 100 G at 50 and 300 / 4% of the energy of 100 G lost to resistivity | 1.0000 MK at 36 and at 100 G (from the total energy alone 1.03 and 1.23, by lines 7.4 and 50) / behind them 1.09, 5.27, 95.8, 2.62, 1.22 and 3.25 MK, by the jump conditions 1.09, 5.32, 96.1, 2.57, 1.22 and 3.25 / 38.6 MK, exactly 38.7 | 1.0000 MK at 100 G; flux ropes of 100 G flying obliquely for 100 s 0.999–1.001 MK; the flow and the heat get 102% of what the field of a sheet loses that only the grid reconnects, 107% with a field along it twice as strong |
 | Unequal cells: the Alfvén wave at 30° over cells that differ threefold, 16 × 8 to 64 × 32 / the atmosphere of 8 scale heights on cells growing 15-fold | orders 2.9, 2.7 / at rest to 10⁻¹⁵ | |
 | A potential field split off: plasma at rest in an arcade that falls by e over 4.4 cells, β 10⁻⁴ at its foot / a pulse in a smooth arcade on 16² and 32² against 64² | at rest to 10⁻¹⁴ (heated 2500 times with the whole field in the state) / off by 7·10⁻⁴ and 1.1·10⁻⁴ | |
-| A cell over the photosphere, 0.8 of a scale height tall, gone too cold to bear its own weight | the ghosts under it 7, 49 and 343 times as dense, not negative; it settles | ρ within 2·10⁻⁴ of JS a sound time on |
+| A cell over the photosphere, 0.8 of a scale height tall, gone too cold to bear its own weight | the ghosts under it 7, 49 and 343 times as dense, not negative; it settles | ρ within 3·10⁻⁷ of JS a sound time on |
 | Half a loop of 50 Mm heated to 7 MK for a minute, its density after 5 minutes: TRAC along the line on 200 km cells / cell by cell on 200 and 400 km | 0.93·10⁹ cm⁻³ / 0.94 and 0.99 | |
 | A 3D box of unequal cells over an arcade split off, with gravity, resistivity, losses and heating, 7 steps / one step more with conduction and TRAC cell by cell | | every quantity within 5·10⁻⁶ of JS / 9·10⁻⁶ |
 | Floors at work: an arcade in which the largest Alfvén speed raises the density of a tenth of the cells again and again | | ρ within 5·10⁻⁶ of JS |
@@ -937,39 +938,64 @@ instability, thought to drive most large eruptions. Chen, Kliem & Liu (2026) mov
 (1999) together, for the closer they are the faster their field falls off, until the rope let go. Here are the same ropes in their
 setting: next to no pressure, a density ∝ |B|^{3/2}, a closed box tied to its walls. Lengths are in heights h of the axis of the
 current ring over the photosphere (its center the depth d under it, its minor radius a, either spot the distance L from the
-middle), times in Alfvén times τ_A over h. The cells are h/32 about the rope (theirs h/50), 2.3 million in all; each rope is
-followed for 80 τ_A.
+middle), times in Alfvén times τ_A over h. The cells are h/32 about the rope (theirs h/50), 2.3 million in all. A rope counts as
+leaving if it passes 2.5 h within 80 τ_A; most of those in the first column were followed for up to 160.
 
-| Rope (on cells of h/32) | Leaves at L up to, not at | By lines | Chen et al. |
-|---|---|---|---|
-| d 0.1, a 0.55 | 1.35, 1.3625 | 1.3625, 1.375 | 1.36, 1.37 |
-| d 0.222, a 0.55 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.411 |
-| d 0.375, a 0.55 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.4125 |
-| d 0.1, a 0.75, settled under friction first | 1.275, 1.2875 | 1.2875, 1.30 | 1.26, 1.27 |
-| the same, let go at once, as all the others | 1.3625, 1.375 | 1.375, 1.3875 | 1.26, 1.27 |
-| d 0.222, a 0.55, a field along it from outside as strong as the spots' | 0.75, the largest tried | 0.75, the largest tried | 0.572, 0.576 |
+| Rope (on cells of h/32) | Leaves at L up to, not at | The wall as it was until 27 December 2026 | the same by lines (the older scheme) | Chen et al. |
+|---|---|---|---|---|
+| d 0.1, a 0.55 | 1.3875, 1.40 | 1.35, 1.3625 | 1.3625, 1.375 | 1.36, 1.37 |
+| d 0.222, a 0.55 | 1.4125, 1.425 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.411 |
+| d 0.375, a 0.55 | 1.425, 1.4375 | 1.3625, 1.375 | 1.375, 1.3875 | 1.40, 1.4125 |
+| d 0.1, a 0.75, settled under friction first | 1.325, 1.3375 | 1.275, 1.2875 | 1.2875, 1.30 | 1.26, 1.27 |
+| the same, let go at once, as all the others | 1.375, 1.3875 | 1.3625, 1.375 | 1.375, 1.3875 | 1.26, 1.27 |
+| d 0.222, a 0.55, a field along it from outside as strong as the spots' | 0.75, the largest tried | 0.75, the largest tried | 0.75, the largest tried | 0.572, 0.576 |
 
-- The thinner ropes let go within 3% of where theirs do. The formulas of the rope are an equilibrium only for a thin one; the
-  thick one (a = 0.75) starts with a jolt and overshoots, and what becomes of it hangs on what damps the jolt. Their scheme has a
-  viscosity and smooths the velocity a little at every step, this one does neither, so here the rope flies over the barrier at
-  which theirs turns back. With a friction of 0.1 per τ_A throughout it follows theirs for the first 20 τ_A, within 0.17 h at L =
-  1.22 and 0.15 h at 1.30, but later creeps off at 1.30, where theirs stays; let settle for 12 τ_A under a friction five times as
-  strong, it lets go 1% beyond their threshold.
+- The thinner ropes let go within 2% of where theirs do, a little beyond it; before the wall that the field is tied to was mended
+  (below) it was up to 3% short of it. The formulas of the rope are an equilibrium only for a thin one; the thick one (a = 0.75)
+  starts with a jolt and overshoots, and what becomes of it hangs on what damps the jolt. Their scheme has a viscosity and smooths
+  the velocity a little at every step, this one does neither, so here the rope flies over the barrier at which theirs turns back.
+  With a friction of 0.1 per τ_A throughout it follows theirs for the first 20 τ_A, within 0.15 h at L = 1.22 and 0.13 h at 1.30,
+  but at 1.30 it leaves after 53, where theirs stays; let settle for 12 τ_A under a friction five times as strong, it lets go 5%
+  beyond their threshold (1% with the wall as it was), and at 1.35 still after 90 τ_A. Theirs was followed for hundreds of τ_A;
+  within 80 it leaves only up to 1.22–1.24, so like for like ours goes about 8% farther. Why is open: a thick rope with a smooth
+  edge (below) has not been run.
 - With a field along the rope from outside as strong as the spots' own we differ in earnest: theirs stays at any L over 0.576,
   ours leaves at 0.75, slowly at first. Such a rope lies on the photosphere, held by the field lines that dip under it, and can
   leave only if these reconnect. Their scheme does not smear the field at all; here the grid lets the lines reconnect, in a sheet
   under the rope two cells thick: on cells of h/16, h/24 and h/32 the rope passes 2.5 h at 29, 37 and 47 τ_A, the later the finer
-  the cells, and the order of the scheme does not matter (by lines 25, 36 and 48). So for ropes that must reconnect to rise the
-  threshold found here is not that of ideal MHD. The rope of the eruption below has no such field; the one along it is its own.
+  the cells, and neither the order of the scheme matters (by lines 25, 36 and 48) nor much the wall (mended, 52 on h/32). So for
+  ropes that must reconnect to rise the threshold found here is not that of ideal MHD. The rope of the eruption below has no such
+  field; the one along it is its own.
 - By lines on h/16 a rope with a = 0.55 (d = 0.1) fell back at L = 1.2, far inside the unstable range, for the grid smeared its
   current; by quartics it leaves on h/16 too, passing 2.5 h at 18 τ_A. The thick rope let go at once leaves on h/16 up to L =
-  1.325 instead of 1.3625.
-- A rope that is held does not stand still here, as theirs does for hundreds of τ_A, but sinks: the thin one (d 0.1, a 0.55) at L
-  = 1.4 is 0.2 h under its start after 22, 40 and 52 τ_A on cells of h/16, h/24 and h/32. The finer the cells the later, so it is
-  the grid's doing. But it is not the smearing of the rope's current: the quartics smear a smooth one a hundred times less than
-  the lines and the sharp edge of the rope two to three times less, and yet they hold the rope no longer (by lines it took 62 τ_A
-  on h/32). Nor is it a wave, for with a friction that damps every one it sinks as well, in 77. Most likely the grid reconnects
-  the field in the thin sheets at the edge of the rope and under it.
+  1.375, as on h/32; with the wall as it was only up to 1.325 there.
+- A rope that is held should stand. Here it sank: the thin one (d 0.1, a 0.55) at L = 1.4 was 0.2 h under its start after 22, 40
+  and 52 τ_A on cells of h/16, h/24 and h/32 (by lines, on h/32, after 62). (In their Fig. 4 the thick rope stays for hundreds of
+  τ_A: at L = 1.30 it comes down by 1.5·10⁻⁴ h per τ_A, at 1.27 it creeps up, by 0.5·10⁻⁴ at first.) The lines of the field,
+  followed from foot to foot, showed why, for in ideal MHD neither their far ends nor ∫A·dl along them ever change. There were two
+  causes. The cells beyond the wall held copies of the last one, so that the lines slipped at the feet of the rope at about a
+  hundredth of the Alfvén speed, and the flux under its axis, which holds it up, ran down (mended on 27 December 2026,
+  [docs/architecture.md](docs/architecture.md)). And the formulas end the current of the rope in a step, where the field along it
+  falls to nothing as the root of the way to the edge, a current sheet that no grid resolves; there the grid reconnects the rope
+  with the field around it, layer by layer from outside in. `smooth`: 2 lets the current fall off as (1 − r²/a²)² instead. The
+  table gives, for the spots at L = 1.8 and ropes let go after 12 τ_A under a friction of 0.5 per τ_A, when they were 0.2 h under
+  their start, and how much of its energy their own field, without that of the spots, lost per τ_A once let go:
+
+  | The current of the rope | The wall | h/16 | h/24 | h/32 |
+  |---|---|---|---|---|
+  | ends in a step (a 0.55) | as it was | 33 τ_A, 0.29% | | |
+  | falls off smoothly (a 0.8) | as it was | 55 τ_A, 0.16% | | |
+  | ends in a step | mended | 77 τ_A, 0.21% | 73 τ_A, 0.18% | 99 τ_A, 0.12% |
+  | falls off smoothly | mended | stands for 100, 0.022% | stands for 160, 0.006% | stands for 160, 0.0016% |
+
+  (Where a rope stands, that is as long as it was followed; its plasma creeps up by 2.4, 1.2 and 0.6·10⁻⁴ h per τ_A, the slower
+  the finer the cells.) What the smooth rope loses falls nearly as the fourth power of the cells, what the other loses only about
+  as the first: against the step finer cells help little. With the wall as it was the order of the scheme did not matter; now it
+  does, and by lines the rope with the step is down after 52 τ_A on h/16, not 77. At L = 1.4 that rope is down after 57 and 82 τ_A
+  on h/24 and h/32 (40 and 52 with the wall as it was), and on h/16 it leaves instead, after 57. Nearer to its threshold the
+  smooth rope still leaves in the end, the later the finer the cells: at L = 1.6 after 82 and 126 τ_A on h/16 and h/24, while on
+  h/32 it is at 1.33 h after 160 and rising ever faster; there it leaves after 102 and 149 at 1.5 and 1.55. Where it would let go
+  without the grid is not known.
 
 ***The eruption of a flux rope in 3D*** (`npm run eruption`): the same kind of rope in a real corona. Its axis arches 40 Mm over
 the photosphere (d = 0.375, a = 0.55 of that), its feet 106 Mm apart, between two spots 80 Mm apart (L = 1), well inside the range
@@ -1063,28 +1089,30 @@ a turn; the sheet reconnects by the grid alone; no prominence in the rope; a chr
 Mm; no electron beams; no wind, no curvature of the Sun; and the rope comes to the top of the box, at 400 Mm, after some seven
 minutes and slows down there.
 
-***`config.json`, `rope`:*** `cases` — each a rope, `depth` d, `radius` a, `guide` B_et/B_ep in heights of the ring's axis, with
-the distances L of the `spots` to try or two `between` which the threshold is looked for, by halves, to `within`, and its own
-`calm` if it should differ (null: let go at once); `cell` — about the rope, `near` — how far from the middle along x and y and up
-the cells stay so fine, `box` — half its width and its height, `growth` of the cells beyond (0.08); `gamma`, `pressure`, `alfven`
-— the largest Alfvén speed; `calm` — `rate` of the friction and `until` when it acts; `until`, `stop`, `fall` — the end by time,
-by height and by sinking; `sample` (τ_A).
+***`config.json`, `rope`:*** `cases` — each a rope, `depth` d, `radius` a, `guide` B_et/B_ep in heights of the ring's axis,
+`smooth` — the power p by which its current falls off to the edge, J ∝ (1 − r²/a²)^p (0, evenly spread, as theirs), with the
+distances L of the `spots` to try or two `between` which the threshold is looked for, by halves, to `within`, and its own `calm`
+if it should differ (null: let go at once); `cell` — about the rope, `near` — how far from the middle along x and y and up the
+cells stay so fine, `box` — half its width and its height, `growth` of the cells beyond (0.08); `gamma`, `pressure`, `alfven` —
+the largest Alfvén speed; `calm` — `rate` of the friction and `until` when it acts; `until`, `stop`, `fall` — the end by time, by
+height and by sinking; `sample` (τ_A).
 
 ***`config.json`, `eruption`:*** `rope` — `apex` (Mm, the height of the ring's axis), `depth`, `radius`, `spots`, `guide` (in
-apexes), `strap` (G, the field of the spots at the ring); `box` — `side`, half its width, and `top` (Mm); `cells` — `rope` and
-`low` (Mm: about the rope, in the low atmosphere), `wide`, `long`, `high` and `deep` (Mm: how far these reach across the rope,
-along it and up), `growth`; `chromosphere`, `corona`, `conduction` (and its `reach`, Mm: the longest way over which the
-temperature is taken to fall off where the flux saturates), `gravity`, `heating`, `relax` as for the flare; `alfven` (km/s, the
-largest Alfvén speed); `calm` — `seconds` and `rate` (s⁻¹) of the friction; `net` — the grid of the photosphere whose lines are
-followed to their ends, `points` on a side, `reach` in distances of a spot; `until`, `every`, `sample` (s); `trace`, `save` — the
-net and the state every so many outputs.
+apexes), `smooth` (as in `rope`), `strap` (G, the field of the spots at the ring); `box` — `side`, half its width, and `top` (Mm);
+`cells` — `rope` and `low` (Mm: about the rope, in the low atmosphere), `wide`, `long`, `high` and `deep` (Mm: how far these reach
+across the rope, along it and up), `growth`; `chromosphere`, `corona`, `conduction` (and its `reach`, Mm: the longest way over
+which the temperature is taken to fall off where the flux saturates), `gravity`, `heating`, `relax` as for the flare; `alfven`
+(km/s, the largest Alfvén speed); `calm` — `seconds` and `rate` (s⁻¹) of the friction; `net` — the grid of the photosphere whose
+lines are followed to their ends, `points` on a side, `reach` in distances of a spot; `until`, `every`, `sample` (s); `trace`,
+`save` — the net and the state every so many outputs.
 
 ***A run*** of the ropes goes into `runs/<start>-rope/`: `config.json`, `runs.jsonl` (a line a rope: its case, the height and the
-speed of its top in time; one whose run failed says so), `report.html`. One of the eruption into `runs/<start>-eruption/`:
-`config.json`; `grid.json` (the cells, the rope, the starting atmosphere, the field of the photosphere); `history.json` (the
-measures of each output); `track.csv` (the top of the rope every `sample` seconds); `frames/` (density, temperature and the lines
-of the field at each output); `ends/` (where the lines from the net end); `state.bin` with `state.json` (the last snapshot, the
-one before as `state-previous.bin`); `report.html`; `eruption.mp4`.
+speed of its top in time, the energy of its field at the start, at the end of the friction and at the end; one whose run failed
+says so), `report.html`. One of the eruption into `runs/<start>-eruption/`: `config.json`; `grid.json` (the cells, the rope, the
+starting atmosphere, the field of the photosphere); `history.json` (the measures of each output); `track.csv` (the top of the rope
+every `sample` seconds); `frames/` (density, temperature and the lines of the field at each output); `ends/` (where the lines from
+the net end); `state.bin` with `state.json` (the last snapshot, the one before as `state-previous.bin`); `report.html`;
+`eruption.mp4`.
 
 ***How to use:***
 ```bash
@@ -1100,10 +1128,10 @@ npm run eruption -- --resume runs/<start>-eruption --until 1200
 node src/eruption-report.js runs/<start>-eruption
 ```
 
-The default ropes, five of them on cells of 1/16 of their height, take 32 minutes on the laptop's integrated GPU beside other
-runs, the default eruption, 74 × 82 × 84 cells of 3 Mm, 69 by itself. The ropes of the table, on cells of 1/32, took 1.5–10
-minutes each on a rented RTX 4090, with up to six other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1, `low`
-0.3, `growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
+The default ropes, five of them on cells of 1/16 of their height, take 29 minutes on the laptop's integrated GPU, the default
+eruption, 74 × 82 × 84 cells of 3 Mm, 69 by itself. The ropes of the table, on cells of 1/32 and followed for up to 160 τ_A, took
+4–36 minutes each on a rented RTX 4090, with up to nine other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1,
+`low` 0.3, `growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
 
 ## :books: Citing, license and support
 

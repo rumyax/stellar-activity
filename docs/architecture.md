@@ -98,8 +98,8 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `trac-line.js` | the check of TRAC for 5f: the field line of the arcade through the neutral line at a height, in 1D with thread.js (its length in 3D, gravity along it, the same heating maps, chromosphere, corona and helium), and what a run measures | `traced`, `measure` |
 | `trac-line-run.js`, `trac-line-report.js` | the check's runs (`npm run trac-line`), cell sizes with and without TRAC in worker threads, and their page | `tracLineReport`, `writeReport` |
 | `axis.js` | the widths of the cells of a stretched axis: about a given size within each zone, growing smoothly away from them | `axis` |
-| `rope.js` | the flux rope of Titov & Démoulin (1999) as a vector potential, the field of the spots that holds it, its decay index | `titovDemoulin`, `elliptic` |
-| `rope-run.js`, `rope-report.js` | stage 5g: at which distance of the spots the rope lets go (`npm run rope`), and the page, against Chen, Kliem & Liu (2026) | `ropeCore`; `ropeReport`, `published`, `verdict`, `growth` |
+| `rope.js` | the flux rope of Titov & Démoulin (1999) as a vector potential, its current spread evenly or falling off smoothly, the field of the spots that holds it, its decay index | `titovDemoulin`, `elliptic` |
+| `rope-run.js`, `rope-report.js` | stage 5g: at which distance of the spots the rope lets go (`npm run rope`), and the page, against Chen, Kliem & Liu (2026) | `ropeCore`; `ropeReport`, `published`, `verdict`, `threshold` |
 | `eruption.js` | the eruption in 3D set up on the MHD core: the rope over a chromosphere in a stratified corona; what a run measures (energies, the ejecta, GOES's channels, the plasma at the top of the rope) | `eruption`, `measure`, `middleLine`, `axisHeight` |
 | `eruption-run.js`, `eruption-report.js` | stage 5g: the eruption on the GPU (`npm run eruption`, resumable) and its page and video | `eruptionReport`, `reconnected`, `views`, `load`, `writeReport`, `writeVideo` |
 | `lines3d.js` | lines of the field in a 3D box of the core, stretched or not | `follower` |
@@ -614,6 +614,29 @@ pressure below zero (star states of negative density). A GPU run whose state goe
 shrinks so far that ten million more would not do returns a failure with the page still serving, so that Node can pull the state
 and see where it broke.
 
+Beyond a tied wall the field along it goes on by its slope between the last two cells, none where it turns there and at most twice
+the slope before, and so does what the pressure departs from the hydrostatic balance; and on the wall itself the state beyond is
+the mirror image of the one within, so that nothing passes it. (Sieyra et al. 2026 carry the field on by a straight line as well.)
+Until 27 December 2026 the cells beyond held copies of the last one. The limiter, that of the quartics like that of the lines,
+then saw no slope on one side and made the last cell flat, and three quarters of the tension of the field was missing in it. With
+no E on the wall such a cell comes to rest only when plasma runs along the wall through the field, at about (h/2) ∂B_t/∂z / √ρ.
+That flow carries the lines with it just above the wall, though the flux through the wall never changes: at the feet of a flux
+rope, on cells of 1/16 of its height, they slipped at about a hundredth of the Alfvén speed, the flux under the axis, which holds
+the rope up, ran down, and ropes that should have stood sank (the readme, "When a flux rope lets go"). The slip goes as 1/√ρ, so a
+dense chromosphere hides it: the flare, the prominence and the eruption of config.json, run again with the wall mended, give the
+same reconnected flux within 1.3%, the same mass of the prominence within 1% once it has formed, the same ejecta within 0.5% and
+the same soft X-rays at their peak within 5%.
+
+`checks` holds the wall to this. The field of a sheared arcade without forces, which ideal MHD leaves at rest, is off by 0.27%
+after four Alfvén times on 24 cells across and by 0.06% on 48, where with the copies it was off by 1.9% and 0.26%; an arcade held
+by the pressure of its plasma moves at the wall, on 16² and 32² cells, at 0.009 and 0.0026 of the Alfvén speed there instead of
+0.07 and 0.04. While the field alone went on beyond the wall, a sheet in balance with the pressure was kicked harder than before,
+and while the states on the two sides of the wall were not mirror images, mass and heat passed it and a wave between two such
+walls grew. By lines the first gains nothing, for the smearing inside the box is larger (2.7% and 0.48%, with the copies 2.4% and
+0.42%); the second moves at 0.020 and 0.0067 instead of 0.080 and 0.044. What the wall still does worse than the copies: a sheet
+whose half-width is only a few cells, lying as few above the wall and held by the pressure alone; at two cells its plasma is
+driven to 0.11 of the Alfvén speed instead of 0.007, at four the two are nearly alike.
+
 Added for the prominence (stage 5f): the core's clock may start at any time (`start`, so a run can relax before its t = 0); a
 heating may come as a map over the cells, with `added`, a second map from a time on (`from`), and `losses`, the share of the
 losses left in each cell — on the GPU the three arrays travel after the state and share one storage buffer, the time of the added
@@ -770,23 +793,31 @@ the 0.05–0.06 that the grid gave hung on the heat's leaving along the field, a
 
 ## The flux rope (`rope.js`, `rope-run.js`, `rope-report.js`)
 
-`titovDemoulin({ R, a, d, L, guide })` gives the field of a ring current with major radius R and minor radius a whose axis of
-symmetry, along x, lies the depth d under the photosphere; of two charges at x = ±L on that axis, the spots, which hold the ring
-in; and of a line current along it, for a field along the rope from outside. All as vector potentials: A_θ of the ring from
-complete elliptic integrals, continued from its surface inward as Titov & Démoulin (1999) do so that the current fills it
-evenly; A_θ of the charges from their flux functions; A_x whose ρ-derivative is the field along the ring that balances its
-pinch. The charges and the line, whose sources lie below the photosphere, go to the core as a background, the ring as the state.
-The magnetic axis of the thick rope of Chen, Kliem & Liu (2026, their Fig. 4) comes out at 1.183 of the ring's height; theirs
-starts at 1.185.
+`titovDemoulin({ R, a, d, L, guide, smooth })` gives the field of a ring current with major radius R and minor radius a whose axis
+of symmetry, along x, lies the depth d under the photosphere; of two charges at x = ±L on that axis, the spots, which hold the
+ring in; and of a line current along it, for a field along the rope from outside. All as vector potentials: A_θ of the ring from
+complete elliptic integrals, continued from its surface inward as Titov & Démoulin (1999) do so that the current fills it evenly;
+A_θ of the charges from their flux functions; A_x whose ρ-derivative is the field along the ring that balances its pinch. The
+charges and the line, whose sources lie below the photosphere, go to the core as a background, the ring as the state. The magnetic
+axis of the thick rope of Chen, Kliem & Liu (2026, their Fig. 4) comes out where theirs starts, within 10⁻³: at 1.186 of the
+ring's height for L = 1.22 and 1.182 for 1.30.
 
-`rope-run.js` looks for the distance L at which the rope lets go, in the setting of that paper: next to no pressure (γ = 1.01),
-ρ = |B|^{3/2}, a closed box tied to its walls. The formulas are an equilibrium only for a thin ring; a thick one starts with a
-jolt, and that can throw a rope over the barrier that would hold it at rest. So a rope is either let go at once, as theirs, or
-first settles under a friction of 0.5 per Alfvén time for 12 of them. The plasma at the top of the magnetic axis is followed up
-the middle of the box from samples of the four columns around it, until it has passed `stop` (the rope leaves), has sunk by
-`fall` below its start, or the time is over. The threshold comes by halving the range between a distance at which the rope
-leaves and one at which it does not. The cells matter more than for anything else here: on 1/16 of the height a rope with a =
-0.55 and L = 1.2, far inside the unstable range, fell back by lines; by quartics it leaves there too, as by lines on 1/32.
+With the current spread evenly the rope ends in a step of it, and the field along the ring falls to nothing there as √(1 − r²/a²):
+a current sheet that no grid resolves. `smooth` = p, a whole number, lets the current fall off as J ∝ (1 − r²/a²)^p instead
+(Valori et al. 2010 took a parabolic one for the same reason): a stack of their ropes of all radii up to a, with the shares of the
+current that add up to this profile; the field along the ring that balances its pinch and the internal inductance, on which the
+current of the balance hangs, follow in closed form. `checks` measures the current within half the radius and the push on a slice
+of a thin ring, 1–3·10⁻⁴ of the pull of the spots.
+
+`rope-run.js` looks for the distance L at which the rope lets go, in the setting of that paper: next to no pressure (γ = 1.01), ρ
+= |B|^{3/2}, a closed box tied to its walls. The formulas are an equilibrium only for a thin ring; a thick one starts with a jolt,
+and that can throw a rope over the barrier that would hold it at rest. So a rope is either let go at once, as theirs, or first
+settles under a friction of 0.5 per Alfvén time for 12 of them. The plasma at the top of the magnetic axis is followed up the
+middle of the box from samples of the four columns around it, until it has passed `stop` (the rope leaves), has sunk by `fall`
+below its start, or the time is over. The threshold comes by halving the range between a distance at which the rope leaves and one
+at which it does not. By lines the cells mattered more than anything else here: on 1/16 of the height a rope with a = 0.55 and L =
+1.2, far inside the unstable range, fell back. By quartics it leaves there too, as by lines on 1/32, and with the wall mended the
+thick rope let go at once leaves up to the same L on 1/16 and on 1/32.
 
 ## The eruption (`eruption.js`, `eruption-run.js`, `eruption-report.js`, `lines3d.js`, `scene.js`)
 

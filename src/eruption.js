@@ -22,15 +22,15 @@ const Mm = 1e8, solarRadius = 6.96e10;
 const losses = T => { let q = 0; while (T > tops[q]) q++; return chis[q] * T ** alphas[q]; };
 
 // cfg (config.json `eruption`): { rope: { apex (Mm: the height of the ring's axis), depth, radius, spots (in apexes: d, a and L
-// of rope.js), guide, strap (G: the field of the spots at the ring) }, box: { side, top (Mm) }, cells: { rope, low (Mm: about the
+// of rope.js), guide, smooth, strap (G: the field of the spots at the ring) }, box: { side, top (Mm) }, cells: { rope, low (Mm: about the
 // rope and in the low atmosphere), wide, long, high (Mm: how far the first reach across, along and up), deep (Mm: how far up the
 // second do), growth }, chromosphere, corona, conduction, gravity, heating: { from }, relax (s) as in flare.js, alfven (km/s: the
 // largest Alfvén speed, kept by adding mass), calm: { seconds, rate (s⁻¹) } of the friction } → { m, u, eos, rope, side, bound,
 // rows: { z (Mm), T (K), n (cm⁻³), heating } }
 export const eruption = (cfg, { relax = true, passive = true } = {}) => {
     const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), L0 = u.length / Mm;
-    const { apex, depth, radius, spots, guide = 0, strap } = cfg.rope, a = apex / L0;
-    const rope = titovDemoulin({ R: a * (1 + depth), a: a * radius, d: a * depth, L: a * spots, guide, scale: strap / u.field });
+    const { apex, depth, radius, spots, guide = 0, smooth = 0, strap } = cfg.rope, a = apex / L0;
+    const rope = titovDemoulin({ R: a * (1 + depth), a: a * radius, d: a * depth, L: a * spots, guide, smooth, scale: strap / u.field });
     const { rope: fine, low, wide, long, high, deep, growth } = cfg.cells, side = cfg.box.side / L0, top = cfg.box.top / L0;
     const across = axis({ high: side, zones: [{ to: wide / L0, cell: fine / L0 }], growth, symmetric: true }), along = axis({ high: side, zones: [{ to: long / L0, cell: fine / L0 }], growth, symmetric: true });
     const up = axis({ high: top, zones: [{ to: deep / L0, cell: low / L0 }, { to: high / L0, cell: fine / L0 }], growth }), nz = up.length;

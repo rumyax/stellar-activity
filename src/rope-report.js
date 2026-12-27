@@ -23,19 +23,22 @@ export const publishedRise = {
     1.22: [[0, 1.19], [2.5, 1.28], [4.1, 1.49], [6.4, 1.69], [9.2, 1.89], [12.2, 2.03], [15.2, 2.1], [18.3, 2.14], [21.3, 2.17], [24.4, 2.19], [27.4, 2.22], [30.4, 2.26], [33.5, 2.32], [36.6, 2.39], [39.7, 2.46], [42.7, 2.54], [45.7, 2.68], [48.5, 2.88], [50.4, 3.08], [52.6, 3.39], [53.7, 3.59], [54.7, 3.8], [55.6, 4], [56.4, 4.21], [57.1, 4.41], [57.8, 4.62]],
     1.3: [[0, 1.18], [2.6, 1.29], [4.7, 1.49], [7.8, 1.69], [11.1, 1.79], [19.2, 1.75], [24.5, 1.65], [32.5, 1.56], [40.6, 1.54], [48.7, 1.55], [56.8, 1.58], [64.9, 1.59], [73.1, 1.6], [81.2, 1.59], [89.3, 1.58]],
 };
-const same = (a, b) => Math.abs(a.depth - b.depth) < 2e-3 && Math.abs(a.radius - b.radius) < 1e-6 && Math.abs((a.guide ?? 0) - (b.guide ?? 0)) < 2e-3;
+const same = (a, b) => !a.smooth && !b.smooth && Math.abs(a.depth - b.depth) < 2e-3 && Math.abs(a.radius - b.radius) < 1e-6 && Math.abs((a.guide ?? 0) - (b.guide ?? 0)) < 2e-3;
 
 // what became of a rope: 'leaves' if it passed `stop`, 'sinks' if it fell by `fall` below its start, else 'stays'
 export const verdict = ({ track }, { stop, fall = Infinity }) => track.at(-1)[1] >= stop ? 'leaves' : track.at(-1)[1] <= track[0][1] - fall ? 'sinks' : 'stays';
 // the threshold of a group of ropes: [the farthest spots at which it leaves, the nearest beyond at which it does not]
-export const threshold = (runs, cfg) => { const goes = runs.filter(r => verdict(r, cfg) === 'leaves').map(r => r.spots), rest = runs.filter(r => verdict(r, cfg) !== 'leaves').map(r => r.spots); return [goes.length ? Math.max(...goes) : null, rest.length ? Math.min(...rest) : null]; };
+export const threshold = (runs, cfg) => {
+    const leaves = r => verdict(r, cfg) === 'leaves', goes = runs.filter(leaves).map(r => r.spots), most = goes.length ? Math.max(...goes) : null, beyond = runs.filter(r => !leaves(r) && (most === null || r.spots > most)).map(r => r.spots);
+    return [most, beyond.length ? Math.min(...beyond) : null];
+};
 
 export const ropeReport = ({ config, runs: all }) => {
     const cfg = config.rope, groups = [], runs = all.filter(r => !r.failed), failed = all.length - runs.length;
-    for (const run of runs) { const key = `${run.depth} ${run.radius} ${run.guide ?? 0} ${JSON.stringify(run.calm ?? null)} ${run.cell}`; let group = groups.find(g => g.key === key); if (!group) groups.push(group = { key, runs: [] }); group.runs.push(run); }
+    for (const run of runs) { const key = `${run.depth} ${run.radius} ${run.guide ?? 0} ${run.smooth ?? 0} ${JSON.stringify(run.calm ?? null)} ${run.cell}`; let group = groups.find(g => g.key === key); if (!group) groups.push(group = { key, runs: [] }); group.runs.push(run); }
     const rows = [], cards = groups.map(({ runs }) => {
         runs.sort((a, b) => a.spots - b.spots);
-        const [first] = runs, calm = first.calm, through = calm && calm.until >= cfg.until, theirs = published.find(p => same(p, first)), [goes, rest] = threshold(runs, cfg), name = `d = ${+first.depth.toFixed(3)}, a = ${first.radius}, ${first.guide ? `B_et = ${+first.guide.toFixed(3)} B_ep` : 'no field along the rope from outside'}${first.cell === cfg.cell ? '' : `, cells of ${+first.cell.toFixed(4)}`}`, manner = !calm ? 'at once' : through ? `with a friction of ${calm.rate}/τ_A throughout` : `after ${calm.until} τ_A under a friction of ${calm.rate}/τ_A`;
+        const [first] = runs, calm = first.calm, through = calm && calm.until >= cfg.until, theirs = published.find(p => same(p, first)), [goes, rest] = threshold(runs, cfg), name = `d = ${+first.depth.toFixed(3)}, a = ${first.radius}, ${first.guide ? `B_et = ${+first.guide.toFixed(3)} B_ep` : 'no field along the rope from outside'}${first.smooth ? `, a smooth edge (J ∝ (1 − r²/a²)^${first.smooth})` : ''}${first.cell === cfg.cell ? '' : `, cells of ${+first.cell.toFixed(4)}`}`, manner = !calm ? 'at once' : through ? `with a friction of ${calm.rate}/τ_A throughout` : `after ${calm.until} τ_A under a friction of ${calm.rate}/τ_A`;
         // at most five are drawn: the ones their curves are known for, then those nearest to the threshold
         const known = r => (!calm || through) && same(first, published[1]) && publishedRise[r.spots], middle = goes && rest ? (goes + rest) / 2 : first.spots;
         const drawn = [...runs].sort((a, b) => !!known(b) - !!known(a) || Math.abs(a.spots - middle) - Math.abs(b.spots - middle)).slice(0, 5).sort((a, b) => a.spots - b.spots), slot = q => `o${1 + Math.round(4 * q / Math.max(1, drawn.length - 1))}`;

@@ -728,6 +728,28 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  the edge of a flux rope at rest, β 4·10⁻⁴, on 48²: the field loses ${(100 * (1 - now[0] / before[0])).toFixed(3)}% of its energy, and ${(100 * (now[1] + now[2] - before[1] - before[2]) / (before[0] - now[0])).toFixed(0)}% of that is found as heat and motion (100% it should be); the coldest cell keeps ${coldest.toFixed(2)} of its temperature`);
 }
 
+// the tied wall. An arcade sheared by 45° at the photosphere it is tied to, without forces (∇ × B = αB, B_z = αA, A = cos(kx) e^(−κy) / k,
+// κ = α = k/√2), next to no pressure, and one held by the pressure of its plasma (p = p₀ + (k² − κ²)A²/2, κ = 0.6 k) must stay as they
+// are, for beyond the wall the field and the pressure go on by their slopes; with copies of the last cell the first was off 7 and 4 times
+// farther after four Alfvén times and the second moved at 0.07 and 0.04. And the wall must be closed: in a box between two of them a
+// standing Alfvén wave keeps the mass and all of the energy and dies away; while the states on the two sides of the wall were not mirror
+// images, both leaked and the wave grew
+{
+    const k = 2 * Math.PI, tied = (n, side, up, eos, floor, w) => { const A = (x, y) => Math.cos(k * x) * Math.exp(-side * y) / k, m = mhd({ cells: [n, up * n], extent: [1, up], eos, boundary: ['periodic', 'linetied', 'periodic'], floor }); m.set((x, y) => w(A(x, y)), (x, y) => [0, 0, A(x, y)]); return m; };
+    const run = (m, until) => { while (m.time < until - 1e-12) m.step(until - m.time); return m; };
+    const sheared = [24, 48].map(n => {
+        const side = k / Math.SQRT2, m = tied(n, side, 1.5, ideal({ gamma: 1.01 }), { rho: 1e-8, p: 1e-10 }, A => ({ rho: 1, p: 1e-4, bz: side * A })), start = m.cb.map(b => b.slice()), square = b => m.total(c => b(0, c) ** 2 + b(1, c) ** 2 + b(2, c) ** 2);
+        run(m, 4);
+        return Math.sqrt(square((q, c) => m.cb[q][c] - start[q][c]) / square((q, c) => start[q][c]));
+    });
+    const pressed = [16, 32].map(n => { const side = 0.6 * k, m = run(tied(n, side, 1, ideal(), undefined, A => ({ rho: 1, p: 0.2 + 0.5 * (k * k - side * side) * A * A })), 1); let v = 0; for (let j = 0; j < n - 4; j++) for (let i = 0; i < n; i++) v = Math.max(v, Math.hypot(m.value(m.vel[0], i, j), m.value(m.vel[1], i, j))); return v; });
+    const box = mhd({ cells: [16], extent: [1], boundary: ['linetied'] }), wave = () => box.total(c => 0.5 * box.rho[c] * box.vel[2][c] ** 2 + 0.5 * box.B[2][c] ** 2), all = () => [box.total(c => box.rho[c]), box.total(c => box.en[c])];
+    box.set(x => ({ rho: 1, p: 1, bx: 1, vz: 0.01 * Math.sin(Math.PI * x) }));
+    const [mass, energy] = all(), first = wave();
+    run(box, 100);
+    console.log(`  the tied wall: the field of a sheared arcade at rest for four Alfvén times is off by ${sheared.map(v => (100 * v).toFixed(3)).join('% and ')}% on 24 and 48 cells (order ${Math.log2(sheared[0] / sheared[1]).toFixed(1)}), one held by pressure moves at ${pressed.map(v => v.toExponential(1)).join(' and ')} on 16² and 32²; between two walls, 16 cells, an Alfvén wave keeps ${(100 * wave() / first).toFixed(0)}% of its energy after 50 periods, the box its mass to ${Math.abs(all()[0] / mass - 1).toExponential(0)} and its energy to ${(Math.abs(all()[1] - energy) / first).toExponential(0)} of the wave's`);
+}
+
 // what the eruption in 3D asks of the core (before stage 5g). Axes of unequal cells: an Alfvén wave at 30° over cells that differ
 // threefold in width must come back with an error falling as h², and an atmosphere of 8 scale heights on cells that grow fifteenfold
 // stay at rest; ghosts under a cell too cold for its weight must still be matter. A steady potential field split off: plasma at rest in an arcade that falls by e over 4.4 cells, β down to 10⁻⁴, must
@@ -795,4 +817,18 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     let lo = 1, hi = 1.6;
     for (let q = 0; q < 40; q++) { const mid = (lo + hi) / 2; if (curl(rope.potential, 0, 0, mid)[0] > 0) lo = mid; else hi = mid; }
     console.log(`  the rope of Titov & Démoulin: K and E of 1/2 off by ${Math.max(Math.abs(K - 1.8540746773013719), Math.abs(E - 1.3506438810476755)).toExponential(1)}; the charges' and the line's field off the curl of their potential by ${apart.toExponential(1)}; its magnetic axis at ${lo.toFixed(3)} of the apex`);
+    // a thin rope, a/R = 0.05, its edge a step of the current and smooth, J ∝ (1 − r²/a²)²: the current within half its radius, by the
+    // way of its field around it, is 1 − (3/4)^(p + 1) of the whole; the push along R on a slice of the ring, ∫ (J × B)_ρ ρ dA, is none
+    // of I B_ep R, for the current is the one that balances the ring; and on its axis the field is that beside it, though that of a line
+    // without width is infinite there
+    const thin = [0, 2].map(smooth => {
+        const a = 0.05, rope = titovDemoulin({ R: 1, a, d: 0, L: 1, smooth }), B = (x, z) => curl(rope.potential, x, 0, z), n = 48, turn = (r, f) => { let sum = 0; for (let q = 0; q < n; q++) { const t = 2 * Math.PI * (q + 0.5) / n; sum += f(r * Math.cos(t), 1 + r * Math.sin(t), Math.cos(t), Math.sin(t)); } return sum * 2 * Math.PI * r / n; };
+        const within = turn(a / 2, (x, z, cos, sin) => { const b = B(x, z); return b[0] * sin - b[2] * cos; }) / rope.current;
+        // by the stress on the edge of the slice, ρ T_ρr, less that on its two sides, across which the field along the ring passes: ∫ (B² / 2 − B_y²) dA
+        let side = 0; const rings = 24; for (let q = 0; q < rings; q++) { const r = 1.2 * a * (q + 0.5) / rings; side += turn(r, (x, z) => { const b = B(x, z); return b[1] * b[1] - 0.5 * (b[0] ** 2 + b[1] ** 2 + b[2] ** 2); }) * 1.2 * a / rings; }
+        const push = turn(1.2 * a, (x, z, cos, sin) => { const b = B(x, z), out = b[0] * cos + b[2] * sin; return z * (b[2] * out - 0.5 * (b[0] ** 2 + b[1] ** 2 + b[2] ** 2) * sin); }) - side;
+        const [low, on, high] = [-1e-3, 0, 1e-3].map(up => Math.hypot(...B(0, 1 + up)));
+        return { within: Math.abs(within), push: push / rope.current, beside: Math.abs(2 * on / (low + high) - 1) };
+    });
+    console.log(`  a thin one, its edge a step and smooth: within half its radius ${thin.map(v => v.within.toFixed(4)).join(' and ')} of the current (${thin.map((_, q) => (1 - 0.75 ** (2 * q + 1)).toFixed(4)).join(' and ')}); a push on a slice of the ring of ${thin.map(v => v.push.toExponential(1)).join(' and ')} of I B_ep R (none in balance); the field on the axis that beside it to ${thin.map(v => v.beside.toExponential(0)).join(' and ')}`);
 }

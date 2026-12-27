@@ -10,7 +10,7 @@ memory, while other simulations held seven of the cores.
 | `npm run star` | the page of the star: `runs/<start>-star/report.html` | under a second |
 | `npm run spin` | 217 frames of the turning Sun with fixed spots, 54 days (2 rotations) | 11 s |
 | `npm run video -- runs/<start>-spin` | the frames into `video.mp4` with ffmpeg (two threads) | a few seconds |
-| `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, twist and chirality, the shear of the flows), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above, flows meeting in one cold cell, the heat of plasma in a strong field, what the grid takes from flux ropes, the edge of a rope, clumps far denser than what they fly through) | ~20 min (with other runs on the machine) |
+| `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, twist and chirality, the shear of the flows), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above, flows meeting in one cold cell, the heat of plasma in a strong field, what the grid takes from flux ropes, the edge of a rope, arcades and waves at a wall that the field is tied to, the balance of ropes with a sharp and a smooth edge, clumps far denser than what they fly through) | ~20 min (with other runs on the machine) |
 | `npm run checks:gpu` | the MHD core on the GPU against the JS core: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 stages of conduction, resistivity, GEM on 128 × 64, reconnection at a fixed spot of resistivity, a small flare, one by the anomalous resistivity alone, one with that of thin sheets on columns that widen, TRAC along a column, an open top, a small prominence, flows meeting in one cold cell, the heat of plasma in a strong field, dense clumps, the floors at work, a 3D box with all of the physics, two runs repeated to the last bit | ~10 min (with other runs on the machine; Orszag–Tang: 1–2 s on the GPU, 80–120 s in JS) |
 | `npm run surface` | 33 years of the surface (one cycle of spin-up and two reported) with both videos | 4.5 min |
 | the same without videos (`"video": null`) on a 128 × 256 grid | for trying parameters | 25 s |
@@ -31,7 +31,7 @@ memory, while other simulations held seven of the cores.
 | `node src/prominence2d-report.js runs/<start>-prominence2d` | the page and the video of a prominence run again from its files | under a minute |
 | `npm run trac-line -- --cells 39 --workers 1` | the check of TRAC: the field line of the prominence's arcade through 20 Mm in 1D on cells of 39 km, with and without TRAC, one after the other | 9 min (4.5 min a run) |
 | `npm run trac-line` | the same on 39, 20, 10 and 5 km (`tracLine` in config.json) | a run on n km takes ~(39/n)² × 4.5 min on a core: ~5.5 h on 5 km |
-| `npm run rope` | when a flux rope lets go: the threshold of one rope of `rope` in config.json by halves, five ropes on 0.5 million cells one after another on the GPU, then the page | 32 min on the integrated GPU beside other runs (2.5–8 min a rope, 130 ms a step) |
+| `npm run rope` | when a flux rope lets go: the threshold of one rope of `rope` in config.json by halves, five ropes on 0.5 million cells one after another on the GPU, then the page | 29 min on the integrated GPU (2–12 min a rope, 117 ms a step) |
 | `node src/rope-report.js runs/<start>-rope` | the page of these ropes again from its files | under a second |
 | `npm run eruption` | the eruption of a flux rope in 3D on the GPU (`eruption` in config.json, 74 × 82 × 84 cells of 3 Mm): 30 s of settling under friction and 10 minutes of the eruption; the measures, the lines of the field and the density and temperature of the box every 10 s, the state every 100 s, then the page and the video | 73 min on the integrated GPU with nothing else on it, the page and the video included (17 600 steps of 14 stages of conduction on average) |
 | `npm run eruption -- --resume runs/<start>-eruption [--until s] [--every s]` | an eruption carried on from its last snapshot | |
@@ -126,10 +126,12 @@ the cases of the readme with `"within": 0.0125`), 3000–11 900 steps in 1.5–1
 of 30 RKL2 stages on average in 2.9 hours (by lines 55 000 steps of 16, 57 minutes); the same on 98 × 112 × 107 (`"rope": 2,
 "low": 0.4`) 19 minutes, on the default 74 × 82 × 84 7 minutes, 11 with its page and video. By the conduction mended on 26
 December 2026 and with little else on the card the first took 52 minutes (33 700 steps of 31 stages), the second 7.4 and variants
-of the default 3; with their pages and videos all four took an hour of the card, $0.91. Copy back the run's directory: `state.bin`
-(260 MB) and `state.json`, `frames/` (190 MB), `ends/`, the small files; the page and the video can be drawn afterwards on the
-laptop, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs started in the same second
-share a directory, so start them a few seconds apart.
+of the default 3; with their pages and videos all four took an hour of the card, $0.91. With the tied wall mended on 27 December
+2026 42 ropes, 38 on 2.3 million cells and the others on 1.2 million, each followed for up to 160 Alfvén times, and beside them
+the eruption, the flare and the prominence of config.json took an hour and a half, up to ten runs at a time, $1.35. Copy back the
+run's directory: `state.bin` (260 MB) and `state.json`, `frames/` (190 MB), `ends/`, the small files; the page and the video can
+be drawn afterwards on the laptop, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs
+started in the same second share a directory, so start them a few seconds apart.
 
 ## On a rented CPU machine
 

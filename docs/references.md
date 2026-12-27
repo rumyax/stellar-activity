@@ -2,20 +2,21 @@
 
 Works on modeling stellar activity to check the model against as it grows, stage by stage: what each one models and what it gives
 to compare with. Collected on 2026-12-23, the works on the scheme of the core and on the rate of reconnection on 2026-12-25, those
-on resistivity and on the rates observed in flares on 2026-12-26. Every entry was found on arXiv or in Crossref, its title,
-authors and link checked there; the numbers come from the abstracts (from the whole paper for Zhou et al. 2021, Johnston et al.
-2021, Chen, Kliem & Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010, Török et al. 2004, Martí 2015, Rembiasz et al. 2017 and
-the works of 2026-12-26 but Otto 2001, in part for Kazachenko et al. 2017, Shiota et al. 2005 and Chen et al. 2020), so read a
-paper before leaning on it, and tune nothing to it: a mismatch is to be explained, on either side. Five have no abstract in those
-databases and are described from general knowledge and later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et
-al. (2010), Mikić et al. (2018), Cheung et al. (2019). The works the model is built on (Leighton 1964, van Ballegooijen et al.
-2000 and the like) are cited where they are used and not repeated here, but for those on the scheme of the core.
+on resistivity and on the rates observed in flares on 2026-12-26, those on ropes at rest and on tied walls on 2026-12-27. Every
+entry was found on arXiv or in Crossref, its title, authors and link checked there; the numbers come from the abstracts (from the
+whole paper for Zhou et al. 2021, Johnston et al. 2021, Chen, Kliem & Liu 2026, Emslie et al. 2012, Vourlidas et al. 2010, Török
+et al. 2004, Martí 2015, Rembiasz et al. 2017 and the works of 2026-12-26 but Otto 2001, in part for those of 2026-12-27,
+Kazachenko et al. 2017, Shiota et al. 2005 and Chen et al. 2020), so read a paper before leaning on it, and tune nothing to it: a
+mismatch is to be explained, on either side. Five have no abstract in those databases and are described from general knowledge and
+later papers: Schrijver & Title (2001), Mackay et al. (2004), Aulanier et al. (2010), Mikić et al. (2018), Cheung et al. (2019).
+The works the model is built on (Leighton 1964, van Ballegooijen et al. 2000 and the like) are cited where they are used and not
+repeated here, but for those on the scheme of the core.
 
 ★ marks what to check first. "In the docs" tells whether the readme or these pages use the work already.
 
 ## Where the model stands against them
 
-As of 2026-12-26, with the numbers of the [readme](../readme.md):
+As of 2026-12-27, with the numbers of the [readme](../readme.md):
 
 | Quantity | Model | Literature | What follows |
 |---|---|---|---|
@@ -26,8 +27,8 @@ As of 2026-12-26, with the numbers of the [readme](../readme.md):
 | Vorticity of the supergranules | 5·10⁻⁶ s⁻¹ at 30° (10⁻⁵ sin λ) | 2.5·10⁻⁶ gives the observed shares, at least 5·10⁻⁶ the rule at every latitude (Mackay et al. 2018) | consistent; weaker than theirs below 30° |
 | Eruptions | 15–59 in five years, counted as bursts of power | 1561 erupting flux ropes from June 1996 to February 2014, about 7 a month, and still fewer than the ejections observed (Lowder & Yeates 2017) | several times fewer, but the counts differ in kind: count flux ropes too |
 | Condensation in the arcade of Xia et al. (2012) | 72 min with TRAC on 39–156 km cells, 113 min without on 39 km | their 84 min, without TRAC; two of its three authors later wrote that those runs under-evaporated (Zhou et al. 2021) | the onset and the evaporated density settled by the check of TRAC; the mass to ~5% on one line, in the plane by the grids with TRAC agreeing |
-| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.35–1.375, a thick one 1.275–1.29 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | within 3% without a field along the rope; with one the grid lets go what ideal MHD holds, for a sheet two cells thick reconnects by itself: such ropes need finer cells there |
-| Ropes that are held | sink by 0.2 of their height within 22–52 Alfvén times, the later the finer the cells | stand for hundreds (Chen, Kliem & Liu 2026) | the grid's doing, most likely in the thin sheets at the edge of the rope and under it: before a rope may wait long for its eruption |
+| Threshold of the torus instability, the spots' distance in heights of the rope | thin ropes 1.39–1.44, a thick one 1.33–1.34 once settled; over 0.75 with a strong field along the rope | 1.36–1.41, 1.26–1.27; 0.572–0.576 (Chen, Kliem & Liu 2026) | the thin ones within 2%; the thick one 5% beyond their threshold, about 8% over the same 80 Alfvén times: why is open, for with a smooth edge it has not been run; with a field along the rope the grid lets go what ideal MHD holds, for a sheet two cells thick reconnects by itself: such ropes need finer cells there |
+| Ropes that are held | with the spots at 1.8 of their height and a smooth edge they stand for 160 Alfvén times on cells of 1/24 and 1/32, creeping up by about 10⁻⁴ of it in each; with the step of current of the formulas they are 0.2 lower after 73–99 | a thick rope of the formulas on cells of 1/50 stays for hundreds of Alfvén times: at L = 1.30 it sinks by 1.5·10⁻⁴ in each, at 1.27 it creeps up, by 0.5·10⁻⁴ at first (Chen, Kliem & Liu 2026, read off their Fig. 4) | the grid wears the sharp edge down, where their scheme leaves the field of a plasma at rest as it is; before the tied wall was mended (2026-12-27) the lines slipped at their feet as well |
 | The ejecta of the eruption | 3.0·10¹⁵ g, 7.5·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 (Vourlidas et al. 2010) | an ejection of the stronger kind |
 | Its peak acceleration | 19.6 km s⁻² over 20 s, 10.9 over 150 s | 0.02–6.8 km s⁻² (Bein et al. 2011) | over the edge: the rope starts far inside the unstable range, low, and between nothing but its own two spots, and the less the grid holds it back the harder (11.7 and 7.0 by the older scheme) |
 | Its reconnected flux against its class | 4.5·10²¹ Mx, both signs, for a C1.7 | (5.4–21)·10²⁰ Mx in the flares from C1 up (Kazachenko et al. 2017) | some thirty times too weak in X-rays for its flux: it reconnects at 55 G, theirs at 410–680; at twice the field only twice |
@@ -141,6 +142,9 @@ As of 2026-12-26, with the numbers of the [readme](../readme.md):
 | Török & Kliem (2005), *Confined and ejective eruptions of kink-unstable flux ropes*, [arXiv:astro-ph/0507662](https://arxiv.org/abs/astro-ph/0507662) | the same rope kinks and stops, or flies off, as the field above falls slowly or fast | both outcomes from one rope | — |
 | Kliem & Török (2006), *Torus instability*, [arXiv:physics/0605217](https://arxiv.org/abs/physics/0605217), and Démoulin & Aulanier (2010), [arXiv:1006.1785](https://arxiv.org/abs/1006.1785) | the theory of the threshold, and why loss of equilibrium is the same thing | the growth of our eruption at its start | — |
 | Aulanier, Török, Démoulin & DeLuca (2010), *Formation of torus-unstable flux ropes and electric currents in erupting sigmoids*, [doi:10.1088/0004-637X/708/1/314](https://doi.org/10.1088/0004-637X/708/1/314) | a rope built by flux cancellation until it becomes torus unstable | a start that builds its own rope | — |
+| ★ Valori, Kliem, Török & Titov (2010), *Testing magnetofrictional extrapolation with the Titov-Démoulin model of solar active regions*, [arXiv:1005.0254](https://arxiv.org/abs/1005.0254) | the rope of Titov & Démoulin with a parabolic current in place of the even one, whose gradients at the edge are too steep to be real | the smooth edge of our ropes | yes |
+| Kliem, Su, van Ballegooijen & DeLuca (2013), *Magnetohydrodynamic modeling of the solar eruption on 2010 April 8*, [arXiv:1304.6981](https://arxiv.org/abs/1304.6981) | the scheme of Chen, Kliem & Liu at work on ropes at rest: only the velocity and the density are smoothed, the field not at all, to keep any drift of its balance small; even so a rope near its threshold rises slowly from 100 to nearly 400 Alfvén times, whether by settling or by diffusion they leave open | how long a held rope may stand | — |
+| Sieyra et al. (2026), *Formation and rising phase of a flux rope through data-constrained simulations*, [arXiv:2603.13921](https://arxiv.org/abs/2603.13921) | a photosphere the lines are tied to: beyond it the density even, the vertical velocity turned over, the rest with the field carried on by a straight line | the tied wall of the core | yes |
 | Titov et al. (2018), *Regularized Biot–Savart laws for modeling magnetic flux ropes*, [arXiv:1712.06708](https://arxiv.org/abs/1712.06708) | a rope along an axis of any shape in a given field | putting ropes into the corona of stage 3 | — |
 | Jiang et al. (2021), *A fundamental mechanism of solar eruption initiation*, [arXiv:2107.08204](https://arxiv.org/abs/2107.08204) | a sheared bipole erupts by reconnection alone, no rope beforehand | the other way to start 5g | — |
 | Liu et al. (2026), *Effects of the background magnetic field on flux rope eruptions*, [arXiv:2606.19546](https://arxiv.org/abs/2606.19546) | one region under three backgrounds: two ejections and a confined flare | the same choice of backgrounds | — |
