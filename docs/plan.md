@@ -31,7 +31,7 @@ a 1D stellar model: a profile (R, L, Teff, g, the convective envelope, ρ, T, P,
 [2] potential field (PFSS) → [3] magnetofriction, 3D: a corona with currents, flux ropes, filament channels, eruptions
   ▼   field lines with dips
 [4] 1D hydrodynamics along hundreds of field lines → prominences that condense by themselves, coronal rain
-  ▼   initial states
+  ▼   initial states (not yet: the boxes start from formulas, docs/limits.md)
 [5] local MHD (a box): flares, eruptions, a prominence in 3D        [6] global coronal MHD (GPU)
   ▼
 views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML reports
@@ -116,8 +116,8 @@ Each stage ends with a report checked against observations or the literature.
    diffusion, decay into the interior) with bipoles emerging in the butterfly wings by Joy's and Hale's laws; spots and faculae in
    the views, magnetograms, synoptic maps, butterfly diagrams, videos. With the emergence scaled to the observed polar fields, the
    reversals fall within −0.5…+1.9 years of the maxima, the polar caps hold 4–6.5 G at the minima, the axial dipole 1.7–3.4 G,
-   sunspots cover 1600–2100 MSH at the maxima; the unsigned flux is 1.5–2 times the observed. η = 500 km²/s and a decay over 10
-   years were needed (the readme tells why).
+   sunspots cover 1600–2100 MSH of the whole star at the maxima; the unsigned flux is 1.2–1.4 times that of cycle 24 on maps as
+   smooth. η = 500 km²/s and a decay over 10 years were needed (the readme tells why).
 2. **The potential corona** (done 2026-12-20). PFSS with the source surface at 2.5 R on the grid of the magnetofrictional models
    (uniform in ln r, cos θ, φ), solved exactly by discrete harmonics; field-line tracing, coronal holes, the current sheet;
    synthetic EUV and X-ray images from loops by the RTV scaling laws (Rosner, Tucker & Vaiana 1978). The current sheet tilts by

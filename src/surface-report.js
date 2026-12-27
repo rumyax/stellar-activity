@@ -86,8 +86,8 @@ export const surfaceReport = ({ config, star, history, butterfly, emerged, snaps
     const observed = `<table><thead><tr><th class="text">The observed Sun</th><th class="text">Value</th></tr></thead><tbody>${[
         ['Polar fields reverse', 'near the maximum, within about a year or two after it'],
         ['Mean field poleward of ~60° at a minimum', 'several G (Jiang et al. 2014)'],
-        ['Monthly mean sunspot area at the maxima of cycles 19–24', '~1000–4000 MSH'],
-        ['Total unsigned flux, maximum (all scales)', '~2–4 × 10²³ Mx; this model leaves out the small-scale and ephemeral flux']
+        ['Monthly mean sunspot area at the maxima of cycles 19–24', '~1000–4000 MSH on the side seen; the model\'s is summed over the whole star'],
+        ['Total unsigned flux at the maximum of cycle 24', '4.0 × 10²³ Mx on maps as smooth as these (Yeates 2020), 7.9 × 10²³ on pixels of 0.6° (Yoshida et al. 2026): this model leaves out the small scales']
     ].map(([a, b]) => `<tr><td class="text">${escape(a)}</td><td class="text">${escape(b)}</td></tr>`).join('')}</tbody></table>`;
 
     // the snapshots
