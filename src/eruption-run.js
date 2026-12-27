@@ -79,7 +79,7 @@ const endsNow = () => {
 };
 // a frame: a header (JSON: the time, the ranges of the bytes, the lines' kinds and lengths), then deflated the bytes of log n and
 // log T and the points of the lines
-const ranges = { n: [6.5, 14], T: [3.8, 8] }, name = seconds => String(Math.round((seconds + (cfg.calm?.seconds ?? 0)) * 10)).padStart(6, '0'); // (tenths of seconds from the start of the settling)
+const ranges = { n: [6.5, 14], T: [3.8, 8.5] }, name = seconds => String(Math.round((seconds + (cfg.calm?.seconds ?? 0)) * 10)).padStart(6, '0'); // (tenths of seconds from the start of the settling)
 const frame = seconds => {
     const cube = Buffer.alloc(2 * nx * ny * nz), code = (v, [lo, hi]) => Math.max(0, Math.min(255, Math.round(255 * (Math.log10(v) - lo) / (hi - lo))));
     for (let k = 0, q = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++, q++) { const c = m.at(gx + i, gy + j, gz + k); cube[q] = code(m.rho[c] * u.n0, ranges.n); cube[nx * ny * nz + q] = code(m.pr[c] / m.rho[c] * u.temperature, ranges.T); }

@@ -211,16 +211,17 @@ Each stage ends with a report checked against observations or the literature.
    4090 (7.3 hours, $6.53; done 2026-12-26) the ropes, the eruption and the flare then ran again. The ropes let go within 3% of
    where those of Chen et al. do. The eruption changes little from 2 to 1 Mm: the plasma from the top of the rope rises at
    1580–1600 km/s, the mass thrown out (3.1·10¹⁵ g), its energy (9.0·10³⁰ erg) and the reconnected flux change by up to 8%, the
-   soft X-rays by a third (C1.2; on 3 Mm the conduction mended since makes them 2.4 times brighter). The flare reconnects at
-   0.05–0.06 B₀v_A on 512², 1024² and 2048² alike, once its open top stands at 300 Mm and not at 100, where it had made the
-   flux reconnect 20–30% faster; but it was the grid that reconnected. On 1024² the flare also brought one more flaw of the
-   core to light, mended in both cores: a thin cell that drained through its faces until it was empty
-   ([architecture.md](architecture.md)). Then (done 2026-12-26) the reconnection was handed to a resistivity that sets in where
-   the sheet has thinned to a few cells (`resistivity.js`), after Yokoyama & Shibata (2001). It reconnects all of the flux, at
-   0.055–0.062 B₀v_A whether the sheet is held at 0.8 or at 0.4 Mm, on columns of 195 or 98 km; without conduction it is a
-   third slower for the first half minute and then nearly as fast (0.053). On the way conduction turned out to lag in the hot
-   plasma along the field lines: its one super step of the second order left half of what it should have evened out within a
-   step, and two of the first order now leave a twentieth, at the same cost ([architecture.md](architecture.md)).
+   soft X-rays by a third (C1.2). The flare reconnects at 0.05–0.06 B₀v_A on 512², 1024² and 2048² alike, once its open top
+   stands at 300 Mm and not at 100, where it had made the flux reconnect 20–30% faster; but it was the grid that reconnected.
+   On 1024² the flare also brought one more flaw of the core to light, mended in both cores: a thin cell that drained through
+   its faces until it was empty ([architecture.md](architecture.md)). Then (done 2026-12-26) the reconnection was handed to a
+   resistivity that sets in where the sheet has thinned to a few cells (`resistivity.js`), after Yokoyama & Shibata (2001). It
+   reconnects all of the flux, at 0.055–0.062 B₀v_A whether the sheet is held at 0.8 or at 0.4 Mm, on columns of 195 or 98 km;
+   without conduction it is a third slower for the first half minute and then nearly as fast (0.053). On the way conduction
+   turned out to lag in the hot plasma along the field lines: its one super step of the second order left half of what it
+   should have evened out within a step, and two of the first order now leave a twentieth, at the same cost. And where the flux
+   saturates it had strayed from the field: run again without that (a rented RTX 4090, an hour, $0.91) the eruption keeps its
+   course, but the flare under it is 1.4 to 3 times brighter, C1.7 on 1 Mm ([architecture.md](architecture.md)).
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

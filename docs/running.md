@@ -33,7 +33,7 @@ memory, while other simulations held seven of the cores.
 | `npm run trac-line` | the same on 39, 20, 10 and 5 km (`tracLine` in config.json) | a run on n km takes ~(39/n)² × 4.5 min on a core: ~5.5 h on 5 km |
 | `npm run rope` | when a flux rope lets go: the threshold of one rope of `rope` in config.json by halves, five ropes on 0.5 million cells one after another on the GPU, then the page | 32 min on the integrated GPU beside other runs (2.5–8 min a rope, 130 ms a step) |
 | `node src/rope-report.js runs/<start>-rope` | the page of these ropes again from its files | under a second |
-| `npm run eruption` | the eruption of a flux rope in 3D on the GPU (`eruption` in config.json, 74 × 82 × 84 cells of 3 Mm): 30 s of settling under friction and 10 minutes of the eruption; the measures, the lines of the field and the density and temperature of the box every 10 s, the state every 100 s, then the page and the video | 69 min on the integrated GPU with nothing else on it, the page and the video included (17 600 steps of 14 stages of conduction on average) |
+| `npm run eruption` | the eruption of a flux rope in 3D on the GPU (`eruption` in config.json, 74 × 82 × 84 cells of 3 Mm): 30 s of settling under friction and 10 minutes of the eruption; the measures, the lines of the field and the density and temperature of the box every 10 s, the state every 100 s, then the page and the video | 73 min on the integrated GPU with nothing else on it, the page and the video included (17 600 steps of 14 stages of conduction on average) |
 | `npm run eruption -- --resume runs/<start>-eruption [--until s] [--every s]` | an eruption carried on from its last snapshot | |
 | `node src/eruption-report.js runs/<start>-eruption` | the page and the video of an eruption again from its files | a few minutes |
 | `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
@@ -124,7 +124,9 @@ The ropes and the eruption of stage 5g, beside up to six other runs: 31 ropes wi
 the cases of the readme with `"within": 0.0125`), 3000–11 900 steps in 1.5–10 minutes each; the eruption on 186 × 212 × 187 cells
 (`"cells": { "rope": 1, "low": 0.3, "wide": 50, "long": 65, "high": 110, "deep": 5, "growth": 0.05 }` in `eruption`), 33 000 steps
 of 30 RKL2 stages on average in 2.9 hours (by lines 55 000 steps of 16, 57 minutes); the same on 98 × 112 × 107 (`"rope": 2,
-"low": 0.4`) 19 minutes, on the default 74 × 82 × 84 7 minutes with its page and video. Copy back the run's directory: `state.bin`
+"low": 0.4`) 19 minutes, on the default 74 × 82 × 84 7 minutes, 11 with its page and video. By the conduction mended on 26
+December 2026 and with little else on the card the first took 52 minutes (33 700 steps of 31 stages), the second 7.4 and variants
+of the default 3; with their pages and videos all four took an hour of the card, $0.91. Copy back the run's directory: `state.bin`
 (260 MB) and `state.json`, `frames/` (190 MB), `ends/`, the small files; the page and the video can be drawn afterwards on the
 laptop, `node src/eruption-report.js runs/<start>-eruption` (under 20 minutes for this grid). Two runs started in the same second
 share a directory, so start them a few seconds apart.

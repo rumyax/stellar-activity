@@ -19,7 +19,7 @@ gravity, radiation, conduction and resistivity, a pluggable equation of state) p
 challenge. It runs the 2.5D standard flare with TRAC, reconnected by a resistivity that sets in where the sheet has thinned to a
 few cells (a C7 flare at 0.055–0.062 of B₀v_A, its soft X-rays as hot as those of Ruan et al. 2020), and by the grid alone on up
 to 2048² cells; the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on
-1536 × 1024; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.1·10¹⁵ g whose top rises at 1600 km/s,
+1536 × 1024; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s,
 with a weak C flare under it. The global dynamic corona (stage 6) comes next.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
@@ -521,10 +521,10 @@ stage will run on — in units with p_B = B²/2:
   losses of stage 4 and a heating (uniform, by height or a map over the cells, with a second map from a time on and a share of the
   losses kept per cell), implicitly in each cell; fully ionized hydrogen with or without helium; Spitzer conduction along the
   field with the transverse gradients limited (Sharma & Hammett 2007) and the flux saturated, by two RKL1 super steps a step
-  (Meyer, Balsara & Aslam 2014; one RKL2 step until 26 December 2026, by which most runs of the prominence and the eruption and
-  the flares by the grid alone below were made: what that changes is told in docs/architecture.md), with TRAC along the lines of
-  the field in 1D and 2D and cell by cell in 3D (Johnston et al. 2021); resistivity, uniform or per cell (a trigger, and one that
-  a strong current switches on).
+  (Meyer, Balsara & Aslam 2014; one RKL2 step until 26 December 2026, by which the finer runs of the prominence, the flares by the
+  grid alone and the eruption by lines below were made: what that changes is told in docs/architecture.md), with TRAC along the
+  lines of the field in 1D and 2D and cell by cell in 3D (Johnston et al. 2021); resistivity, uniform or per cell (a trigger, and
+  one that a strong current switches on).
 - Boundaries per axis, either end its own: periodic, outflow, a conducting wall, or the atmosphere continued in hydrostatic
   balance through a wall the plasma slips along, a photosphere it is tied to, or an open top.
 - Two cores: `mhd.js` in JS (double precision), the reference, and `mhd-gpu.js` in WGSL (single precision), written for each grid
@@ -985,71 +985,73 @@ let go, and nothing pushes it.
 
 ![The eruption of the flux rope on 1 Mm cells at 0, 210 and 290 s: its field lines over the magnetogram (top) and the light of the plasma (bottom)](docs/images/eruption.png)
 
-*The eruption at 0, 210 and 290 s, the axis of the rope at 44, 96 and 191 Mm, the plasma that began at its top at 45, 112 and 242
+*The eruption at 0, 210 and 290 s, the axis of the rope at 44, 96 and 190 Mm, the plasma that began at its top at 45, 112 and 239
 (by 290 s the upper part of the rope is out of the picture). Top: field lines from the same places of the photosphere, the core of
 the rope in orange, its inside in yellow, its outside in teal, the arcade over it in gray. Bottom: the light of the plasma from
 the same side, gold around 1.6 MK, blue around 11 MK, white where both are bright: a sigmoid with hooks about the feet of the
 rope, then the arcade that the reconnection leaves and, high above it, the dense core of the ejecta. The sheet between the two, at
-50–60 MK, is too hot for either color.*
+80 MK and more, is too hot for either color.*
 
-| | 1 Mm (7.4 million cells) | 2 Mm (1.2 million) | 3 Mm (0.5 million) | 3 Mm, the default, its conduction mended | 1 Mm, by lines | The Sun |
-|---|---|---|---|---|---|---|
-| The plasma that began at the top of the rope's axis, from 150 to 300 Mm | 1580 km/s | 1600 km/s | 1280 km/s | 1170 km/s | 1220 km/s | |
-| The axis itself (where the field across it turns) over the same way | 840 km/s | 850 km/s | 940 km/s | 880 km/s | 600 km/s | |
-| The acceleration of that plasma, at most over 20 s / over 150 s | 22.8 / 11.3 km/s² | 31.4 / 11.9 | 16.2 / 9.4 | 14.8 / 8.9 | 11.7 / 7.0 | peaks of 0.02–6.8 km/s² (Bein et al. 2011) |
-| Ejecta (rising faster than 100 km/s): mass, kinetic energy | 3.1·10¹⁵ g, 9.0·10³⁰ erg | 3.2·10¹⁵ g, 9.5·10³⁰ erg | 3.4·10¹⁵ g, 8.3·10³⁰ erg | 3.3·10¹⁵ g, 7.6·10³⁰ erg | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 either way (Vourlidas et al. 2010) |
-| Soft X-rays at their peak, the temperature by the ratio of the channels | C1.2 at 380 s, 9.0 MK | B8.7 at 370 s, 8.6 MK | C1.0 at 380 s, 9.2 MK | C2.4 at 430 s, 9.9 MK | C2.2 at 480–600 s, 8–9 MK | |
-| Free energy when let go; spent by 300 s; by the time that plasma reaches the top of the box | 8.0·10³¹ erg; 19%; 35% at 415 s | 8.0·10³¹ erg; 22%; 39% at 408 s | 7.9·10³¹ erg; 16%; 42% at 478 s | 7.9·10³¹ erg; 16%; 43% at 489 s | 8.0·10³¹ erg; 11%; 29% at 476 s | some 30% in large events (Emslie et al. 2012) |
-| Reconnected flux by 300 s, by 600 s, both signs together | 3.2, 4.6·10²¹ Mx | 3.4, 4.8·10²¹ | 2.9, 4.8·10²¹ | 2.9, 4.8·10²¹ | 2.2, 4.3·10²¹ | (5.4–21)·10²⁰ Mx in the middle three fifths of the flares from C1 up, 1.16·10²² in an X2.2 (Kazachenko et al. 2017) |
-| Spent in the first minute, when little moves yet | 0.16·10³⁰ erg | 0.46·10³⁰ | 1.05·10³⁰ | 1.06·10³⁰ | 0.35·10³⁰ | |
+| | 1 Mm (7.4 million cells) | 2 Mm (1.2 million) | 3 Mm (0.5 million), the default | 1 Mm, by lines | The Sun |
+|---|---|---|---|---|---|
+| The plasma that began at the top of the rope's axis, from 150 to 300 Mm | 1560 km/s | 1550 km/s | 1170 km/s | 1220 km/s | |
+| The axis itself (where the field across it turns) from 150 to 250 Mm | 950 km/s | 1020 km/s | 910 km/s | 760 km/s | |
+| The acceleration of that plasma, at most over 20 s / over 150 s | 19.6 / 10.9 km/s² | 24.0 / 11.1 | 14.8 / 8.9 | 11.7 / 7.0 | peaks of 0.02–6.8 km/s² (Bein et al. 2011) |
+| Ejecta (rising faster than 100 km/s): mass, kinetic energy | 3.0·10¹⁵ g, 7.5·10³⁰ erg | 3.0·10¹⁵ g, 8.7·10³⁰ erg | 3.3·10¹⁵ g, 7.6·10³⁰ erg | 3.9·10¹⁵ g, 6.7·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 either way (Vourlidas et al. 2010) |
+| Soft X-rays at their (first) peak, the temperature by the ratio of the channels | C1.7 at 380 s, 10.1 MK | C2.6 at 390 s, 9.6 MK | C2.4 at 430 s, 9.9 MK | C2.2 at 480–600 s, 8–9 MK | |
+| Free energy when let go; spent by 300 s; by the time that plasma reaches the top of the box | 8.0·10³¹ erg; 18%; 33% at 422 s | 8.0·10³¹ erg; 21%; 39% at 410 s | 7.9·10³¹ erg; 16%; 43% at 489 s | 8.0·10³¹ erg; 11%; 29% at 476 s | some 30% in large events (Emslie et al. 2012) |
+| Reconnected flux by 300 s, by 600 s, both signs together | 3.1, 4.5·10²¹ Mx | 3.5, 4.7·10²¹ | 2.9, 4.8·10²¹ | 2.2, 4.3·10²¹ | (5.4–21)·10²⁰ Mx in the middle three fifths of the flares from C1 up, 1.16·10²² in an X2.2 (Kazachenko et al. 2017) |
+| Spent in the first minute, when little moves yet | 0.16·10³⁰ erg | 0.46·10³⁰ | 1.06·10³⁰ | 0.35·10³⁰ | |
 
-- The conduction of the core was mended on 26 December 2026, after the runs on 1 and 2 Mm and those at other fields
-  ([docs/architecture.md](docs/architecture.md)). On 3 Mm the course of the eruption stays as it was, the mass of the ejecta and
-  the reconnected flux within 1%, their motion and the mean speed of that plasma 8–9% lower. But the flare under it shines 2.4
-  times brighter in soft X-rays, and at its brightest some 50 s later, for its plasma stays hotter: at 390 s 53 MK at the most
-  instead of 36. All of that is due to the saturated flux, which had run partly across the field and too strongly along it: a run
-  in which only the lag of the heat was mended has the X-rays of before within 3%. The X-rays of the other runs are most likely
-  too weak as well; by how much only new runs can tell.
-- From 2 to 1 Mm the eruption changes little: the mean speeds by 1%, the mass and the motion of the ejecta and the reconnected
-  flux by up to 8%, the energy that the field has spent by 300 s by 13%, the X-rays by a third, the hardest 20 seconds of the
-  start by a quarter. Several of these go up from 3 to 2 Mm and down again to 1, so only a finer run could show whether they have
-  converged. By lines the same plasma was 23% slower on 1 Mm, and its speed still rose by a tenth with each finer grid. What is
-  lost in the first minute, when the rope hardly moves, falls to a third from 2 to 1 Mm: most likely it is the edge of the rope,
-  which the formula makes sharper than any grid resolves.
+- From 2 to 1 Mm the eruption changes little: the mean speed of that plasma and the mass of the ejecta by 1%, the reconnected flux
+  by up to 11%, the kinetic energy of the ejecta and what the field has spent by 300 s by 13–15%, the hardest 20 seconds of the
+  start by almost a fifth, the X-rays by a third. Several of these go up from 3 to 2 Mm and down again to 1, so only a finer run
+  could show whether they have converged. By lines the same plasma was 22% slower on 1 Mm, and its speed still rose by a tenth
+  with each finer grid. What is lost in the first minute, when the rope hardly moves, falls to a third from 2 to 1 Mm: most likely
+  it is the edge of the rope, which the formula makes sharper than any grid resolves.
 - The run by lines on 1 Mm had another flaw: cells lost their heat to the scheme, and by 300 s 5·10¹⁴ g of cold gas (under 0.2 MK)
-  hung above 12 Mm. By quartics it is 1.5·10¹¹ g on 1 Mm, 8·10¹² on 2 Mm and 3·10¹³ on 3 Mm, where it lies over the outer flanks
-  of the spots and is still the scheme's doing (docs/limits.md).
+  hung above 12 Mm. By quartics it is 3·10¹¹ g on 1 Mm, 8·10¹² on 2 Mm and 3·10¹³ on 3 Mm, where it lies over the outer flanks of
+  the spots and is still the scheme's doing (docs/limits.md). Another 10¹² g on 1 Mm, at 10⁷ cm⁻³ inside the rope, is as cold by
+  right: it has the entropy of the corona it comes from and has only expanded.
 - The course is the one the standard picture gives an eruptive flare, here in three dimensions and from the rope's own
   instability. For two minutes it creeps up, its speed growing e-fold in 50 s (100 km/s at 72 s, 400 at 142), then it runs off,
-  1870 km/s at the most at 250 s. The plasma that began at the top runs ahead of the rope, whose axis rises half as fast. The
-  arcade over it is stretched; its legs come together under the rope in a vertical sheet and reconnect there: below, an arcade of
-  hot loops grows, above, the rope gets new turns. By 290 s the sheet is at 50–60 MK from 30 to 100 Mm; the law of Yokoyama &
-  Shibata (2001) gives 47 for 4·10⁸ cm⁻³, 40 Mm and the 46 G that the lines reconnected by then have on the photosphere (by lines
-  the sheet stood at 11–12, too cool for that law). What it throws out has the three parts of the ejections seen in coronagraphs,
-  a front of swept-up plasma (at 270 Mm by then, five times as dense as the corona before it), a dark cavity (the rope, at 10⁷
-  cm⁻³ and less) and a dense core over the sheet.
-- The books balance. By 300 s the field has spent 1.50·10³¹ erg, and the motion, the heat and the work against gravity together
-  have gained 1.46·10³¹, 3% less (5% on 2 Mm, 11% on 3 Mm); the motion takes a little more than half. Later a part leaves through
+  1830 km/s at the most at 260 s. The plasma that began at the top runs ahead of the rope, whose axis rises some three fifths as
+  fast and slows down beyond 250 Mm. The arcade over it is stretched; its legs come together under the rope in a vertical sheet
+  and reconnect there: below, an arcade of hot loops grows, above, the rope gets new turns. By 290 s the sheet is at 80 MK and
+  more from 30 to 100 Mm, at its hottest 144 (110 on 2 Mm and 72 on 3 Mm: the finer the cells, the hotter); the law of Yokoyama &
+  Shibata (2001) gives 47 for 4·10⁸ cm⁻³, 40 Mm and the 46 G that the lines reconnected by then have on the photosphere, with
+  Spitzer's heat flux, where here the flux saturates and lets less heat out. What it throws out has the three parts of the
+  ejections seen in coronagraphs, a front of swept-up plasma (at 270 Mm by then, five times as dense as the corona before it), a
+  dark cavity (the rope, at 10⁷ cm⁻³ and less) and a dense core over the sheet.
+- The books balance. By 300 s the field has spent 1.49·10³¹ erg, and the motion, the heat and the work against gravity together
+  have gained 1.44·10³¹, 3% less (5% on 2 Mm, 11% on 3 Mm); the motion takes a little more than half. Later a part leaves through
   the top and the sides and a part is radiated, which is not added up. After that plasma has reached the top of the box, the rope
-  slows down there, for it comes at a fifth to a third of the Alfvén speed in it; about half of what the field still loses goes
-  out through the walls, by the saved states; and the open sides draw gas in. So what is given for later times is not the
-  eruption's alone.
+  slows down there, for it comes at a fifth to a third of the Alfvén speed in it; by the states saved at the end a quarter (on 1
+  Mm) to a half (on 3 Mm) of what the field still loses goes out through the walls; and the open sides draw gas in. So what is
+  given for later times is not the eruption's alone. Why the X-rays on 1 Mm rise once more, from C1.4 at 450 s to C2.0 at 600, is
+  open: the sheet over the arcade heats up again, while on 2 and 3 Mm, in the same box, they only fall after their peak.
 - The field of the spots sets nearly everything. On 3 Mm cells, all else the same but the time of the settling and the largest
-  Alfvén speed, which go with the field, 10, 20 and 40 G at the rope give 560, 1280 and 2440 km/s between 150 and 300 Mm;
-  1.6·10³⁰, 8.3·10³⁰ and 3.5·10³¹ erg of motion in 2.7, 3.4 and 4.4·10¹⁵ g; and flares of A3.8, C1.0 and M3.6. The speed goes
-  about as the field, for the Alfvén speed sets the pace, the energy of the motion as its square or a little faster, the soft
-  X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et al. 2024).
+  Alfvén speed, which go with the field, 10, 20 and 40 G at the rope give 560, 1170 and 2170 km/s between 150 and 300 Mm;
+  1.5·10³⁰, 7.6·10³⁰ and 2.95·10³¹ erg of motion in 2.6, 3.3 and 4.4·10¹⁵ g; and flares of A6.6, C2.4 and M6.6 (this one still
+  rising as the run ends). The speed goes about as the field, for the Alfvén speed sets the pace, the energy of the motion as its
+  square or a little faster, the soft X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et
+  al. 2024).
 - Against the Sun the ejecta are of the stronger kind, twice as heavy as the mean and, by their energy, at the upper edge of the
   middle two thirds. The start is harder than that of any of the 95 ejections of Bein et al., who found it the harder the lower
-  and the more compact the source: 11.3 km/s² even over 150 s, against 6.8 at most; at 10 G it is 3.4. The rope here is let go far
+  and the more compact the source: 10.9 km/s² even over 150 s, against 6.8 at most; at 10 G it is 3.3. The rope here is let go far
   inside the unstable range, where on the Sun it would come up to the edge of it slowly.
 - The flare is weak for what reconnects. The flares from C1 up, nine in ten of them C flares, take (5.4–21)·10²⁰ Mx under their
   ribbons, both signs together, in the middle three fifths (Kazachenko et al. 2017, whose Table 3 prints 10²¹, against its own
-  areas, fields and shares); this one, a C1.2, takes 4.6·10²¹, two fifths of what their X2.2 took. What differs is the field: 55 G
+  areas, fields and shares); this one, a C1.7, takes 4.5·10²¹, two fifths of what their X2.2 took. What differs is the field: 55 G
   on average where the lines have reconnected here, 410–680 G under their ribbons. Their I ∝ Φ^1.5 drawn through that X2.2 would
-  make it some 40 times brighter. On 3 Mm it is 60 times (25 with the conduction mended), and with twice the field, M3.6 at twice
-  the flux, only 4 times. So it is an eruption of a quiet region's kind rather than of a group of spots. And two fifths of the
-  region's flux reconnects, against 1–5% on the Sun: nothing is there but the rope and the field right over it.
+  make it some 30 times brighter. On 3 Mm it is 25 times, and with twice the field, M6.6 at twice the flux, only twice. So it is
+  an eruption of a quiet region's kind rather than of a group of spots. And two fifths of the region's flux reconnects, against
+  1–5% on the Sun: nothing is there but the rope and the field right over it.
+- Until 26 December 2026 the saturated heat flux strayed from the field where that runs obliquely to the cells
+  ([docs/architecture.md](docs/architecture.md)): some of it ran across the field, and too much along it. By that conduction the
+  ropes rose alike and threw out the same mass within 4%, with 9–21% more energy of motion; but the plasma of the flares was
+  cooler and their soft X-rays 1.4 to 3 times weaker: C1.2, B8.7 and C1.0 on 1, 2 and 3 Mm. (The run by lines in the table still
+  has it.)
 - How long the rope settles matters on coarse cells. With the spots at 96 Mm, on 3 Mm cells by lines, a rope that settled for 60 s
   sank, for the balance it is in is unstable both ways and the grid wears the rope down (Török, Kliem & Titov 2004 saw such a rope
   sink by the errors of the grid, too, and rise after a small push). With the spots at 80 Mm and after 30 s it rises by itself, on
@@ -1100,8 +1102,8 @@ node src/eruption-report.js runs/<start>-eruption
 
 The default ropes, five of them on cells of 1/16 of their height, take 32 minutes on the laptop's integrated GPU beside other
 runs, the default eruption, 74 × 82 × 84 cells of 3 Mm, 69 by itself. The ropes of the table, on cells of 1/32, took 1.5–10
-minutes each on a rented RTX 4090, the eruption on 1 Mm cells (`cells` with `rope` 1, `low` 0.3, `growth` 0.05) 2.9 hours, with up
-to six other runs beside them (docs/running.md).
+minutes each on a rented RTX 4090, with up to six other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1, `low`
+0.3, `growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
 
 ## :books: Citing, license and support
 

@@ -511,11 +511,13 @@ RKL2: a sine that falls by half in two steps now ends 3% too low, where it was 1
 each by the part of it that the face sees, which turned a strongly saturated flux off a field oblique to the grid: a hot blob in a
 field at 10° stretched at 16°, now at 9.7° (`checks` again).
 
-The stages before, run again with it on their coarse grids: the prominence on 156 km cells is the same, with cold gas from 72 min
-on and its mass at 143 min within 0.3%. The eruption on 3 Mm keeps its course, the mass of the ejecta and the reconnected flux
-within 1% and its speeds within 9%; but the soft X-rays of the flare under it come out 2.4 times brighter, for its plasma stays
-hotter, at 390 s 53 MK at the most instead of 36. That is all due to the flux that no longer strays from the field: with the two
-halves of RKL1 but the old flux the X-rays are those of before within 3%.
+The stages before, run again with it: the prominence on 156 km cells is the same, with cold gas from 72 min on and its mass at 143
+min within 0.3%. The eruptions, whose flux saturates, keep their course: on 1, 2 and 3 Mm the mass of the ejecta comes out within
+4% and the mean speed of the plasma from the top of the rope within 9%, their energy of motion 8–18% lower. But the flares under
+them are 1.4, 3.0 and 2.4 times brighter in soft X-rays, for their plasma stays hotter. That is all due to the flux that no longer
+strays from the field: with the two halves of RKL1 but the old flux the X-rays on 3 Mm are those of before within 3%. And a small
+part of the thin gas inside the rope, which cools as it expands at the entropy of the corona that it comes from, stays cold for
+longer: on 1 Mm 10¹² g of it are still under 0.2 MK at 300 s, where none was left before.
 
 `resistivity` η (code units) acts after the step too: J = ∇×B on the edges from the faces, the faces moved by Stokes with E = ηJ, a
 field component at cell centers by −∇×(ηJ), the energy by −∇·(ηJ × B), the step kept within 0.45/(η Σ 1/h²). On the GPU these are
@@ -571,10 +573,10 @@ angles (`open.straight`) the plasmoid goes out. With the field copied but nothin
 on at the top, its field pressed to 117 G. Neither end lets out what rises slowly: of a flux rope in balance carried up at 0.3 of
 its Alfvén speed 64% of the energy of its field in the plane is still there after three times as long as it needs, with a straight
 field 86%; at its Alfvén speed it leaves whole through both, as does one twenty times denser than the gas around it. The rope of
-the eruption comes to its top, which copies the field, at 850–1000 km/s, where the Alfvén speed in it is 3000–5000. So it slows
-down there: a minute after its arrival, on 1 Mm, the plasma within 60 Mm of the middle rises at 770 km/s at 340 Mm and at 430 in
-the last cells. It goes on moving out, over 96–100% of the top at the end of the runs, but what they give for later than the
-arrival is not the eruption's alone.
+the eruption comes to its top, which copies the field, at 860–1050 km/s, where the Alfvén speed in it is 3000–5000. So it slows
+down there: some 50 s after its arrival, on 1 Mm, the plasma over the middle rises at 830 km/s at 340 Mm and at 420 in the last
+cell. It goes on moving out, over 85–100% of the top at the end of the runs, but what they give for later than the arrival is not
+the eruption's alone.
 
 And a top at 100 Mm is too near for the flare, whatever its kind. The jet from the X point reaches it at 60 s, the plasma it
 leaves behind draws more in from the sides, and the news comes down at the Alfvén speed: from 75 s on, when the X point stands
