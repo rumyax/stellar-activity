@@ -47,7 +47,7 @@ export const summarize = ({ lines }, reach = 10) => lines.map(line => {
         period: !threads.length && starts.length >= 2 ? (starts.at(-1) - starts[0]) / (starts.length - 1) : null, cycles: starts.length };
 });
 
-const median = list => { const s = [...list].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : NaN; };
+const median = list => { const s = [...list].sort((a, b) => a - b); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : NaN; };
 const range = list => list.length ? `${format(Math.min(...list))}–${format(Math.max(...list))}` : '—';
 const typical = (list, unit = '', scale = 1) => list.length ? `${format(median(list) / scale)}${unit} (${range(list.map(v => v / scale))})` : '—';
 

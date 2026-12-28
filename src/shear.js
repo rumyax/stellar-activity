@@ -76,19 +76,26 @@ export const add = ({ T, P }, dt, twistT, twistP) => {
     for (let n = 0; n < P.length; n++) twistP[n] += dt * P[n];
 };
 
-// Helicity condensation (Antiochos 2013). The vortical flows of the supergranules, turned by the Coriolis force (counterclockwise
-// seen from above in the north, clockwise in the south), twist the footpoints of every small flux element; reconnection between
-// neighbors cancels the twist inside unipolar regions and leaves it wherever B_r varies, so it gathers on the polarity inversion
-// lines, as the axial field of filament channels. Averaged over the cells (Mackay, DeVore & Antiochos 2014): ∂A_h/∂t = −∇(ζ B_r),
-// ζ = l² ω / 2 for cells of radius l and vorticity ω; a gradient, so B_r stays as it is, and ζ > 0 (counterclockwise) injects
-// negative helicity. It opposes the differential rotation, which shears every inversion line but a north–south one the other way.
-// The vorticity follows the Coriolis parameter, ω sin λ: counterclockwise in the north, clockwise in the south, none at the equator.
+// Helicity condensation (Antiochos 2013). The vortical flows of the supergranules, turned by the Coriolis force (where the flux gathers,
+// counterclockwise seen from above in the north, clockwise in the south), twist the footpoints of every small flux element; reconnection
+// between neighbors cancels the twist inside unipolar regions and leaves it wherever B_r varies, so it gathers on the polarity inversion
+// lines, as the axial field of filament channels. Averaged over the cells (Mackay, DeVore & Antiochos 2014): ∂A_h/∂t = −∇(ζ B_r), a
+// gradient, so B_r stays as it is, and ζ > 0 (counterclockwise) puts in a negative helicity, 2 ζ B_r² a unit of area. It opposes the
+// differential rotation, which shears every inversion line but a north–south one the other way.
 //
-// vorticity: ω (1/s) at the poles; cell: l (Mm)
-export const condensing = ({ ns, np, dp, sFace, dTheta }, { vorticity, cell }, R) => {
-    const zeta = (cell * 1e8) ** 2 * vorticity / 2 * 86400 / (R * R); // R²/day
+// So ζ is what the vortices put in: with the flux of a supergranule of radius R spread over the inner a of the vortex at its corner, which
+// turns at v(ρ), ζ = R² ∫₀ᵃ v ρ² dρ / a⁴. At 40° the flow into the corners turns at 12 m/s at most, 5 Mm from the middle (Langfellner,
+// Gizon & Birch 2015), which gives some 100 km²/s with R = 15 Mm, a = 8 Mm: a few tens if the flux lay about more evenly, over 200 if all of
+// it sat in the middle. The flow follows Ω(λ) sin λ from the equator to 60° at least, hence ζ = strength × Ω(λ) sin λ / Ω(0), some
+// 180 km²/s. Mackay et al. (2014, 2018) took 200–2000 km²/s, the same all over a hemisphere, for want of measurements. Where the mean
+// field is strong the supergranules fade: in plages the flows are half as fast and the flux spreads at 0.44 of its rate (Title et al.
+// 1992; Schrijver & Martin 1990), so ζ is taken over 1 + (B_r / strong)², with 110 G for 0.44 in a plage of 125 G on average
+//
+// strength: km²/s; strong: G (none: ζ is the same in any field); omega: the rotation at a latitude (star.js)
+export const condensing = ({ ns, np, dp, sFace, dTheta }, { strength, strong }, { omega }, R) => {
     const sinFace = Float64Array.from(sFace, s => Math.sqrt(Math.max(1 - s * s, 0)));
-    const profile = Float64Array.from(sFace, s => zeta * s); // ζ on the corner rows: s = cos θ = sin λ
+    const profile = Float64Array.from(sFace, s => strength * 1e10 * 86400 / (R * R) * s * omega(Math.asin(s)) / omega(0)); // ζ on the corner rows, R²/day: s = cos θ = sin λ
+    const twisted = (zeta, b) => zeta * b / (strong ? 1 + (b / strong) ** 2 : 1);
     const psi = new Float64Array((ns + 1) * np);
 
     // the rate for the photospheric B_r on the cells (ns × np, G): ζ B_r on the corners (B_r the mean of the four cells around, each
@@ -97,15 +104,15 @@ export const condensing = ({ ns, np, dp, sFace, dTheta }, { vorticity, cell }, R
         const T = new Float64Array(ns * np), P = new Float64Array((ns + 1) * np);
         let north = 0, south = 0;
         for (let k = 0; k < np; k++) { north += br[k]; south += br[(ns - 1) * np + k]; }
-        for (let k = 0; k < np; k++) { psi[k] = profile[0] * north / np; psi[ns * np + k] = profile[ns] * south / np; }
+        for (let k = 0; k < np; k++) { psi[k] = twisted(profile[0], north / np); psi[ns * np + k] = twisted(profile[ns], south / np); }
         for (let j = 1; j < ns; j++) for (let k = 0; k < np; k++) {
             const w = (k + np - 1) % np;
-            psi[j * np + k] = profile[j] * (br[(j - 1) * np + w] + br[(j - 1) * np + k] + br[j * np + w] + br[j * np + k]) / 4;
+            psi[j * np + k] = twisted(profile[j], (br[(j - 1) * np + w] + br[(j - 1) * np + k] + br[j * np + w] + br[j * np + k]) / 4);
         }
         for (let j = 0; j < ns; j++) for (let k = 0; k < np; k++) T[j * np + k] = -(psi[(j + 1) * np + k] - psi[j * np + k]) / dTheta[j];
         for (let j = 1; j < ns; j++) for (let k = 0; k < np; k++) P[j * np + k] = -(psi[j * np + (k + 1) % np] - psi[j * np + k]) / (sinFace[j] * dp);
         return { T, P };
     };
 
-    return { rate, zeta };
+    return { rate };
 };

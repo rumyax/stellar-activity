@@ -109,16 +109,20 @@ export const surface = ({ R, omega, frame }, { grid: [nTheta, nPhi], step, diffu
         across();
     };
 
-    // a bipolar region: two Gaussian patches of ± flux (Mx) a separation apart (radians), the line between them tilted by `tilt`
-    // from the east–west toward the equator, the leading one (the eastern) of the sign `leading`. Each patch is scaled on the grid
-    // to carry its flux exactly, so the region adds no net flux. Returns the middles of the two patches
-    const addRegion = ({ latitude, longitude, flux, separation: d, width, tilt, leading }) => {
-        const toward = latitude >= 0 ? -1 : 1, east = 0.5 * d * Math.cos(tilt), north = 0.5 * d * Math.sin(tilt) * toward;
-        const poles = [
-            { latitude: latitude + north, longitude: longitude + east / Math.cos(latitude), sign: leading },
-            { latitude: latitude - north, longitude: longitude - east / Math.cos(latitude), sign: -leading }
+    // a bipolar region: two Gaussian patches of ± flux (Mx; or of `patch`, if it is given) a separation apart (radians), the line between them tilted by `tilt`
+    // from the east–west toward the equator, the leading one (the western) of the sign `leading`. Each patch is scaled on the grid
+    // to carry its flux exactly, so the region adds no net flux. `share` times the region goes into the map (this field, or another
+    // of the same grid). Returns the middles of the two patches (`poles`)
+    const poles = ({ latitude, longitude, separation: d, tilt, leading }) => {
+        const toward = latitude >= 0 ? -1 : 1, ahead = 0.5 * d * Math.cos(tilt), north = 0.5 * d * Math.sin(tilt) * toward;
+        return [
+            { latitude: latitude + north, longitude: longitude + ahead / Math.cos(latitude), sign: leading },
+            { latitude: latitude - north, longitude: longitude - ahead / Math.cos(latitude), sign: -leading }
         ];
-        for (const pole of poles) {
+    };
+    const addRegion = (region, share = 1, map = field) => {
+        const { flux, patch = flux, width } = region, middles = poles(region);
+        for (const pole of middles) {
             const th = Math.PI / 2 - pole.latitude, cut = 4 * width, cells = [];
             const j0 = Math.max(0, Math.floor((th - cut) / dTheta)), j1 = Math.min(nTheta - 1, Math.floor((th + cut) / dTheta));
             let total = 0;
@@ -132,10 +136,10 @@ export const surface = ({ R, omega, frame }, { grid: [nTheta, nPhi], step, diffu
                     total += g * area[j];
                 }
             }
-            const peak = pole.sign * flux / (R2 * total);
-            for (let n = 0; n < cells.length; n += 2) field[cells[n]] += peak * cells[n + 1];
+            const peak = share * pole.sign * patch / (R2 * total);
+            for (let n = 0; n < cells.length; n += 2) map[cells[n]] += peak * cells[n + 1];
         }
-        return poles;
+        return middles;
     };
 
     // measures of the field: the mean B poleward of a latitude (radians, negative for the south), the axial dipole
@@ -177,5 +181,5 @@ export const surface = ({ R, omega, frame }, { grid: [nTheta, nPhi], step, diffu
         return out;
     };
 
-    return { sphere, field, advance, addRegion, cap, dipole, flux, zonal, dt };
+    return { sphere, field, advance, poles, addRegion, cap, dipole, flux, zonal, dt };
 };

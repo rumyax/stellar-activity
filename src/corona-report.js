@@ -42,7 +42,7 @@ export const coronaReport = ({ config, history, snapshots, seconds }) => {
         `<tr>${r.map((v, i) => `<td${i ? '' : ' class="text"'}>${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const observed = `<table><thead><tr><th class="text">The observed Sun</th><th class="text">Value</th></tr></thead><tbody>${[
         ['Tilt of the current sheet (WSO, source surface at 2.5 R)', 'about 5–15° near the minima, 70–80° near the maxima'],
-        ['Open flux from the interplanetary field', '~2.5–5 × 10²² Mx; PFSS models of observed magnetograms give about half of it (the open flux problem, Linker et al. 2017)'],
+        ['Open flux from the interplanetary field', '4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 (Heinemann et al. 2024); PFSS models of observed magnetograms give about half of it (the open flux problem)'],
         ['Polar coronal holes at a minimum', 'reaching down to ~60° (the caps above 60° are 13% of the surface)'],
         ['Temperatures of the corona', 'quiet Sun 1–1.5 MK, active regions 2–4 MK, their cores brighter in X-rays']
     ].map(([a, b]) => `<tr><td class="text">${escape(a)}</td><td class="text">${escape(b)}</td></tr>`).join('')}</tbody></table>`;

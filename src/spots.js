@@ -1,32 +1,33 @@
 import { separation } from './sphere.js';
 
-// Sunspots, for the views in white light. A region strong enough gets a leading and a following spot at its two polarities, with
-// areas in proportion to its flux (sunspots average ~1.5 kG, 4.6·10¹⁹ Mx in a millionth of the hemisphere, MSH), and the area
-// shrinks at a constant rate (the Gnevyshev–Waldmeier rule, ~10 MSH a day), so big spots live for weeks. A spot rides with the
-// rotation of its latitude. Umbra 0.25 of the photosphere within 0.45 of the radius, penumbra 0.75 out to it
+// Sunspots, for the views in white light. A region gets a leading and a following spot at its two polarities, with areas in proportion
+// to its flux: 3.4·10¹⁹ Mx of both polarities in a millionth of the hemisphere (MSH), the 4.7·10¹⁹ of Muñoz-Jaramillo et al. (2015) on
+// the scale of MDI, whose fluxes are 1.36 times those of HMI. The area grows with the flux of the region while that comes up and then
+// shrinks at a constant rate (a group loses 30–50 MSH a day), so big spots live for weeks. A spot rides with the rotation of its
+// latitude. Umbra 0.25 of the photosphere within 0.45 of the radius, penumbra 0.75 out to it
 
-const perMSH = 4.6e19, umbra = 0.25, penumbra = 0.75;
+const umbra = 0.25, penumbra = 0.75;
 
-// threshold: the least flux (Mx) of a polarity with spots; share: of that flux in the leading spot; following: its area over the
-// leading one's; decay: MSH a day
-export const spotting = ({ threshold, share, following, decay }, { omega, frame }) => {
+// flux: of both polarities in a MSH of spots (Mx); following: the area of the following spot over the leading one's; decay: MSH a day
+// of either spot
+export const spotting = ({ flux, following, decay }, { omega, frame }) => {
     const spots = [];
 
-    // a spot of `area` MSH born on `day` at latitude and longitude (radians, in the frame)
-    const place = (latitude, longitude, area, day) => spots.push({ theta: Math.PI / 2 - latitude, longitude, born: day, area, drift: omega(latitude) - frame });
+    // a spot of `area` MSH born on `day` at latitude and longitude (radians, in the frame), full-grown after `grows` days
+    const place = (latitude, longitude, area, day, grows = 0) => spots.push({ theta: Math.PI / 2 - latitude, longitude, born: day, area, grows, drift: omega(latitude) - frame });
 
-    // the spots of a region at its two polarities, the leading one first
-    const add = (region, poles, day) => {
-        if (region.flux < threshold) return;
-        const area = share * region.flux / perMSH;
-        poles.forEach((pole, n) => place(pole.latitude, pole.longitude, n === 0 ? area : following * area, day));
+    // the spots of a region, the leading one first; stand(pair, poles, t): where its two polarities have brought them by day t
+    const add = (region, day) => {
+        const area = 2 * region.flux / flux / (1 + following);
+        return [area, following * area].map(size => spots[place(region.latitude, region.longitude, size, day, region.grows) - 1]);
     };
+    const stand = (pair, poles, t) => pair.forEach((spot, n) => { const { latitude, longitude } = poles[n], drift = omega(latitude) - frame; Object.assign(spot, { theta: Math.PI / 2 - latitude, drift, longitude: longitude - drift * (t - spot.born) * 86400 }); });
 
     // drops the spots gone by day t; the area of a spot then
     const prune = t => {
-        for (let n = spots.length - 1; n >= 0; n--) if (spots[n].area - decay * (t - spots[n].born) <= 0) spots.splice(n, 1);
+        for (let n = spots.length - 1; n >= 0; n--) if (t > spots[n].born + spots[n].grows && !areaOf(spots[n], t)) spots.splice(n, 1);
     };
-    const areaOf = (spot, t) => Math.max(spot.area - decay * (t - spot.born), 0);
+    const areaOf = ({ area, born, grows }, t) => t < born + grows ? area * (1 - (1 - Math.max(t - born, 0) / grows) ** 1.5) : Math.max(area - decay * (t - born - grows), 0);
     const total = t => spots.reduce((sum, spot) => sum + areaOf(spot, t), 0);
 
     // the brightness over the quiet photosphere into a map on `sphere` at day t; the edges 5% of the radius wide
@@ -51,5 +52,5 @@ export const spotting = ({ threshold, share, following, decay }, { omega, frame 
         }
     };
 
-    return { place, add, prune, total, paint, count: () => spots.length };
+    return { place, add, stand, prune, total, paint, count: () => spots.length };
 };

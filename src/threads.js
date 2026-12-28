@@ -10,10 +10,11 @@ import { dips, filaments } from './filaments.js';
 // under each foot, and the heating of Luna, Karpen & DeVore (2012): H0 everywhere, H1 e^(−s/λ) at one foot and a share of it
 // at the other, which foot chosen at random.
 
-// the corona of a magnetofriction run at its end: its grid, the magnetofriction with A from state.bin, and B
-export const readFriction = dir => {
+// the corona of a magnetofriction run at its end, or on the day one of its ropes began to rise (`file`, state-<call>.bin): its grid, the
+// magnetofriction with A from that file, and B
+export const readFriction = (dir, file = 'state.bin') => {
     const config = JSON.parse(readFileSync(`${dir}/config.json`, 'utf8')), cfg = config.friction;
-    const bin = readFileSync(`${dir}/state.bin`), end = bin.indexOf(10), head = JSON.parse(bin.subarray(0, end).toString());
+    const bin = readFileSync(`${dir}/${file}`), end = bin.indexOf(10), head = JSON.parse(bin.subarray(0, end).toString());
     const c = corona({ grid: cfg.grid, source: cfg.source }), mf = friction(c, cfg, Rsun, { single: true });
     let at = end + 1;
     for (const [n, a] of [mf.Ar, mf.At, mf.Ap].entries()) {

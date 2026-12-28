@@ -41,5 +41,14 @@ export const random = seed => {
         return length * Math.cos(angle);
     };
 
-    return { uniform, normal };
+    // Student's t with ν > 2/3 degrees of freedom, a normal with heavier tails: a normal over √(χ² / ν), χ² by Marsaglia & Tsang (2000)
+    const student = freedom => {
+        const d = freedom / 2 - 1 / 3, c = 1 / Math.sqrt(9 * d);
+        for (;;) {
+            const x = normal(), v = (1 + c * x) ** 3;
+            if (v > 0 && Math.log(uniform()) < 0.5 * x * x + d * (1 - v + Math.log(v))) return normal() / Math.sqrt(2 * d * v / freedom);
+        }
+    };
+
+    return { uniform, normal, student };
 };

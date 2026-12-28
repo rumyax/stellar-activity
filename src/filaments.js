@@ -32,7 +32,7 @@ export const cellField = ({ Br, Bt, Bp, L, F }, { nr, ns, np }) => {
 // runs along the polarity inversion line below rather than across it — at least `shear` degrees from its normal, as the field of
 // prominences does (Leroy et al. 1984) — over an inversion line: the photospheric B_r takes both signs within `near` cells of
 // the column (filaments always lie over one). The chirality of each (+1 dextral, −1 sinistral) from the gradient of the
-// photospheric B_r below, and the cell's volume (R³)
+// photospheric B_r below, the cell's volume (R³) and the strength of its field (G)
 export const dips = (mf, c, { height, flat, shear = 0, near = Infinity }) => {
     const { nr, ns, np, dr, ds, dp, sCell, sinCell, rCell, rFace } = c, L = ns * np, B = cellField(mf, c), out = [], slope = Math.tan(shear * Math.PI / 180);
     const top = Math.min(nr - 1, Math.ceil(Math.log(height) / dr));
@@ -52,20 +52,22 @@ export const dips = (mf, c, { height, flat, shear = 0, near = Infinity }) => {
             const axial = gt * bp - gp * bt, normal = gt * bt + gp * bp; // r̂ · (n × B_h) and n · B_h, n along the gradient (θ, φ)
             if (Math.abs(axial) < slope * Math.abs(normal)) continue;
             const chirality = Math.sign(axial);
-            out.push({ i, j, k, volume, chirality, height: r - 1, latitude: Math.asin(sCell[j]) });
+            out.push({ i, j, k, volume, chirality, height: r - 1, latitude: Math.asin(sCell[j]), field: b });
         }
     }
     return out;
 };
 
 // The dips gathered into filaments: columns of the angular grid holding dips, joined with their eight neighbors (periodic in φ).
-// Each filament: its columns, volume, mean latitude and longitude, and its chirality by the volume-weighted vote of its dips
+// Each filament: its columns, volume, mean latitude and longitude, its chirality by the volume-weighted vote of its dips, and the mean
+// strength of the field in them (G)
 export const filaments = (list, { ns, np, dp }, smallest) => {
     const column = new Map();
     for (const d of list) {
-        const key = d.j * np + d.k, entry = column.get(key) ?? { j: d.j, k: d.k, volume: 0, vote: 0, height: 0 };
+        const key = d.j * np + d.k, entry = column.get(key) ?? { j: d.j, k: d.k, volume: 0, vote: 0, height: 0, field: 0 };
         entry.volume += d.volume;
         entry.vote += d.chirality * d.volume;
+        entry.field += d.field * d.volume;
         entry.height = Math.max(entry.height, d.height);
         column.set(key, entry);
     }
@@ -88,10 +90,15 @@ export const filaments = (list, { ns, np, dp }, smallest) => {
         const volume = members.reduce((s, m) => s + m.volume, 0), vote = members.reduce((s, m) => s + m.vote, 0);
         const latitude = members.reduce((s, m) => s + m.volume * (Math.PI / 2 - Math.acos(1 - (m.j + 0.5) * 2 / ns)), 0) / volume;
         const x = members.reduce((s, m) => s + m.volume * Math.cos((m.k + 0.5) * dp), 0), y = members.reduce((s, m) => s + m.volume * Math.sin((m.k + 0.5) * dp), 0);
-        groups.push({ columns: members, volume, latitude, longitude: (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI), chirality: Math.sign(vote), height: Math.max(...members.map(m => m.height)) });
+        groups.push({ columns: members, volume, latitude, longitude: (Math.atan2(y, x) + 2 * Math.PI) % (2 * Math.PI), chirality: Math.sign(vote), height: Math.max(...members.map(m => m.height)), field: members.reduce((s, m) => s + m.field, 0) / volume });
     }
     return groups;
 };
+
+// bands of latitude 5° wide, from the south pole; and how an inversion line runs, in degrees from the parallel, 90 along the meridian, over
+// nothing where its western end is the nearer to the pole
+const latitudes = 36, bandOf = latitude => Math.min(latitudes - 1, Math.floor((latitude / Math.PI + 0.5) * latitudes));
+export const courses = [-90, -60, -30, -10, 10, 30, 60, 90];
 
 // The filament channels, after the measure of Mackay et al. (2018): at each boundary between two cells of the photosphere across
 // which B_r changes sign, the horizontal field of the low corona there (the mean of the layers under `height`, R) against the
@@ -99,14 +106,18 @@ export const filaments = (list, { ns, np, dp }, smallest) => {
 // degrees from n) the line holds a channel, dextral when r̂·(n × B_h) > 0. A boundary counts by its length (R) times the jump of B_r
 // across it (G), so that lines between strong fields, which feed filaments, weigh more; `strong` (G) splits the lines by that jump,
 // `high` (degrees) the latitudes of the polar crowns. Sums of the weights by hemisphere and chirality, for all channels, for those
-// on strong lines and for those poleward of `high`, and the share of the lines that hold channels
+// on strong lines and for those poleward of `high`; by latitude (`bands`, [dextral, sinistral] each 5° from the south pole); by how the
+// line runs (`course`, [by the rule, against it] in each of `courses`, on the lines below 45° of latitude, `low`, and above, `high`: the
+// differential rotation twists a line along the meridian by the rule and one along the parallel against it, Zirker et al. 1997); and the
+// share of the lines that hold channels
 export const skew = (mf, { nr, ns, np, dr, ds, dp, sCell, sinCell }, { height, strong, shear, high = 50 }) => {
     const L = ns * np, B = cellField(mf, { nr, ns, np }), br = mf.Br, layers = Math.max(1, Math.min(nr, Math.ceil(Math.log(height) / dr)));
     const slope = Math.tan(shear * Math.PI / 180);
     let lines = 0, channels = 0;
     const sums = { north: { dextral: 0, sinistral: 0 }, south: { dextral: 0, sinistral: 0 }, strongNorth: { dextral: 0, sinistral: 0 }, strongSouth: { dextral: 0, sinistral: 0 },
         highNorth: { dextral: 0, sinistral: 0 }, highSouth: { dextral: 0, sinistral: 0 } };
-    const polarCrown = Math.sin(high * Math.PI / 180);
+    const polarCrown = Math.sin(high * Math.PI / 180), bands = Array.from({ length: latitudes }, () => [0, 0]);
+    const course = { low: courses.slice(1).map(() => [0, 0]), high: courses.slice(1).map(() => [0, 0]) };
     const horizontal = (q0, q1) => { // the mean of B_θ, B_φ over the two cells and the low layers
         let t = 0, p = 0;
         for (let i = 0; i < layers; i++) { t += B.t[i * L + q0] + B.t[i * L + q1]; p += B.p[i * L + q0] + B.p[i * L + q1]; }
@@ -119,7 +130,11 @@ export const skew = (mf, { nr, ns, np, dr, ds, dp, sCell, sinCell }, { height, s
         channels += weight;
         sums[side][dextral ? 'dextral' : 'sinistral'] += weight;
         if (jump >= strong) sums[side === 'north' ? 'strongNorth' : 'strongSouth'][dextral ? 'dextral' : 'sinistral'] += weight;
+        bands[bandOf(latitude)][dextral ? 0 : 1] += weight;
         if (Math.abs(latitude) >= Math.asin(polarCrown)) sums[side === 'north' ? 'highNorth' : 'highSouth'][dextral ? 'dextral' : 'sinistral'] += weight;
+        // the line runs along ±(−gp, gt) in (θ, φ), φ growing westward: its western end is the northern one where gt gp > 0
+        const run = Math.atan2(Math.abs(gp), Math.abs(gt)) * 180 / Math.PI * (gt * gp > 0 === (side === 'north') ? 1 : -1), k = courses.findIndex((from, n) => run >= from && run < courses[n + 1]);
+        course[Math.abs(latitude) < Math.PI / 4 ? 'low' : 'high'][k < 0 ? courses.length - 2 : k][dextral === (side === 'north') ? 0 : 1] += weight;
     };
     for (let j = 1; j < ns - 1; j++) {
         const sin = sinCell[j];
@@ -141,7 +156,7 @@ export const skew = (mf, { nr, ns, np, dr, ds, dp, sCell, sinCell }, { height, s
         }
     }
     const share = (n, s) => (n.dextral + s.sinistral) / (n.dextral + n.sinistral + s.dextral + s.sinistral || NaN);
-    return { ...sums, rule: share(sums.north, sums.south), strongRule: share(sums.strongNorth, sums.strongSouth), highRule: share(sums.highNorth, sums.highSouth), sheared: channels / lines };
+    return { ...sums, rule: share(sums.north, sums.south), strongRule: share(sums.strongNorth, sums.strongSouth), highRule: share(sums.highNorth, sums.highSouth), course, bands: bands.map(band => band.map(v => +v.toPrecision(4))), sheared: channels / lines };
 };
 
 // how many filaments of each chirality in each hemisphere, and the share that keeps the hemispheric rule

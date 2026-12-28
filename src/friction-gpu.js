@@ -1,6 +1,8 @@
 // The magnetofrictional corona of friction.js on the GPU, through WebGPU in a page of headless Chrome driven by browser.js. The
-// same scheme kernel for kernel in single precision: the photospheric edges (made from the stream function and the twist in
-// double by friction.js, interpolated across the day), B = ∇×A, J = ∇×B, then each component of A stepped by its electric field.
+// same scheme in single precision: the photospheric edges (made from the stream function and the twist in double by friction.js,
+// interpolated across the day), B = ∇×A, the rates of the edges from J = ∇×B, the polar filter, B along the edges, the
+// hyperdiffusion from μ of the cells, the wind and the moves of the boundary, μ again with what is left after each pass, and each
+// component of A stepped by its rate without the part along B.
 // Tasks from Node: init (the grid, the parameters, the geometry and A), day (a day's driving and its steps; B back if asked),
 // state (A back), close
 
@@ -8,12 +10,13 @@ const shader = `
 struct Params {
     nr: i32, ns: i32, np: i32, L: i32,
     F: i32, oRF: i32, oRC: i32, oH: i32,
-    oDR: i32, oFlow: i32, oSF: i32, oSinF: i32,
-    oSC: i32, oSinC: i32, oDT: i32, pad: i32,
+    oDR: i32, oFlow: i32, oSinF: i32, oSC: i32,
+    oSinC: i32, oDT: i32, oOC: i32, oOF: i32,
+    oKF: i32, oKC: i32, oWR: i32, oWH: i32,
+    oWT: i32, oWP: i32, oBulk: i32, oPR: i32,
+    oPT: i32, oPP: i32, pad0: i32, pad1: i32,
     dr: f32, ds: f32, dp: f32, D0: f32,
-    eta: f32, eps2: f32, dt: f32, f: f32,
-    rcTop: f32, pad1: f32, pad2: f32, pad3: f32,
-    oOC: i32, oOF: i32, oKF: i32, oKC: i32,
+    dt: f32, f: f32, pace: f32, spreading: f32,
 }
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> G: array<f32>;
@@ -23,12 +26,16 @@ struct Params {
 @group(0) @binding(5) var<storage, read_write> Br: array<f32>;
 @group(0) @binding(6) var<storage, read_write> Bt: array<f32>;
 @group(0) @binding(7) var<storage, read_write> Bp: array<f32>;
-@group(0) @binding(8) var<storage, read_write> Jr: array<f32>;
-@group(0) @binding(9) var<storage, read_write> Jt: array<f32>;
-@group(0) @binding(10) var<storage, read_write> Jp: array<f32>;
+@group(0) @binding(8) var<storage, read_write> Er: array<f32>;
+@group(0) @binding(9) var<storage, read_write> Et: array<f32>;
+@group(0) @binding(10) var<storage, read_write> Ep: array<f32>;
 @group(0) @binding(11) var<storage, read> D: array<f32>;
 @group(0) @binding(12) var<storage, read_write> S: array<f32>;
 @group(0) @binding(13) var<storage, read_write> W: array<f32>;
+@group(0) @binding(14) var<storage, read_write> Gr: array<f32>;
+@group(0) @binding(15) var<storage, read_write> Gt: array<f32>;
+@group(0) @binding(16) var<storage, read_write> Gp: array<f32>;
+@group(0) @binding(17) var<storage, read_write> mu: array<f32>; // of every cell: μ, the norm Σ w m B², the leak of the hyperdiffusion, what a pass has left (twice, the passes taking turns)
 
 fn rF(i: i32) -> f32 { return G[P.oRF + i]; }
 fn rC(i: i32) -> f32 { return G[P.oRC + i]; }
@@ -43,6 +50,14 @@ fn outC(i: i32) -> f32 { return G[P.oOC + i]; }
 fn outF(i: i32) -> f32 { return G[P.oOF + i]; }
 fn shareF(j: i32) -> f32 { return G[P.oKF + j]; }
 fn shareC(j: i32) -> f32 { return G[P.oKC + j]; }
+fn weightR(i: i32) -> f32 { return G[P.oWR + i]; }
+fn weightH(i: i32) -> f32 { return G[P.oWH + i]; }
+fn weightT(j: i32) -> f32 { return G[P.oWT + j]; }
+fn weightP(j: i32) -> f32 { return G[P.oWP + j]; }
+fn bulk(i: i32, j: i32) -> f32 { return G[P.oBulk + i * P.ns + j]; }
+fn passR(i: i32) -> f32 { return G[P.oPR + i]; }
+fn passT(j: i32) -> f32 { return G[P.oPT + j]; }
+fn passP(j: i32) -> f32 { return G[P.oPP + j]; }
 fn west(k: i32) -> i32 { return (k + P.np - 1) % P.np; }
 fn east(k: i32) -> i32 { return (k + 1) % P.np; }
 
@@ -85,45 +100,180 @@ fn curlAp(@builtin(global_invocation_id) id: vec3<u32>) {
     Bp[n] = flux / (dT(j) * Hh(i));
 }
 
+// the currents' part of the rates, −D J: J_r, on the axis from the circulation of B_φ around the polar cap, J_θ and J_φ; none on the
+// photosphere and on the source surface
 @compute @workgroup_size(64)
-fn curlBr(@builtin(global_invocation_id) id: vec3<u32>) {
+fn rateAr(@builtin(global_invocation_id) id: vec3<u32>) {
     let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np; let ns = P.ns;
     if (n >= P.nr * F) { return; }
-    let i = n / F; let j = (n % F) / np; let k = n % np; let r = rC(i);
+    let i = n / F; let j = (n % F) / np; let k = n % np; let r = rC(i); let D = P.D0 * outC(i);
     if (j == 0 || j == ns) {
         let row = select((ns - 1) * np, 0, j == 0);
         var sum = 0.0;
         for (var q = 0; q < np; q++) { sum += Bp[i * L + row + q]; }
-        if (j == 0) { Jr[n] = sinC(0) * P.dp * sum / (6.2831853 * r * (1.0 - sC(0))); }
-        else { Jr[n] = -sinC(ns - 1) * P.dp * sum / (6.2831853 * r * (1.0 + sC(ns - 1))); }
+        if (j == 0) { Er[n] = -D * sinC(0) * P.dp * sum / (6.2831853 * r * (1.0 - sC(0))); }
+        else { Er[n] = D * sinC(ns - 1) * P.dp * sum / (6.2831853 * r * (1.0 + sC(ns - 1))); }
         return;
     }
     let dsinBp = (sinC(j) * Bp[i * L + j * np + k] - sinC(j - 1) * Bp[i * L + (j - 1) * np + k]) / P.ds;
     let dBt = (Bt[i * F + j * np + k] - Bt[i * F + j * np + west(k)]) / (sinF(j) * P.dp);
-    Jr[n] = (dsinBp - dBt) / r;
+    Er[n] = -D * (dsinBp - dBt) / r;
 }
 
 @compute @workgroup_size(64)
-fn curlBt(@builtin(global_invocation_id) id: vec3<u32>) {
+fn rateAt(@builtin(global_invocation_id) id: vec3<u32>) {
     let n = i32(id.x); let L = P.L; let np = P.np;
     if (n >= (P.nr + 1) * L) { return; }
-    let i = n / L; let j = (n % L) / np; let k = n % np; let a = clamp(i, 1, P.nr - 1);
+    let a = n / L; let j = (n % L) / np; let k = n % np;
+    if (a == 0 || a == P.nr) { Et[n] = 0.0; return; }
     let dBr = (Br[a * L + j * np + k] - Br[a * L + j * np + west(k)]) / (sinC(j) * P.dp);
     let d = (rC(a) * Bp[a * L + j * np + k] - rC(a - 1) * Bp[(a - 1) * L + j * np + k]) / (rF(a) * P.dr);
-    Jt[n] = (dBr - d) / rF(a);
+    Et[n] = -P.D0 * outF(a) * (dBr - d) / rF(a);
 }
 
 @compute @workgroup_size(64)
-fn curlBp(@builtin(global_invocation_id) id: vec3<u32>) {
+fn rateAp(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
+    if (n >= (P.nr + 1) * F) { return; }
+    let a = n / F; let j = (n % F) / np; let k = n % np;
+    if (a == 0 || a == P.nr || j == 0 || j == P.ns) { Ep[n] = 0.0; return; }
+    let dBr = sinF(j) * (Br[a * L + j * np + k] - Br[a * L + (j - 1) * np + k]) / P.ds;
+    let d = (rC(a) * Bt[a * F + j * np + k] - rC(a - 1) * Bt[(a - 1) * F + j * np + k]) / (rF(a) * P.dr);
+    Ep[n] = -P.D0 * outF(a) * (d - dBr) / rF(a);
+}
+
+// what drives them: the wind (upwind), alone on the source surface, and on the photosphere the moves of the boundary, pace being the
+// share of the day's change in a unit of time
+@compute @workgroup_size(64)
+fn driveAt(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L;
+    if (n >= (P.nr + 1) * L) { return; }
+    if (n < L) { Et[n] = P.pace * (D[L + n] - D[n]); } else { Et[n] -= flow(n / L) * Bp[n - L]; }
+}
+
+@compute @workgroup_size(64)
+fn driveAp(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F;
+    if (n >= (P.nr + 1) * F) { return; }
+    if (n < F) { Ep[n] = P.pace * (D[2 * L + F + n] - D[2 * L + n]); } else { Ep[n] += flow(n / F) * Bt[n - F]; }
+}
+
+// B along the edges: the mean flux of the faces on either end of the edge in the cells around it, over their mean area. An edge on the
+// axis is one for its whole ring of cells, kept np times
+@compute @workgroup_size(64)
+fn alongAr(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
+    if (n >= P.nr * F) { return; }
+    let i = n / F; let j = (n % F) / np; let k = n % np;
+    let kw = west(k); let a = i * L; let b = a + L; let up = (j - 1) * np; let dn = j * np; let q0 = rF(i) * rF(i); let q1 = rF(i + 1) * rF(i + 1);
+    if (j == 0 || j == P.ns) {
+        let row = select((P.ns - 1) * np, 0, j == 0);
+        var sum = 0.0;
+        for (var q = 0; q < np; q++) { sum += q0 * Br[a + row + q] + q1 * Br[b + row + q]; }
+        Gr[n] = sum / (f32(np) * (q0 + q1));
+        return;
+    }
+    Gr[n] = (q0 * (Br[a + up + kw] + Br[a + up + k] + Br[a + dn + kw] + Br[a + dn + k]) + q1 * (Br[b + up + kw] + Br[b + up + k] + Br[b + dn + kw] + Br[b + dn + k])) / (4.0 * (q0 + q1));
+}
+
+@compute @workgroup_size(64)
+fn alongAt(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
+    if (n >= (P.nr + 1) * L) { return; }
+    let i = n / L; let j = (n % L) / np; let k = n % np; let kw = west(k); let lo = max(i - 1, 0); let hi = min(i, P.nr - 1); let a = lo * F + j * np; let b = hi * F + j * np;
+    let s0 = sinF(j); let s1 = sinF(j + 1);
+    Gt[n] = (Hh(lo) * (s0 * (Bt[a + kw] + Bt[a + k]) + s1 * (Bt[a + np + kw] + Bt[a + np + k])) + Hh(hi) * (s0 * (Bt[b + kw] + Bt[b + k]) + s1 * (Bt[b + np + kw] + Bt[b + np + k]))) / (2.0 * (Hh(lo) + Hh(hi)) * (s0 + s1));
+}
+
+@compute @workgroup_size(64)
+fn alongAp(@builtin(global_invocation_id) id: vec3<u32>) {
     let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
     if (n >= (P.nr + 1) * F) { return; }
     let i = n / F; let j = (n % F) / np; let k = n % np;
-    if (j == 0 || j == P.ns) { Jp[n] = 0.0; return; }
-    let a = clamp(i, 1, P.nr - 1);
-    let dBr = sinF(j) * (Br[a * L + j * np + k] - Br[a * L + (j - 1) * np + k]) / P.ds;
-    let d = (rC(a) * Bt[a * F + j * np + k] - rC(a - 1) * Bt[(a - 1) * F + j * np + k]) / (rF(a) * P.dr);
-    Jp[n] = (d - dBr) / rF(a);
+    if (j == 0 || j == P.ns) { Gp[n] = 0.0; return; }
+    let ke = east(k); let lo = max(i - 1, 0); let hi = min(i, P.nr - 1); let a = lo * L + (j - 1) * np; let b = hi * L + (j - 1) * np; let d0 = dT(j - 1); let d1 = dT(j);
+    Gp[n] = (Hh(lo) * (d0 * (Bp[a + k] + Bp[a + ke]) + d1 * (Bp[a + np + k] + Bp[a + np + ke])) + Hh(hi) * (d0 * (Bp[b + k] + Bp[b + ke]) + d1 * (Bp[b + np + k] + Bp[b + np + ke]))) / (2.0 * (Hh(lo) + Hh(hi)) * (d0 + d1));
 }
+
+// μ of a cell, Σ w X B / Σ w m B² over its edges, and the sum below the line; those on the photosphere and on the source surface count in
+// the first alone
+@compute @workgroup_size(64)
+fn cells(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
+    if (n >= P.nr * L) { return; }
+    let i = n / L; let j = (n % L) / np; let k = n % np; let ke = east(k);
+    var up = 0.0; var down = 0.0;
+    for (var q = j; q <= j + 1; q++) {
+        let a = i * F + q * np + k; let b = a - k + ke; let w = weightR(i);
+        up += w * (Er[a] * Gr[a] + Er[b] * Gr[b]);
+        down += w * outC(i) * (Gr[a] * Gr[a] + Gr[b] * Gr[b]);
+    }
+    for (var q = i; q <= i + 1; q++) {
+        let a = q * L + j * np + k; let b = a - k + ke; let c = q * F + j * np + k; let d = c + np;
+        let w = weightH(q); let wt = w * weightT(j); let w0 = w * weightP(j); let w1 = w * weightP(j + 1);
+        up += wt * (Et[a] * Gt[a] + Et[b] * Gt[b]) + w0 * Ep[c] * Gp[c] + w1 * Ep[d] * Gp[d];
+        if (q > 0 && q < P.nr) { down += outF(q) * (wt * (Gt[a] * Gt[a] + Gt[b] * Gt[b]) + w0 * Gp[c] * Gp[c] + w1 * Gp[d] * Gp[d]); }
+    }
+    if (down > 0.0) { mu[n] = up / down; } else { mu[n] = 0.0; }
+    mu[P.nr * L + n] = down;
+}
+
+// the hyperdiffusion (friction.js, spread): what flows of μ = −D₀ α between neighboring cells, B² ∇α, over the norm; and the leak
+// taken off μ before the last pass
+fn b2(i: i32, n: i32) -> f32 { return mu[P.nr * P.L + n] / bulk(i, (n % P.L) / P.np); }
+
+@compute @workgroup_size(64)
+fn spread(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let np = P.np;
+    if (n >= P.nr * L) { return; }
+    let i = n / L; let j = (n % L) / np; let k = n % np; let e = n - k + east(k); let w = n - k + west(k);
+    let own = b2(i, n); let side = Hh(i) / rC(i); let here = mu[n]; let norm = mu[P.nr * L + n];
+    var sum = side * passP(j) * ((own + b2(i, e)) * (mu[e] - here) + (own + b2(i, w)) * (mu[w] - here));
+    if (i > 0) { sum += passR(i) * (own + b2(i - 1, n - L)) * (mu[n - L] - here); }
+    if (i + 1 < P.nr) { sum += passR(i + 1) * (own + b2(i + 1, n + L)) * (mu[n + L] - here); }
+    if (j > 0) { sum += side * passT(j) * (own + b2(i, n - np)) * (mu[n - np] - here); }
+    if (j + 1 < P.ns) { sum += side * passT(j + 1) * (own + b2(i, n + np)) * (mu[n + np] - here); }
+    if (norm > 0.0) { mu[2 * P.nr * L + n] = -P.spreading / (2.0 * P.D0) * sum / norm; } else { mu[2 * P.nr * L + n] = 0.0; }
+}
+
+@compute @workgroup_size(64)
+fn join(@builtin(global_invocation_id) id: vec3<u32>) { let n = i32(id.x); if (n < P.nr * P.L) { mu[n] -= mu[2 * P.nr * P.L + n]; } }
+
+// one more pass (friction.js, settle): what the last one left in the cells, from the place at in mu, less Σ w m B² ⟨it⟩ over the norm, to
+// the place to and added to μ
+fn ringMean(at: i32) -> f32 { var sum = 0.0; for (var q = 0; q < P.np; q++) { sum += mu[at + q]; } return sum / f32(P.np); }
+fn settle(n: i32, at: i32, to: i32) {
+    let L = P.L; let F = P.F; let np = P.np; let size = P.nr * L;
+    if (n >= size) { return; }
+    let i = n / L; let j = (n % L) / np; let k = n % np; let ke = east(k); let kw = west(k); let row = j * np; let layer = i * L; let top = min(i + 1, P.nr - 1) * L;
+    let c0 = at + layer + row; let c = mu[c0 + k]; let cw = mu[c0 + kw]; let ce = mu[c0 + ke];
+    var upK = 0.0; var downK = 0.0; // those of the rows beside at k
+    let g0 = Gr[i * F + row + k]; let g1 = Gr[i * F + row + ke]; let g2 = Gr[i * F + row + np + k]; let g3 = Gr[i * F + row + np + ke];
+    var radial = 0.0;
+    if (j == 0) { let m = ringMean(at + layer); radial += (g0 * g0 + g1 * g1) * m; } else {
+        let b = c0 - np; upK = mu[b + k]; radial += 0.25 * (g0 * g0 * (mu[b + kw] + upK + cw + c) + g1 * g1 * (upK + mu[b + ke] + c + ce)); }
+    if (j == P.ns - 1) { let m = ringMean(at + layer + row); radial += (g2 * g2 + g3 * g3) * m; } else {
+        let b = c0 + np; downK = mu[b + k]; radial += 0.25 * (g2 * g2 * (cw + c + mu[b + kw] + downK) + g3 * g3 * (c + ce + downK + mu[b + ke])); }
+    var sum = weightR(i) * outC(i) * radial;
+    for (var q = max(i, 1); q <= min(i + 1, P.nr - 1); q++) {
+        let other = select(at + top + row, at + layer - L + row, q == i); let o = mu[other + k];
+        let t0 = Gt[q * L + row + k]; let t1 = Gt[q * L + row + ke]; let p0 = Gp[q * F + row + k]; let p1 = Gp[q * F + row + np + k];
+        var part = weightT(j) * (t0 * t0 * (cw + c + mu[other + kw] + o) + t1 * t1 * (c + ce + o + mu[other + ke]));
+        if (j > 0) { part += weightP(j) * p0 * p0 * (upK + c + mu[other - np + k] + o); }
+        if (j + 1 < P.ns) { part += weightP(j + 1) * p1 * p1 * (c + downK + o + mu[other + np + k]); }
+        sum += 0.25 * weightH(q) * outF(q) * part;
+    }
+    let norm = mu[size + n]; var left = 0.0;
+    if (norm > 0.0) { left = c - sum / norm; }
+    mu[to + n] = left;
+    mu[n] += left;
+}
+@compute @workgroup_size(64)
+fn first(@builtin(global_invocation_id) id: vec3<u32>) { let n = i32(id.x); if (n < P.nr * P.L) { mu[3 * P.nr * P.L + n] = mu[n]; } }
+@compute @workgroup_size(64)
+fn there(@builtin(global_invocation_id) id: vec3<u32>) { settle(i32(id.x), 3 * P.nr * P.L, 4 * P.nr * P.L); }
+@compute @workgroup_size(64)
+fn back(@builtin(global_invocation_id) id: vec3<u32>) { settle(i32(id.x), 4 * P.nr * P.L, 3 * P.nr * P.L); }
 
 // the magnetic energy (B² dV, code units) of the cells, summed in each workgroup of 256 into S
 var<workgroup> part: array<f32, 256>;
@@ -167,85 +317,50 @@ fn wind(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_
     if (li == 0u) { W[wg.x] += part[0]; }
 }
 
-fn drift(Dc: f32, b: f32, j: f32, br: f32, bt: f32, bp: f32, jr: f32, jt: f32, jp: f32) -> f32 {
-    let b2 = br * br + bt * bt + bp * bp;
-    return -Dc * (j * b2 - (jr * br + jt * bt + jp * bp) * b) / max(b2, P.eps2) - P.eta * j;
-}
-
-// ∂A/∂t on one edge of each kind (the photospheric edges are left to the boundary)
-fn rateAr(n: i32) -> f32 {
-    let L = P.L; let F = P.F; let np = P.np;
-    let i = n / F; let j = (n % F) / np; let k = n % np;
-    if (j == 0 || j == P.ns) { return -P.eta * Jr[n]; }
-    let kw = west(k); let a = i * L; let b = (i + 1) * L; let up = (j - 1) * np; let dn = j * np;
-    let br = (Br[a + up + kw] + Br[a + up + k] + Br[a + dn + kw] + Br[a + dn + k] + Br[b + up + kw] + Br[b + up + k] + Br[b + dn + kw] + Br[b + dn + k]) / 8.0;
-    let bt = (Bt[i * F + j * np + kw] + Bt[n]) / 2.0;
-    let bp = (Bp[a + up + k] + Bp[a + dn + k]) / 2.0;
-    let jt = (Jt[a + up + k] + Jt[a + dn + k] + Jt[b + up + k] + Jt[b + dn + k]) / 4.0;
-    let jp = (Jp[i * F + j * np + kw] + Jp[i * F + j * np + k] + Jp[(i + 1) * F + j * np + kw] + Jp[(i + 1) * F + j * np + k]) / 4.0;
-    return drift(P.D0 * outC(i), br, Jr[n], br, bt, bp, Jr[n], jt, jp);
-}
-
-fn rateAt(n: i32) -> f32 {
-    let L = P.L; let F = P.F; let np = P.np;
-    let i = n / L; let j = (n % L) / np; let k = n % np;
-    let lo = i - 1; let hi = min(i, P.nr - 1);
-    var sc = 1.0;
-    if (i == P.nr) { sc = rC(P.nr - 1) / P.rcTop; }
-    let kw = west(k);
-    let br = (Br[n - k + kw] + Br[n]) / 2.0;
-    let bt = (Bt[lo * F + j * np + kw] + Bt[lo * F + j * np + k] + Bt[lo * F + (j + 1) * np + kw] + Bt[lo * F + (j + 1) * np + k]
-        + sc * (Bt[hi * F + j * np + kw] + Bt[hi * F + j * np + k] + Bt[hi * F + (j + 1) * np + kw] + Bt[hi * F + (j + 1) * np + k])) / 8.0;
-    let bp = (Bp[lo * L + j * np + k] + sc * Bp[hi * L + j * np + k]) / 2.0;
-    let jr = (Jr[lo * F + j * np + k] + Jr[lo * F + (j + 1) * np + k] + Jr[hi * F + j * np + k] + Jr[hi * F + (j + 1) * np + k]) / 4.0;
-    let jp = (Jp[i * F + j * np + kw] + Jp[i * F + j * np + k] + Jp[i * F + (j + 1) * np + kw] + Jp[i * F + (j + 1) * np + k]) / 4.0;
-    return drift(P.D0 * outF(i), bt, Jt[n], br, bt, bp, jr, Jt[n], jp) - flow(i) * Bp[lo * L + j * np + k];
-}
-
-fn rateAp(n: i32) -> f32 {
-    let L = P.L; let F = P.F; let np = P.np;
-    let i = n / F; let j = (n % F) / np; let k = n % np;
-    if (j == 0 || j == P.ns) { return 0.0; }
-    let lo = i - 1; let hi = min(i, P.nr - 1);
-    var sc = 1.0;
-    if (i == P.nr) { sc = rC(P.nr - 1) / P.rcTop; }
-    let ke = east(k); let up = (j - 1) * np; let dn = j * np;
-    let br = (Br[i * L + up + k] + Br[i * L + dn + k]) / 2.0;
-    let bt = (Bt[lo * F + j * np + k] + sc * Bt[hi * F + j * np + k]) / 2.0;
-    let bp = (Bp[lo * L + up + k] + Bp[lo * L + up + ke] + Bp[lo * L + dn + k] + Bp[lo * L + dn + ke]
-        + sc * (Bp[hi * L + up + k] + Bp[hi * L + up + ke] + Bp[hi * L + dn + k] + Bp[hi * L + dn + ke])) / 8.0;
-    let jr = (Jr[lo * F + j * np + k] + Jr[lo * F + j * np + ke] + Jr[hi * F + j * np + k] + Jr[hi * F + j * np + ke]) / 4.0;
-    let jt = (Jt[i * L + up + k] + Jt[i * L + up + ke] + Jt[i * L + dn + k] + Jt[i * L + dn + ke]) / 4.0;
-    return drift(P.D0 * outF(i), bp, Jp[n], br, bt, bp, jr, jt, Jp[n]) + flow(i) * Bt[lo * F + j * np + k];
-}
-
-// the step of the edges on rings that keep all their modes; the others go through the polar filter below
+// the part of the rates along B taken out of the edges, by the μ of the cells around them
 @compute @workgroup_size(64)
-fn stepAr(@builtin(global_invocation_id) id: vec3<u32>) {
-    let n = i32(id.x);
+fn shiftAr(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let np = P.np;
     if (n >= P.nr * P.F) { return; }
-    if (shareF((n % P.F) / P.np) < 1.0) { return; }
-    Ar[n] += P.dt * rateAr(n);
+    let i = n / P.F; let j = (n % P.F) / np; let k = n % np;
+    if (j == 0 || j == P.ns) {
+        let row = i * P.L + select((P.ns - 1) * np, 0, j == 0);
+        var sum = 0.0;
+        for (var q = 0; q < np; q++) { sum += mu[row + q]; }
+        Er[n] -= outC(i) * Gr[n] * sum / f32(np);
+        return;
+    }
+    let kw = west(k); let a = i * P.L + (j - 1) * np; let b = a + np;
+    Er[n] -= 0.25 * outC(i) * Gr[n] * (mu[a + kw] + mu[a + k] + mu[b + kw] + mu[b + k]);
 }
 
 @compute @workgroup_size(64)
-fn stepAt(@builtin(global_invocation_id) id: vec3<u32>) {
-    let n = i32(id.x);
-    if (n < P.L || n >= (P.nr + 1) * P.L) { return; }
-    if (shareC((n % P.L) / P.np) < 1.0) { return; }
-    At[n] += P.dt * rateAt(n);
+fn shiftAt(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let np = P.np;
+    if (n < L || n >= P.nr * L) { return; }
+    let i = n / L; let q = n % L - n % np; let k = n % np; let kw = west(k); let a = (i - 1) * L + q; let b = i * L + q;
+    Et[n] -= 0.25 * outF(i) * Gt[n] * (mu[a + kw] + mu[a + k] + mu[b + kw] + mu[b + k]);
 }
 
 @compute @workgroup_size(64)
-fn stepAp(@builtin(global_invocation_id) id: vec3<u32>) {
-    let n = i32(id.x);
-    if (n < P.F || n >= (P.nr + 1) * P.F) { return; }
-    if (shareF((n % P.F) / P.np) < 1.0) { return; }
-    Ap[n] += P.dt * rateAp(n);
+fn shiftAp(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = i32(id.x); let L = P.L; let F = P.F; let np = P.np;
+    if (n < F || n >= P.nr * F) { return; }
+    let i = n / F; let j = (n % F) / np; let k = n % np;
+    if (j == 0 || j == P.ns) { return; }
+    let a = (i - 1) * L + (j - 1) * np + k; let b = i * L + (j - 1) * np + k;
+    Ep[n] -= 0.25 * outF(i) * Gp[n] * (mu[a] + mu[a + np] + mu[b] + mu[b + np]);
 }
+
+@compute @workgroup_size(64)
+fn stepAr(@builtin(global_invocation_id) id: vec3<u32>) { let n = i32(id.x); if (n < P.nr * P.F) { Ar[n] += P.dt * Er[n]; } }
+@compute @workgroup_size(64)
+fn stepAt(@builtin(global_invocation_id) id: vec3<u32>) { let n = i32(id.x); if (n >= P.L && n < (P.nr + 1) * P.L) { At[n] += P.dt * Et[n]; } }
+@compute @workgroup_size(64)
+fn stepAp(@builtin(global_invocation_id) id: vec3<u32>) { let n = i32(id.x); if (n >= P.F && n < (P.nr + 1) * P.F) { Ap[n] += P.dt * Ep[n]; } }
 
 // The polar filter: a workgroup per ring (np ≤ 512 values, 256 threads); its rates in workgroup memory in bit-reversed order, a
-// complex FFT, each mode m slowed to min(1, q / sin²(π m / np)), the FFT back, and dt of the result added to A
+// complex FFT, each mode m slowed to min(1, q / sin²(π m / np)), the FFT back
 var<workgroup> fre: array<f32, 512>;
 var<workgroup> fim: array<f32, 512>;
 
@@ -297,9 +412,9 @@ fn polarAr(@builtin(local_invocation_index) local: u32, @builtin(workgroup_id) w
     let i = ring / (P.ns + 1); let j = ring % (P.ns + 1); let q = shareF(j);
     if (q >= 1.0) { return; }
     let base = i * P.F + j * np;
-    for (var k = li; k < np; k += 256) { fre[reversed(k)] = rateAr(base + k); fim[reversed(k)] = 0.0; }
+    for (var k = li; k < np; k += 256) { fre[reversed(k)] = Er[base + k]; fim[reversed(k)] = 0.0; }
     filterRing(li, q);
-    for (var k = li; k < np; k += 256) { Ar[base + k] += P.dt * fre[k] / f32(np); }
+    for (var k = li; k < np; k += 256) { Er[base + k] = fre[k] / f32(np); }
 }
 
 @compute @workgroup_size(256)
@@ -308,9 +423,9 @@ fn polarAt(@builtin(local_invocation_index) local: u32, @builtin(workgroup_id) w
     let i = 1 + ring / P.ns; let j = ring % P.ns; let q = shareC(j);
     if (q >= 1.0) { return; }
     let base = i * P.L + j * np;
-    for (var k = li; k < np; k += 256) { fre[reversed(k)] = rateAt(base + k); fim[reversed(k)] = 0.0; }
+    for (var k = li; k < np; k += 256) { fre[reversed(k)] = Et[base + k]; fim[reversed(k)] = 0.0; }
     filterRing(li, q);
-    for (var k = li; k < np; k += 256) { At[base + k] += P.dt * fre[k] / f32(np); }
+    for (var k = li; k < np; k += 256) { Et[base + k] = fre[k] / f32(np); }
 }
 
 @compute @workgroup_size(256)
@@ -319,18 +434,19 @@ fn polarAp(@builtin(local_invocation_index) local: u32, @builtin(workgroup_id) w
     let i = 1 + ring / (P.ns + 1); let j = ring % (P.ns + 1); let q = shareF(j);
     if (q >= 1.0 || j == 0 || j == P.ns) { return; }
     let base = i * P.F + j * np;
-    for (var k = li; k < np; k += 256) { fre[reversed(k)] = rateAp(base + k); fim[reversed(k)] = 0.0; }
+    for (var k = li; k < np; k += 256) { fre[reversed(k)] = Ep[base + k]; fim[reversed(k)] = 0.0; }
     filterRing(li, q);
-    for (var k = li; k < np; k += 256) { Ap[base + k] += P.dt * fre[k] / f32(np); }
+    for (var k = li; k < np; k += 256) { Ep[base + k] = fre[k] / f32(np); }
 }
 `;
 
 // which buffers each kernel touches (binding numbers), for its bind group
 const kernels = {
     boundary: [3, 4, 11], curlAr: [1, 3, 4, 5], curlAt: [1, 2, 4, 6], curlAp: [1, 2, 3, 7],
-    curlBr: [1, 6, 7, 8], curlBt: [1, 5, 7, 9], curlBp: [1, 5, 6, 10],
-    stepAr: [1, 2, 5, 6, 7, 8, 9, 10], stepAt: [1, 3, 5, 6, 7, 8, 9, 10], stepAp: [1, 4, 5, 6, 7, 8, 9, 10], energy: [1, 5, 6, 7, 12],
-    wind: [6, 7, 13], polarAr: [1, 2, 5, 6, 7, 8, 9, 10], polarAt: [1, 3, 5, 6, 7, 8, 9, 10], polarAp: [1, 4, 5, 6, 7, 8, 9, 10]
+    rateAr: [1, 6, 7, 8], rateAt: [1, 5, 7, 9], rateAp: [1, 5, 6, 10], polarAr: [1, 8], polarAt: [1, 9], polarAp: [1, 10],
+    driveAt: [1, 7, 9, 11], driveAp: [1, 6, 10, 11], spread: [1, 17], join: [17], first: [17], there: [1, 14, 15, 16, 17], back: [1, 14, 15, 16, 17],
+    alongAr: [1, 5, 14], alongAt: [1, 6, 15], alongAp: [1, 7, 16], cells: [1, 8, 9, 10, 14, 15, 16, 17],
+    shiftAr: [1, 8, 14, 17], shiftAt: [1, 9, 15, 17], shiftAp: [1, 10, 16, 17], stepAr: [2, 8], stepAt: [3, 9], stepAp: [4, 10], energy: [1, 5, 6, 7, 12], wind: [6, 7, 13]
 };
 const sample = 8; // the wind's take is summed every this many steps
 
@@ -352,28 +468,32 @@ const encode = (header, arrays = []) => {
 };
 const send = (header, arrays) => fetch('/result', { method: 'POST', body: encode(header, arrays) });
 
-let device, buffers, pipelines, groups, params, counts, sizes, sizeOf;
+let device, buffers, pipelines, groups, params, counts, sizes, sizeOf, passes, spreading, trouble = ''; // (trouble: what the device itself complained of, a lost device or an error nobody asked for)
 
 const init = async ({ header: { grid, constants, offsets }, arrays: [geometry, Ar, At, Ap] }) => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('no WebGPU adapter');
     device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize, maxBufferSize: adapter.limits.maxBufferSize, maxStorageBuffersPerShaderStage: Math.min(8, adapter.limits.maxStorageBuffersPerShaderStage) } });
+    device.lost.then(({ message }) => { trouble = `the device was lost: ${message}`; });
+    device.addEventListener('uncapturederror', event => { trouble ||= event.error.message; });
     const { nr, ns, np } = grid, L = ns * np, F = (ns + 1) * np;
-    sizeOf = { nr, L };
-    sizes = { 1: geometry.length, 2: nr * F, 3: (nr + 1) * L, 4: (nr + 1) * F, 5: (nr + 1) * L, 6: nr * F, 7: nr * L, 8: nr * F, 9: (nr + 1) * L, 10: (nr + 1) * F, 11: 2 * L + 2 * F, 12: Math.ceil(nr * L / 256), 13: Math.ceil(L / 256) };
+    sizeOf = { nr, L, F };
+    ({ passes, spreading } = constants);
+    sizes = { 1: geometry.length, 2: nr * F, 3: (nr + 1) * L, 4: (nr + 1) * F, 5: (nr + 1) * L, 6: nr * F, 7: nr * L, 8: nr * F, 9: (nr + 1) * L, 10: (nr + 1) * F, 11: 2 * L + 2 * F, 12: Math.ceil(nr * L / 256), 13: Math.ceil(L / 256), 14: nr * F, 15: (nr + 1) * L, 16: (nr + 1) * F, 17: 5 * nr * L };
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
     buffers = Object.fromEntries(Object.entries(sizes).map(([binding, n]) => [binding, device.createBuffer({ size: 4 * n, usage })]));
-    buffers[0] = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    buffers[0] = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(buffers[1], 0, geometry);
     device.queue.writeBuffer(buffers[2], 0, Ar);
     device.queue.writeBuffer(buffers[3], 0, At);
     device.queue.writeBuffer(buffers[4], 0, Ap);
-    params = new DataView(new ArrayBuffer(128));
-    [nr, ns, np, L, F, offsets.rFace, offsets.rCell, offsets.H, offsets.dR, offsets.flow, offsets.sFace, offsets.sinFace, offsets.sCell, offsets.sinCell, offsets.dTheta, 0]
+    params = new DataView(new ArrayBuffer(144));
+    const o = offsets;
+    [nr, ns, np, L, F, o.rFace, o.rCell, o.H, o.dR, o.flow, o.sinFace, o.sCell, o.sinCell, o.dTheta, o.outCell, o.outFace, o.shareFace, o.shareCell, o.weightR, o.weightH, o.weightT, o.weightP, o.bulk, o.passR, o.passT, o.passP]
         .forEach((v, n) => params.setInt32(4 * n, v, true));
-    [constants.dr, constants.ds, constants.dp, constants.D0, constants.eta, constants.eps2, 0, 0, constants.rcTop].forEach((v, n) => params.setFloat32(64 + 4 * n, v, true));
-    [offsets.outCell, offsets.outFace, offsets.shareFace, offsets.shareCell].forEach((v, n) => params.setInt32(112 + 4 * n, v, true));
+    [constants.dr, constants.ds, constants.dp, constants.D0, 0, 0, 0, constants.spreading].forEach((v, n) => params.setFloat32(112 + 4 * n, v, true));
     if (np > 512 || (np & (np - 1))) throw new Error(`the polar filter takes up to 512 columns, a power of two, not ${np}`);
+    device.pushErrorScope('validation'); // a kernel bound wrongly must fail here, not leave the steps silently undone
     const module = device.createShaderModule({ code: shader });
     const info = await module.getCompilationInfo();
     const errors = info.messages.filter(m => m.type === 'error');
@@ -384,7 +504,13 @@ const init = async ({ header: { grid, constants, offsets }, arrays: [geometry, A
         pipelines[name] = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: name } });
         groups[name] = device.createBindGroup({ layout: pipelines[name].getBindGroupLayout(0), entries: [0, ...used].map(binding => ({ binding, resource: { buffer: buffers[binding] } })) });
     }
-    counts = { boundary: F, curlAr: (nr + 1) * L, curlAt: nr * F, curlAp: nr * L, curlBr: nr * F, curlBt: (nr + 1) * L, curlBp: (nr + 1) * F, stepAr: nr * F, stepAt: (nr + 1) * L, stepAp: (nr + 1) * F, energy: nr * L, wind: L, polarAr: nr * (ns + 1), polarAt: nr * ns, polarAp: nr * (ns + 1) };
+    const edges = { Ar: nr * F, At: (nr + 1) * L, Ap: (nr + 1) * F };
+    counts = { boundary: F, curlAr: (nr + 1) * L, curlAt: nr * F, curlAp: nr * L, cells: nr * L, spread: nr * L, join: nr * L, first: nr * L, there: nr * L, back: nr * L, driveAt: (nr + 1) * L, driveAp: (nr + 1) * F, energy: nr * L, wind: L, polarAr: nr * (ns + 1), polarAt: nr * ns, polarAp: nr * (ns + 1) };
+    for (const kind of ['rate', 'along', 'shift', 'step']) for (const [name, n] of Object.entries(edges)) counts[kind + name] = n;
+    const most = Math.max(...Object.values(counts)), can = 64 * device.limits.maxComputeWorkgroupsPerDimension;
+    if (most > can) throw new Error(`a grid of ${nr} × ${ns} × ${np} cells has ${most} edges of one kind; this device takes up to ${can} in one dispatch`);
+    const invalid = await device.popErrorScope();
+    if (invalid) throw new Error(`WebGPU validation: ${invalid.message}`);
     return { header: { ok: true, adapter: [adapter.info?.vendor, adapter.info?.architecture].filter(Boolean).join(' / ') } };
 };
 
@@ -398,6 +524,7 @@ const read = async bindings => {
         out.push(new Float32Array(s.getMappedRange().slice(0)));
         s.destroy();
     }
+    if (trouble) throw new Error(trouble);
     return out;
 };
 
@@ -413,17 +540,19 @@ const run = (names, size = 64) => {
 };
 
 // a day: the driving (χ at its start and end, the twist edges at its start and end), then `steps` steps of dt days; back: 'B' for
-// the whole field, 'measure' for the energy by workgroups, B_r on the source surface and the wind's take of the day (B_θ² + B_φ² of
-// the top layer of cells by workgroups, summed over the samples, and their number), or nothing
+// the whole field, 'measure' for the energy by workgroups, the wind's take of the day (B_θ² + B_φ² of the top layer of cells by
+// workgroups, summed over the samples, and their number) and B_r, A_θ and A_φ on the source surface, or nothing
 const day = async ({ header: { steps, dt, read: back }, arrays }) => {
     let offset = 0;
     for (const a of arrays) { device.queue.writeBuffer(buffers[11], offset, a); offset += a.byteLength; }
-    params.setFloat32(64 + 4 * 6, dt, true);
+    params.setFloat32(112 + 4 * 4, dt, true);
+    params.setFloat32(112 + 4 * 6, 1 / (steps * dt), true);
     device.queue.writeBuffer(buffers[13], 0, new Float32Array(sizes[13]));
-    const order = ['boundary', 'curlAr', 'curlAt', 'curlAp', 'curlBr', 'curlBt', 'curlBp', 'stepAr', 'stepAt', 'stepAp', 'polarAr', 'polarAt', 'polarAp'];
+    const each = kind => ['Ar', 'At', 'Ap'].map(name => kind + name), order = ['boundary', ...each('curl'), ...each('rate'), ...each('polar'), ...each('along'), ...(spreading ? ['cells', 'spread'] : []), 'driveAt', 'driveAp',
+        'cells', 'first', ...Array.from({ length: passes - 1 }, (_, p) => p % 2 ? 'back' : 'there'), ...(spreading ? ['join'] : []), ...each('shift'), ...each('step')];
     const sampled = [...order.slice(0, 4), 'wind', ...order.slice(4)];
     for (let s = 1; s <= steps; s++) {
-        params.setFloat32(64 + 4 * 7, s / steps, true);
+        params.setFloat32(112 + 4 * 5, s / steps, true);
         device.queue.writeBuffer(buffers[0], 0, params.buffer);
         const encoder = device.createCommandEncoder(), pass = encoder.beginComputePass();
         for (const name of s % sample ? order : sampled) {
@@ -436,13 +565,14 @@ const day = async ({ header: { steps, dt, read: back }, arrays }) => {
     }
     if (!back) {
         await device.queue.onSubmittedWorkDone();
+        if (trouble) throw new Error(trouble);
         return { header: { ok: true } };
     }
     run(['boundary', 'curlAr', 'curlAt', 'curlAp']); // B of the field as it is now
     if (back === 'B') return { header: { ok: true }, arrays: await read([5, 6, 7]) };
     run(['energy']);
-    const [sums, taken] = await read([12, 13]), { nr, L } = sizeOf, top = await readRange(5, nr * L, L);
-    return { header: { ok: true, samples: Math.floor(steps / sample) }, arrays: [sums, top, taken] };
+    const [sums, taken] = await read([12, 13]), { nr, L, F } = sizeOf, lid = [await readRange(5, nr * L, L), await readRange(3, nr * L, L), await readRange(4, nr * F, F)];
+    return { header: { ok: true, samples: Math.floor(steps / sample) }, arrays: [sums, taken, ...lid] };
 };
 
 // a slice of a buffer: count values from `from`

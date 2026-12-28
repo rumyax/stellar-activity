@@ -41,7 +41,7 @@ views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML
 |---|---|---|
 | 1 surface | the magnetic map, spots, the butterfly diagram, the polar reversals | advection–diffusion of B_r on the sphere; bipoles emerging at random by Joy's and Hale's laws |
 | 2 PFSS | open and closed field, coronal holes, streamers | the current-free field: spherical harmonics and a Laplace solver on the grid |
-| 3 magnetofriction | free energy, flux ropes, the chirality of filaments, loss of equilibrium | ∂A/∂t = v × B − ηJ with v = J × B / νB² (van Ballegooijen et al. 2000; Yeates, Mackay & van Ballegooijen 2008) |
+| 3 magnetofriction | free energy, flux ropes, the chirality of filaments, loss of equilibrium | ∂A/∂t = v × B with v = J × B / νB², in a scheme that keeps the helicity (van Ballegooijen et al. 2000; Yeates, Mackay & van Ballegooijen 2008) |
 | 4 thread thermodynamics | prominences by evaporation and condensation, coronal rain | field-aligned 1D hydrodynamics, implicit Spitzer conduction, optically thin losses Λ(T), TRAC (Luna, Karpen & DeVore 2012; Johnston & Bradshaw 2019) |
 | 5 local MHD | reconnection, plasmoids, flare loops, evaporation, eruptions by the torus and kink instabilities | finite volumes: states on the faces to the fifth order (MP5), HLLD + constrained transport, SSP-RK3, anisotropic conduction by super time stepping (RKL1), radiative losses, B0 splitting |
 | 6 global MHD | eruptions anywhere on the star, the wind | the same in a spherical shell (Yin–Yang grid), an Alfvén speed limiter |
@@ -79,7 +79,7 @@ about as they would under a full load of our own:
 | the laptop, 8 cores, JS | — | ~1.5·10⁶ | ~128³ | ~8 days |
 | the laptop, integrated GPU, WebGPU | — | ~10⁷ | ~128³ | ~1 day |
 | Hetzner AX162-R (48 Zen 4 cores, 256 GB), the same JS | €199/month | ~2·10⁷ (estimate) | any | ~14 h |
-| RTX 4090, 24 GB, float32 | $0.35–0.75/h | ~1–3·10⁸ (estimate) | ~500³ | 1–3 h, $0.5–2 |
+| RTX 4090, 24 GB, float32 | $0.35–0.9/h | ~1–3·10⁸ (estimate) | ~500³ | 1–3 h, $0.5–2 |
 | H100, 80 GB | $2.2–4.5/h | ~3·10⁸ (AthenaK, by its authors) | ~750³ | ~1 h, $2–4.5 |
 | 8 × H100 | ~$18–37/h | ~2·10⁹ | ~1500³ | ~8 min, $3–5 |
 
@@ -88,7 +88,7 @@ Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4
 | Run | The laptop | Rented |
 |---|---|---|
 | surface, an 11-year cycle | minutes | — |
-| magnetofriction | 32 × 96 × 256: ~45 min a simulated year on the integrated GPU (measured); 48 × 160 × 512: ~15 h | 4090: 48 × 160 × 512, 15 min and $0.22 a year (measured) |
+| magnetofriction, with a search for ropes every day | 32 × 96 × 256: ~2 h a simulated year on the integrated GPU (measured over 44 days) | 4090: 32 × 96 × 256, 20 min a year beside five other runs; 48 × 160 × 512, 1.5 h and $1.4 a year alone on the card (from the pace measured) |
 | 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
 | 2.5D flare or prominence | on the integrated GPU a prominence on 384 × 256 cells in 22 min, a flare on 512 × 754 in 37 (measured) | 4090: a flare on 2048 × 2422, ~4 h, $3.6; a prominence on 1536 × 1024, ~2 h (measured) |
 | 3D eruption with a flare, a 100 Mm box | 128³ (0.8 Mm cells): ~1 h on the GPU, ~8 h on the CPU | 4090: 384³, $1–7; H100: 512³, $25–45; 8 × H100: 1024³, $400–750 |
@@ -114,41 +114,39 @@ Each stage ends with a report checked against observations or the literature.
    the hardware measured on the CPU and the integrated GPU.
 1. **The surface** (done 2026-12-20). Flux transport on the sphere (differential rotation, meridional flow, supergranular
    diffusion, decay into the interior) with bipoles emerging in the butterfly wings by Joy's and Hale's laws; spots and faculae in
-   the views, magnetograms, synoptic maps, butterfly diagrams, videos. With the emergence scaled to the observed polar fields, the
-   reversals fall within −0.5…+1.9 years of the maxima, the polar caps hold 4–6.5 G at the minima, the axial dipole 1.7–3.4 G,
-   sunspots cover 1600–2100 MSH of the whole star at the maxima; the unsigned flux is 1.2–1.4 times that of cycle 24 on maps as
-   smooth. η = 500 km²/s and a decay over 10 years were needed (the readme tells why).
+   the views, magnetograms, synoptic maps, butterfly diagrams, videos. Since 27 December 2026 the regions are drawn from the statistics
+   of cycle 24 and nothing in them is fitted to what comes out: over six draws the polar fields reverse within −1.9…+2.5 years of the
+   maxima, the polar caps hold 1.2–7.3 G at the minima, the axial dipole 0.7–3.1 G, sunspots cover 2600–4000 MSH of the whole star in the
+   highest year, the unsigned flux is 3.7–5.4·10²³ Mx, in the reported run 1.0–1.2 times that of cycle 24 on maps as smooth.
 2. **The potential corona** (done 2026-12-20). PFSS with the source surface at 2.5 R on the grid of the magnetofrictional models
    (uniform in ln r, cos θ, φ), solved exactly by discrete harmonics; field-line tracing, coronal holes, the current sheet;
    synthetic EUV and X-ray images from loops by the RTV scaling laws (Rosner, Tucker & Vaiana 1978). The current sheet tilts by
-   3–25° at the minima and 73–84° at the maxima (WSO: 5–15° and 70–80°), the polar holes reach down to 52–64°, the open flux is
-   1.6–6.3 × 10²² Mx, the loops are 1.4 MK quiet and up to 3–3.5 MK in active regions.
-3. **Magnetofriction** (done 2026-12-21). The corona with currents, driven by the surface from below — its B_r through a stream
-   function, the shear of the differential rotation and the meridional flow, the twist of new regions, helicity condensation
-   by the vortical supergranules (Mackay, DeVore & Antiochos 2014) — on a 32 × 96 × 256 grid of the kind of stage 2 with a polar
-   filter, on the integrated GPU through WebGPU (five years in 4 hours); filament channels and filaments, the Sun in Hα,
-   eruptions as bursts of the power the wind carries out. Over five years from the minimum through the maximum: the filament
-   channels keep the hemispheric rule at 80% (64% without condensation; observed 80–90%), the free energy is 15% of the
-   potential (Yeates 2024: ~14–25%), the open flux 1.8 times the potential field's, steady with no build-up of helicity. On
-   the grid of stage 2 (48 × 160 × 512, rented RTX 4090, 76 min) the channels keep the rule at 89% and the free energy is 27%:
-   the coarse grid loses half of it.
-   *Open:* the polar crowns keep the rule at only 48% on either grid, 34–39% in the late rise. Not the grid, the height of the
-   measure or the frame: the shear of the differential rotation on their wide inversion lines wins (without it 71%), where
-   the model of Yeates & Mackay (2012) and polarimetry keep the rule through the rise; condensation four times stronger gives
-   78% but a third of the energy free and four times the wind power. Not the diffusion either (η = 0 changes nothing on
-   either grid); untested: how regions appear (patches of B_r here, inserted twisted 3D bipoles there) and the measure
-   (every line poleward of 50° here, the longitude-averaged skew along the polar crown there).
-   The filaments as dips keep the rule at 51–54% (they form at the polar crowns and in weak fields); eruptions are slow and rare
-   (~1–2 a month against ~1.5 a day in models tracking flux ropes).
+   7–27° at the minima and 71–84° at the maxima (WSO: 5–15° and 70–80°), the polar holes reach down to 58–65°, the open flux is
+   1.6–6.1 × 10²² Mx, the loops are 1.4 MK quiet and up to 2.7–3.1 MK in active regions.
+3. **Magnetofriction** (done 2026-12-21, mended 2026-12-27). The corona with currents, driven by the surface from below — its B_r
+   through a stream function, the shear of the differential rotation and the meridional flow, regions that come up where they are and
+   bring the twist observed, helicity condensation by the vortical supergranules (Mackay, DeVore & Antiochos 2014) — on a 32 × 96 × 256
+   grid of the kind of stage 2 with a polar filter, by a scheme that keeps the helicity, on the integrated GPU through WebGPU (five
+   years in 10 hours); filament channels and filaments, the Sun in Hα, flux ropes followed from day to day until they let go, the books
+   of the helicity and of the energy. Over the rise and the maximum of a cycle, for four random draws of the regions: the channels keep
+   the hemispheric rule at 79 ± 3% (observed 80–90%), the free energy is 26 ± 2% of the potential (Yeates 2024: ~14–25%), the open flux
+   1.7 times the potential field's, 19 ropes at a time, one let go every six days. On the grid of stage 2, tried for one of the four
+   draws, the chirality of the channels and the open flux stay, the free energy is a fifth higher and one and a half times as many ropes
+   let go.
+   *Open:* the polar crowns run against the rule (22 ± 12%), and do so in each of three cycles of one Sun on coarse cells, as in Mackay
+   et al. (2018) with a condensation as weak: on their east–west lines the differential rotation twists the wrong way faster than the
+   condensation that was measured mends it. With half its slope, with a condensation 5.6 times stronger and in part with a faster
+   relaxation they come round in the rise, but not for long after the maximum. The free energy and the ropes hang on the friction, which
+   nothing measured sets, and on the cells. The filaments as dips keep the rule at 61%, the weak ones at half.
 4. **The thermodynamics of prominences** (done 2026-12-21). 1D hydrodynamics along field lines through the dips of the filaments
    of stage 3 (HLLC with a hydrostatic reconstruction, implicit Spitzer conduction, implicit optically thin losses, TRAC, 10 Mm
    of chromosphere under each foot), heated at the feet as by Luna, Karpen & DeVore (2012), the lines in worker threads. On 120
-   lines of the corona on the grid of stage 2 for 24 hours (55 min on 32 rented cores, $1.1): all condense, 77 hold threads at
-   the end — 40 of the 47 dipped ones — 20 Mm long at n ≈ 10¹¹ cm⁻³; blobs fall at 25 km/s; where no thread stays the cycles of
-   evaporation and condensation last 3.4 h (Luna et al.: 2.5–18 h; EUV pulsations 3–16 h). *Open:* the condensed plasma sits at
+   lines of the corona of stage 3 for 24 hours, run again on its mended field on 27 December 2026: all condense, 76 hold threads at
+   the end — 44 of the 50 dipped ones — 37 Mm long at n ≈ 1.7·10¹¹ cm⁻³; blobs fall at 20 km/s; where no thread stays the cycles of
+   evaporation and condensation last 2.7 h (Luna et al.: 2.5–18 h; EUV pulsations 3–16 h). *Open:* the condensed plasma sits at
    the floor of 2·10⁴ K (no optically thick radiation, no partial ionization); one heating for all lines, not tied to their
-   field; the field static; masses only as ranges (a thread 200 km across: 8·10¹² g in all; the dips filled 0.1–10%:
-   2·10¹⁴–2·10¹⁶ g).
+   field; the field static, and most threads too heavy for it; masses only as ranges (a thread 200 km across: 2.7·10¹³ g in all; the
+   dips filled 0.1–10%: 9·10¹⁴–9·10¹⁶ g).
 5. **The MHD core and local flares.** WGSL kernels with a JS reference; the standard tests (Brio–Wu, Orszag–Tang, field-loop
    advection, the GEM reconnection challenge, the Titov–Démoulin flux rope); then a 2.5D standard flare (plasmoids,
    evaporation, a GOES-like light curve), a 2.5D prominence by evaporation and condensation, a 3D flux-rope eruption at 128³.

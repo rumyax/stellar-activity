@@ -1,17 +1,42 @@
 import { readFileSync } from 'node:fs';
 import { axis } from './axis.js';
+import { births } from './births.js';
+import { browser } from './browser.js';
+import { corona } from './corona.js';
 import { ideal } from './eos.js';
 import { flare, measure as flareMeasure, sheet as flareSheet } from './flare.js';
+import { friction } from './friction.js';
 import { gem, measure } from './gem.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
 import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
-import { k, mp } from './constants.js';
+import { Rsun, k, mp } from './constants.js';
 import { units } from './units.js';
 
 // every line is for the eye, with the JS core or what it should be beside it; but a line with a number that is none fails the suite
 const say = console.log;
 console.log = line => { say(line); if (/NaN|Infinity|undefined/.test(line)) process.exitCode = 1; };
+
+// The corona of stage 3 on the GPU (friction-gpu.js) against friction.js: a dipole of 5 G with a region of ±100 G in it, whose poles
+// turn while the wind blows, the same steps by both
+{
+    const c = corona({ grid: [16, 48, 128], source: 2.5 }), settings = { relaxation: { surface: 3.2e15, power: 2 }, polar: 45, hyperdiffusion: 1e31, outflow: { speed: 100, width: 0.1 } }, { ns, np, layer: L } = c, F = (ns + 1) * np;
+    const state = { flux: 2 * Math.PI * (0.1 * Rsun) ** 2 * 100, width: 0.1, poles: [{ latitude: 0.35, longitude: 1, sign: 1 }, { latitude: 0.35, longitude: 1.3, sign: -1 }] }, dot = (th, ph, p) => Math.cos(th) * Math.sin(p.latitude) + Math.sin(th) * Math.cos(p.latitude) * Math.cos(ph - p.longitude);
+    const own = Float64Array.from({ length: L }, (_, n) => state.poles.reduce((sum, p) => sum + 100 * p.sign * Math.exp(-0.5 * (Math.acos(Math.min(1, dot(Math.acos(c.sCell[Math.floor(n / np)]), (n % np + 0.5) * c.dp, p))) / 0.1) ** 2), 0));
+    c.solve(own.map((v, n) => v + 5 * c.sCell[Math.floor(n / np)]));
+    const field = c.volume(), chi = c.stream(new Float64Array(L)), cpu = friction(c, settings, Rsun), gpu = friction(c, settings, Rsun, { single: true }), still = [new Float64Array(L), new Float64Array(F)], turned = [new Float64Array(L), new Float64Array(F)];
+    births(c, Rsun).turn(state, 0.1 * state.flux ** 2, own, ...turned);
+    cpu.fromField(field, chi);
+    gpu.fromField(field, chi);
+    const device = await browser('src/friction-gpu.html'), { geometry, offsets, constants } = gpu.device(), edges = [still, turned].map(([T, P]) => { const a = new Float64Array(L), b = new Float64Array(F); gpu.setBoundary(chi, T, P, a, b); return [a, b]; }), steps = 60, dt = 0.8 * cpu.dtMax;
+    await device.call({ task: 'init', grid: { nr: c.nr, ns, np }, constants, offsets }, [geometry, gpu.Ar, gpu.At, gpu.Ap]);
+    const { arrays } = await device.call({ task: 'day', steps, dt, read: 'B' }, [edges[0][0], edges[1][0], edges[0][1], edges[1][1]].map(a => Float32Array.from(a)));
+    await device.close();
+    for (let s = 1; s <= steps; s++) { cpu.setBoundary(chi, turned[0].map(v => v * s / steps), turned[1].map(v => v * s / steps)); cpu.advance(dt); }
+    cpu.curlA();
+    const apart = [cpu.Br, cpu.Bt, cpu.Bp].map((b, q) => { let most = 0; for (let n = 0; n < b.length; n++) most = Math.max(most, Math.abs(b[n] - arrays[q][n])); return most; }), moved = Math.max(...cpu.Bp.map((v, n) => Math.abs(v - field.Bp[n])));
+    console.log(`Magnetofriction on the GPU against the JS core, 16 × 48 × 128 cells, ${steps} steps while the poles of a region of ±100 G turn: B_r, B_θ, B_φ within ${apart.map(v => v.toExponential(1)).join(', ')} G; B_φ has changed by up to ${moved.toFixed(0)} G`);
+}
 
 // The MHD core on the GPU against the JS core (`npm run checks:gpu`, Chrome with WebGPU): the same problems from the same states,
 // the GPU in single precision. Brio–Wu (1D), the Orszag–Tang vortex (2D), the field loop (2D) and a circularly polarized Alfvén

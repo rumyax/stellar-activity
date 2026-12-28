@@ -10,15 +10,15 @@ memory, while other simulations held seven of the cores.
 | `npm run star` | the page of the star: `runs/<start>-star/report.html` | under a second |
 | `npm run spin` | 217 frames of the turning Sun with fixed spots, 54 days (2 rotations) | 11 s |
 | `npm run video -- runs/<start>-spin` | the frames into `video.mp4` with ffmpeg (two threads) | a few seconds |
-| `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, twist and chirality, the shear of the flows), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above, flows meeting in one cold cell, the heat of plasma in a strong field, what the grid takes from flux ropes, the edge of a rope, arcades and waves at a wall that the field is tied to, the balance of ropes with a sharp and a smooth edge, clumps far denser than what they fly through) | ~20 min (with other runs on the machine) |
-| `npm run checks:gpu` | the MHD core on the GPU against the JS core: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 stages of conduction, resistivity, GEM on 128 × 64, reconnection at a fixed spot of resistivity, a small flare, one by the anomalous resistivity alone, one with that of thin sheets on columns that widen, TRAC along a column, an open top, a small prominence, flows meeting in one cold cell, the heat of plasma in a strong field, dense clumps, the floors at work, a 3D box with all of the physics, two runs repeated to the last bit | ~10 min (with other runs on the machine; Orszag–Tang: 1–2 s on the GPU, 80–120 s in JS) |
-| `npm run surface` | 33 years of the surface (one cycle of spin-up and two reported) with both videos | 4.5 min |
+| `npm run checks` | the checks of the surface transport (harmonics, rotation, flux, convergence), of the potential field, of magnetofriction (A, divergence, a held potential field, the helicity kept, the hyperdiffusion, twist and chirality, a region that comes up, the shear of the flows, the rope finder), of the threads (rest, scaling laws, a condensing dip) and of the MHD core (the standard tests, gravity, radiation, conduction, resistivity varying in space, GEM in a closed box, an atmosphere tied to a photosphere and open above, flows meeting in one cold cell, the heat of plasma in a strong field, what the grid takes from flux ropes, the edge of a rope, arcades and waves at a wall that the field is tied to, the balance of ropes with a sharp and a smooth edge, clumps far denser than what they fly through) | ~20 min (with other runs on the machine) |
+| `npm run checks:gpu` | the corona of stage 3 and the MHD core on the GPU against the JS ones: Brio–Wu, Orszag–Tang on 128², the field loop, the Alfvén wave on up to 64³, the atmosphere, radiation, conduction, a static low-β corona under 128 stages of conduction, resistivity, GEM on 128 × 64, reconnection at a fixed spot of resistivity, a small flare, one by the anomalous resistivity alone, one with that of thin sheets on columns that widen, TRAC along a column, an open top, a small prominence, flows meeting in one cold cell, the heat of plasma in a strong field, dense clumps, the floors at work, a 3D box with all of the physics, two runs repeated to the last bit | ~10 min (with other runs on the machine; Orszag–Tang: 1–2 s on the GPU, 80–120 s in JS) |
+| `npm run surface` | 33 years of the surface (one cycle of spin-up and two reported) with both videos | 3 min |
 | the same without videos (`"video": null`) on a 128 × 256 grid | for trying parameters | 25 s |
-| `npm run corona` | the photosphere again and its potential corona over the two reported cycles, both videos | 8.5 min, ~450 MB at the peak |
+| `npm run corona` | the photosphere again and its potential corona over the two reported cycles, both videos | 6 min, ~450 MB at the peak |
 | the same with a coarse corona (`[24, 80, 256]`), the surface at 128 × 256, one cycle, no videos | for trying parameters | 25 s |
-| `npm run friction` | the photosphere again, then five years of the corona with currents on the GPU (32 × 96 × 256 cells, 832 steps a day) from the minimum through the maximum of cycle 1, a frame every 6 days | 4 h |
-| the same for a year (`"years": 1`) | | ~45 min |
-| the same for 60 days (`"years": 0.164`) | for trying parameters | 8 min |
+| `npm run friction` | the photosphere again, then five years of the corona with currents on the GPU (32 × 96 × 256 cells, 934 steps a day) from the minimum through the maximum of cycle 1, a search for ropes every day, a frame every 6 days | 10 h (20 s a day, measured over 44 days) |
+| the same for a year (`"years": 1`) | | 2 h |
+| the same on 24 × 64 × 128 cells for a year and a half | for trying parameters | 22 min |
 | `npm run prominence` | the plasma along 60 field lines through the dips of the filaments of the newest magnetofriction run, a day each, on 4 threads | ~2 h with the cores free |
 | `node src/prominence-report.js runs/<start>-prominence` | the page and the video of a prominence run again from its files | ~1 min |
 | `npm run gem` | the GEM reconnection challenge on the GPU: η = 0.005 on 256 × 128, 512 × 256 and 1024 × 512, then η = 0, 0.0025, 0.01, 0.02 on 512 × 256 and three runs with the resistivity of thin sheets on 256 × 128 and 512 × 256, each to t = 40 Ω_i⁻¹, and the page | 19 min on the integrated GPU with nothing else on it (1024 × 512: 9 min; 140–165 ns a cell-step) |
@@ -36,7 +36,7 @@ memory, while other simulations held seven of the cores.
 | `npm run eruption` | the eruption of a flux rope in 3D on the GPU (`eruption` in config.json, 74 × 82 × 84 cells of 3 Mm): 30 s of settling under friction and 10 minutes of the eruption; the measures, the lines of the field and the density and temperature of the box every 10 s, the state every 100 s, then the page and the video | 73 min on the integrated GPU with nothing else on it, the page and the video included (17 600 steps of 14 stages of conduction on average) |
 | `npm run eruption -- --resume runs/<start>-eruption [--until s] [--every s]` | an eruption carried on from its last snapshot | |
 | `node src/eruption-report.js runs/<start>-eruption` | the page and the video of an eruption again from its files | a few minutes |
-| `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its eruptions by half-years; the polar crowns by phase of the cycle | under a second |
+| `npm run compare -- runs/<a> runs/<b>` | magnetofriction runs side by side: the hemispheric rule of the channels (all, strong, polar crowns) and the filaments, the free energy, the open flux, the wind and its bursts, the ropes that let go, by half-years; the polar crowns by phase of the cycle; the channels by latitude and by how their inversion lines run; of several runs the mean and the scatter | under a second |
 | `npm run bench` | one 64³ MHD box on one thread, 6 timed steps | ~10 s |
 | `npm run bench:gpu` | the same box on the GPU in headless Chrome, 30 timed steps | ~5 s |
 
@@ -96,10 +96,15 @@ CHROME=/usr/local/bin/chrome-pod npm run bench:gpu
 CHROME=/usr/local/bin/chrome-pod npm run friction -- config-full.json    # config.json with "grid": [48, 160, 512] in friction
 ```
 
-Measured there: the MHD box above at 0.5 ns per cell-step, 115 times the integrated GPU; five years of magnetofriction in 11 minutes
-on 32 × 96 × 256 cells (4 hours on the laptop) and in 76 minutes on the grid of stage 2, 48 × 160 × 512 (2796 steps a day, ~0.7 ms a step;
-about $1.1). Several runs on the coarse grid share the card well: four at once took 18 minutes. The card agrees with the CPU
-code to 8·10⁻⁵ G of 100 G after 200 steps of the full grid, and gives the same five years as the integrated GPU.
+Measured there: the MHD box above at 0.5 ns per cell-step, 115 times the integrated GPU. Magnetofriction keeps the card waiting: with a
+search for ropes and the books of the energy every day Node works about as long as the card. Five years took 1.6 hours on 32 × 96 × 256
+cells, six runs side by side, and up to 2.1 with nine; 33 years on 24 × 64 × 128 cells (`"losses": null`, `"lines": 60`, `"every": 6`
+and `"keep": 1` in `ropes`, the surface on 128 × 256) 2 hours, eight runs at a time. On the grid of stage 2, 48 × 160 × 512 (2777 steps
+a day), five years took 8.9 hours, more than half of them beside up to eight other runs. With the card to itself a day took 15 s, 4 of
+them for the books of the energy, which makes 7.7 hours (from day 573 of that run on the books were thinned by hand to every fourth day;
+there is no setting for it). All the runs of 27 and 28 December 2026, 21 of magnetofriction and the 120 lines of stage 4, took one card
+9.4 hours, $8.44. (By the lighter scheme used until then, without the search and the books, five years took 11 minutes on 32 × 96 × 256
+cells and 76 on 48 × 160 × 512.) `npm run checks:gpu` holds the card to the CPU code there as well.
 
 The flares, the ropes and the eruptions below are by quartics, on one RTX 4090 that they mostly shared: 7 eruptions, 44 ropes and
 some 40 flares, most of these on 256² and 512² and eight by lines for comparison, took 7.3 hours of it in all, $6.53. Side by side

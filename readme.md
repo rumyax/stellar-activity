@@ -14,13 +14,16 @@ what lifting it would take: [docs/limits.md](docs/limits.md).
 corona with currents of stage 3 a year after that maximum, after five years of driving: closed field lines from white (untwisted)
 to green (a turn or more), open ones in blue and orange by polarity.*
 
-**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. The MHD core of stage 5 (JS and WGSL, with
-gravity, radiation, conduction and resistivity, a pluggable equation of state) passes the standard tests and the GEM reconnection
-challenge. It runs the 2.5D standard flare with TRAC, reconnected by a resistivity that sets in where the sheet has thinned to a
-few cells (a C7 flare at 0.055–0.062 of B₀v_A, its soft X-rays as hot as those of Ruan et al. 2020), and by the grid alone on up
-to 2048² cells; the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on
-1536 × 1024; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s,
-with a weak C flare under it. The global dynamic corona (stage 6) comes next.
+**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. The corona with currents, over the rise and the
+maximum of a cycle and for four random draws of its active regions, keeps the hemispheric rule in 79 ± 3% of its filament channels, but
+not at the polar crowns; its free energy is 26 ± 2% of the potential one, and it lets a flux rope go every six days (on a finer grid,
+tried for one of the four, it holds a fifth more energy and lets one go every four). The MHD core of stage 5 (JS and WGSL, with gravity,
+radiation, conduction and resistivity, a pluggable equation of state) passes the standard tests and the GEM reconnection challenge. It
+runs the 2.5D standard flare with TRAC, reconnected by a resistivity that sets in where the sheet has thinned to a few cells (a C7 flare
+at 0.055–0.062 of B₀v_A, its soft X-rays as hot as those of Ruan et al. 2020), and by the grid alone on up to 2048² cells; the 2.5D
+prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on 1536 × 1024; and the eruption
+of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s, with a weak C flare under it. One law
+of heating for all links and then the global dynamic corona (stage 6) come next.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
 the MHD; ffmpeg for the videos. Each stage below ends with its commands; `npm run checks` and `npm run checks:gpu` test the
@@ -96,45 +99,59 @@ and slowly lost to the interior (surface flux transport; Leighton 1964, Wang, Na
   rings, exact for every mode (the rotation turns it, the diffusion damps it by exp(−η m² Δt / R² sin²θ), so the small cells at the
   poles set no limit), and the other half across. The net flux stays zero to round-off.
 - Emergence: a cycle every 11 years, the rate rising and falling as t³ / (exp(t² / b²) − 0.71), b = 48 months, the maximum 4.3 years
-  after the start (Hathaway, Wilson & Reichmann 1994); two belts whose middle drifts as 28° exp(−t / 90 months) (Hathaway 2011);
-  1500 regions a cycle with 10²¹–8·10²² Mx a polarity, dN/dΦ ∝ Φ^−1.7; the polarities 4° (Φ / 10²² Mx)^0.4 apart, tilted toward the
-  equator by 1.5 √λ degrees (Joy's law) with a scatter of 15° (Φ / 10²¹ Mx)^−¼, so that big regions keep to the law; the leading
-  polarity opposite in the two hemispheres and from cycle to cycle (Hale's law). Each polarity is a Gaussian patch a quarter of the
-  separation wide, scaled on the grid to carry its flux exactly.
-- Spots, for the views: a region above 5·10²⁰ Mx gets a leading and a following spot, the leading one with half the region's flux
-  at 1.5 kG (4.6·10¹⁹ Mx per millionth of the hemisphere, MSH), the following one 0.6 of its area; they shrink by 10 MSH a day (the
-  Gnevyshev–Waldmeier rule), so the biggest live two months, and ride with the rotation of their latitude.
+  after the start (Hathaway, Wilson & Reichmann 1994); two belts whose middle drifts as 28° exp(−t / 90 months) (Hathaway 2011).
+- The regions are those of a cycle like the 24th, on the scale of HMI's magnetograms. 750 a cycle carry more than 10²¹ Mx a polarity,
+  log-normal about 10^22.5 Mx with 0.875 dex and cut off as exp(−Φ / 10²² Mx), a fit to the 1072 regions of [Yeates
+  2024](https://arxiv.org/abs/2405.14322): some 37 pass 2·10²² Mx and 10 pass 3·10²². The polarities stand 3.3° log₁₀(Φ / 8.4·10¹⁹ Mx)
+  apart, 6.9° at 10²² Mx, give or take a factor of 1.5: the medians in Fig. 4 of [Nogueira et al.
+  2026](https://arxiv.org/abs/2602.13677), their fluxes brought to the scale of HMI (their printed law, a little lower than those
+  medians, gives 6.4°). They are tilted toward the equator by 28.6° sin λ (Joy's law, by the same) with a scatter of 20° for the small
+  and 11° for the big ones ([Lemerle et al. 2015](https://arxiv.org/abs/1511.08548)) and long tails (Student's t). The leading polarity
+  is opposite in the two hemispheres and from cycle to cycle (Hale's law), but for 3.5% of the regions, whose tilts scatter twice as
+  widely about the same direction ([Muñoz-Jaramillo et al. 2021](https://arxiv.org/abs/2203.11898)). Half of the regions come up beside
+  one born within the last four rotations, 2° off in latitude and 3° in longitude, which puts 30–45% of them into nests of three and
+  more within four rotations; the Sun has 36% there in cycle 24, 42 and 40% in the two before ([Norton
+  2026](https://arxiv.org/abs/2608.12263)).
+- A region comes up over 4.5 (Φ / 10²² Mx)^0.51 days ([Kutsenko et al. 2019](https://arxiv.org/abs/1811.12089)): its flux rises as
+  1 − (1 − x)^1.5 of that time ([Švanda et al. 2025](https://arxiv.org/abs/2506.11713)) while the poles move apart from 20 Mm, most of
+  the way in the first half ([Schunker et al. 2019](https://arxiv.org/abs/1903.11839)). Each polarity is a Gaussian patch a quarter of the
+  separation wide, scaled on the grid so that the flux and the distance of the polarities are those drawn once their inner edges have
+  cancelled. Until it is up the flows carry it whole; then the transport takes it.
+- Spots, for the views: a region at its height has a millionth of the hemisphere (MSH) in spots for every 3.4·10¹⁹ Mx of its two
+  polarities ([Muñoz-Jaramillo et al. 2015](https://arxiv.org/abs/1410.6281), on the scale of HMI), the following spot 0.6 of the
+  leading one; they stand in its two polarities, grow with them and then shrink by 15 MSH a day each, as groups lose some 30–50 a day
+  ([Muraközy 2021](https://arxiv.org/abs/2012.00446)), and ride with the rotation of their latitude.
 - Views: the disk in white light with spots and faculae (brightening by up to 20% toward the limb where |B| reaches 100 G), the
   magnetogram (linear, saturated at ±50 G), the synoptic map of the whole surface, and the butterfly diagrams.
 
-***Calibration:*** the scale of the emergence was chosen so that the polar fields and the sunspots come out as observed together.
-3000 smaller regions (10²⁰–2·10²² Mx) changed the axial dipole by only 0.5 G a cycle, and the polar fields of the starting dipole
-never reversed; widely spaced big regions reversed them but gave 500 MSH of spots and 8·10²³ Mx of unsigned flux. Fewer, more
-compact big regions gave sunspots as observed, but without decay the polar fields drifted from cycle to cycle like a random walk:
-the reversals came from 1 year before to 5 years after the maxima, and one cycle did not reverse at all. The decay over 10 years
-removes that memory: with three seeds and three cycles each, all reversals fall within −0.5…+1.9 years of the maxima.
+***What is chosen:*** the regions are taken as they are seen, and nothing in them is fitted to the polar fields, the flux or the spots
+that come out. The transport is that of the literature; its decay over 10 years removes a memory without which the polar fields of
+equal cycles drift like a random walk, until one does not reverse. Over six seeds and three cycles each, every cycle reverses the
+polar fields. (Until 27 December 2026 the regions followed a power law with a scale chosen for the polar fields: twice the flux, 57–69
+regions a cycle over 3·10²² Mx with a third of it, 1.5–1.9 times too compact, and each born whole within a day.)
 
-***How good:*** the reported run (seed 1; the ranges over seeds 1–3 in brackets) against the Sun:
+***How good:*** the reported run (seed 1; the ranges over seeds 1–6 in brackets) against the Sun:
 
 | | This model | Observed |
 |---|---|---|
-| Polar fields reverse | 0.9 and 1.9 yr after the maximum of cycle 1 (N, S), −0.2 and 0.4 yr in cycle 2 [−0.5…+1.9 yr] | near the maximum, within a year or two |
-| Mean field poleward of ±60° at a minimum | 3.8–6.5 G | several G (Jiang et al. 2014) |
-| Axial dipole at a minimum | 1.9 and 3.4 G [1.7–3.4 G] | 1.6 G at the 2008 minimum (WSO), more at earlier ones |
-| Monthly mean sunspot area, maxima | 1610 and 2080 MSH over the whole star, about half of it on the side seen | ~1000–4000 MSH on the side seen (cycles 19–24) |
-| Total unsigned flux, maxima | 4.6–5.4·10²³ Mx | in cycle 24 up to 4.0·10²³ Mx on maps as smooth as these ([Yeates 2020](https://arxiv.org/abs/2007.10649)), 7.9·10²³ on pixels of 0.6° ([Yoshida et al. 2026](https://arxiv.org/abs/2602.24118)) |
+| Polar fields reverse | 1.2 and 0.3 yr after the maximum of cycle 1 (N, S), 1.4 and 2.4 yr in cycle 2 [−1.9…+2.5 yr]; the dipole 4.3 and 5.3 yr after the minimum [2.7–5.3, 4.0 in the mean] | near the maximum, within a year or two; the dipole 3.4 ± 0.2 yr after the minimum ([Petrovay & Talafha 2019](https://arxiv.org/abs/1909.06125)) |
+| Mean field poleward of ±60° at a minimum | 5.0–6.0 G [1.2–7.3] | several G (Jiang et al. 2014) |
+| Axial dipole at a minimum | 2.5 and 2.3 G [0.7–3.1, 1.9 in the mean] | 1.4–1.6 G in 2008, 1.9 in 2018, 3–4 at the three before (WSO) |
+| Sunspot area, the highest year | 2700–3700 MSH over the whole star [2600–4000], about half of it on the side seen | 1250 MSH on the side seen in cycle 24, 2600 in cycle 21 (Greenwich and USAF/NOAA) |
+| Total unsigned flux, maxima | 4.0–4.4·10²³ Mx [3.7–5.4] | in cycle 24 3.6–4.0·10²³ Mx on maps as smooth as these ([Yeates 2020](https://arxiv.org/abs/2007.10649)), 7.9·10²³ on pixels of 0.6° ([Yoshida et al. 2026](https://arxiv.org/abs/2602.24118)) |
 | Butterfly diagrams | belts from 28° to the equator; streams of trailing flux surging to the poles | the same |
 
-- The unsigned flux at the maxima is 1.2–1.4 times that of cycle 24 on maps as smooth as the model's, from regions that bring
-  about twice the flux of that cycle's (with η = 250 km²/s it stayed higher still). At the minima the model holds 0.5·10²³ Mx,
-  where the Sun has some 2.3·10²³ on pixels of 2″, nearly all of it on small scales. (Until 27 December 2026 this page had the
-  flux 1.5–2 times too high, against a range that fits the visible hemisphere alone.)
+- The dipole reverses half a year late. In the mean of the draws it is as strong as the Sun's after cycle 24, though regions taken for
+  clean bipoles should make the net dipole of a cycle about a quarter too strong ([Yeates 2020](https://arxiv.org/abs/2008.03203)). The
+  diffusion of 500 km²/s with a flow of 11 m/s spreads the polar caps wider than the Sun's; the transport is that of the literature and
+  was not tuned to mend this.
+- In the quietest month of a cycle the model holds 0.4–0.6·10²³ Mx [0.3–0.6], where the Sun has some 2.3·10²³ on pixels of 2″, nearly
+  all of it on small scales.
 - The magnetograms are smooth: no network, no ephemeral regions, no flows into active regions.
-- Every region is born whole, within a day, as a clean bipole that does not know of the others: none grows into another, there are
-  no nests, none stands against Hale's law. Their poles are 1.5–1.9 times closer than on the Sun, and 57–69 regions a cycle over
-  3·10²² Mx a polarity bring a third of the flux, where in cycle 21 some 28 brought a tenth (by the law of [Lemerle et al.
-  2015](https://arxiv.org/abs/1511.08548)).
-- The cycle is prescribed, not made by a dynamo (that is the optional stage D); the cycles differ only by chance.
+- Every region is a clean bipole; those of a nest lie side by side or over each other, but none grows out of another or tears it apart.
+- The cycle is prescribed, not made by a dynamo (that is the optional stage D); the cycles are alike, as strong as the 24th, and differ
+  only by chance. For a cycle like the 21st the regions of [Lemerle et al. 2015](https://arxiv.org/abs/1511.08548) give 2200,
+  log-normal about 10^21.95 Mx with 0.85 dex, cut off at 7.9·10²¹ Mx.
 - Sunspots cover ~0.1–0.3% of the disk at a maximum, so on a disk 400 pixels wide they are dots, as on real full-disk photographs.
 
 ***Checks of the solver:*** `npm run checks` — diffusion alone damps spherical harmonics as exp(−l(l+1) η t / R²) for any m, the
@@ -147,11 +164,15 @@ changes by 0.1% between grids of 128 × 256, 256 × 512 and 512 × 1024 and betw
 - `diffusion` — η in km²/s; `flow` — `speed` (m/s) and `cutoff` (degrees) of the poleward flow; `decay` — τ in years, 0 for none
 - `initial` — the starting dipole in G (its sign is the north polar field, and the leading polarity in the north in cycle 0)
 - `cycles` — `count` (reported, after one of spin-up), `period` (years), `scale` (b in months), `regions` (a cycle)
-- `regions` — `latitude` (`start` and `efold` of the belts' middle, their width `spread` × middle + `least` degrees), `flux` (`range`
-  in Mx of a polarity and the power-law `index`), `separation` (`at` degrees for 10²² Mx and the `power`), `patch` (the width of a
-  polarity over the separation), `joy` and `scatter` (degrees)
-- `spots` — `threshold` (Mx), `share` (of a polarity's flux in its leading spot), `following` (its area over the leading one's),
-  `decay` (MSH a day)
+- `regions` — `latitude` (`start` and `efold` of the belts' middle, their width `spread` × middle + `least` degrees); `flux` of a polarity
+  (log₁₀ normal about `middle` with `spread`, over `least` Mx, kept with the probability exp(−Φ / `taper`)); `separation` (`at` degrees ×
+  log₁₀(Φ / `from`), with a log-normal `scatter`); `patch` (the width of a polarity over the separation); `tilt` (`joy` sin λ degrees, the
+  `scatter` [a, b]: a + b (Φ / 10²¹ Mx)^−0.54 degrees times Student's t with `freedom` degrees of freedom); `against` Hale's law (their
+  `share`, the `middle` of their tilts in degrees and κ of the von Mises law, `narrow`), null for none; `nests` (the `share` born beside
+  another of the last `days`, `apart` by so many degrees in latitude and longitude), null for none; `growth` (`at` days for 10²² Mx and the
+  `power`, the poles `from` so many Mm), null for regions born whole
+- `spots` — `flux` (Mx of both polarities in a MSH), `following` (the area of the following spot over the leading one's), `decay` (MSH a
+  day of each spot)
 - `views` — `size` (pixels), `inclination`, `saturation` (G, of the magnetograms), `faculae` and `plage` (G), `butterfly` (G)
 - `butterfly` — days between the columns of the diagram; `video` — `every` (days between frames of the cycle video), `rotation`
   (days around the first maximum in the rotation video), `perDay` (its frames a day), or null for no videos; `seed`
@@ -168,7 +189,7 @@ npm run checks
 npm run surface
 ```
 
-The run of 33 years with both videos takes 4.5 minutes on one thread (ffmpeg on another); without videos on a 128 × 256 grid, 25 s.
+The run of 33 years with both videos takes about 3 minutes on one thread (ffmpeg on another); without videos on a 128 × 256 grid, 25 s.
 
 ## :crown: Stage 2: the potential corona
 
@@ -200,22 +221,22 @@ Ness 1969): B = −∇Φ, ∇²Φ = 0, B_r of the photosphere below, Φ = 0 on t
 ***How good:***
 | | This model | Observed |
 |---|---|---|
-| Tilt of the current sheet at the minima | 3°, 15°, 25° (the means over ±1 year 7°, 24°, 29°) | about 5–15° (WSO) |
-| Tilt at the maxima | 73° and 84° (the means over ±1 year 70°) | 70–80° (WSO) |
-| Open flux, both signs | 4.5, 3.1 and 6.0 × 10²² Mx at the minima, down to 1.6 at the reversals | from the interplanetary field 4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 ([Heinemann et al. 2024](https://arxiv.org/abs/2402.12805)) |
-| Polar coronal holes at the minima reach down to | 62–64°, 55–62°, 52–54° | ~60° |
-| Open share of the photosphere | 11–23% at the minima, 4–8% at the maxima | |
-| Temperatures of the loops | median 1.4 MK at the minima, 1.5–1.7 MK at the maxima; the hottest 5% above 2.8–3.5 MK | quiet Sun 1–1.5 MK, active regions 2–4 MK |
+| Tilt of the current sheet at the minima | 7°, 27°, 9° (the means over ±1 year 5°, 27°, 12°) | about 5–15° (WSO) |
+| Tilt at the maxima | 84° and 71° (the means over ±1 year 75° and 71°) | 70–80° (WSO) |
+| Open flux, both signs | 3.2, 4.2 and 3.6 × 10²² Mx at the minima, down to 1.6 at the reversals | from the interplanetary field 4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 ([Heinemann et al. 2024](https://arxiv.org/abs/2402.12805)) |
+| Polar coronal holes at the minima reach down to | 58–63°, 58–65°, 64° | ~60° |
+| Open share of the photosphere | 10–16% at the minima, 4% and 13% at the maxima | |
+| Temperatures of the loops | median 1.4 MK at the minima, 1.4–1.5 MK at the maxima, the hottest 5% above 2.7–3.1 MK there | quiet Sun 1–1.5 MK, active regions 2–4 MK |
 
 - At the minima the corona is a dipole: the streamer belt along the equator, open field from the poles, a flat current sheet;
-  at the maxima the neutral line swings over all latitudes, the polar holes vanish (at the maximum of cycle 2 neither pole is
-  open) and small holes open beside the active regions.
-- The later minima bend the sheet more than WSO's: the minima here are the starts of the cycles, when the last cycle's flux still
-  lingers at low latitudes (the unsigned flux at the start of cycle 3 is twice that at the start of cycle 2).
-- The open flux follows the axial dipole, with spikes from big active regions at the maxima. At the minima it comes near the
-  interplanetary values, at the reversals it falls to a third of them and less, and over the rise and the maximum of cycle 1 it is
-  3.2 × 10²² Mx on average, about half: the potential fields of observed magnetograms fall as short (the open flux problem, Linker
-  et al. 2017). The corona with currents of stage 3 opens twice as much.
+  at the maxima the neutral line swings over all latitudes, the polar holes shrink to 3–22° around a pole or vanish and small
+  holes open beside the active regions.
+- One of the three minima bends the sheet more than WSO's: they are the starts of the cycles here, when flux of the last cycle may
+  still linger at low latitudes.
+- The open flux follows the axial dipole, with spikes from big active regions at the maxima. At the minima it is about two
+  thirds of the interplanetary values, at the reversals it falls to a third of them and less, and over the rise and the maximum of cycle
+  1 it is 2.8 × 10²² Mx on average, about half: the potential fields of observed magnetograms fall as short (the open flux problem, Linker
+  et al. 2017). The corona with currents of stage 3 opens 1.7 times as much.
 - The temperature of the quiet corona (1.4 MK) is set by the floor of 6 G in the heating; the X-ray images are faint at the minima
   and show the cores of active regions at the maxima, as observed.
 
@@ -248,7 +269,7 @@ maximum, field lines and the 193 Å-like image).
 npm run corona
 ```
 
-A run of 33 years with both videos takes 8.5 minutes on one thread (ffmpeg on another), its memory peaking at ~450 MB while the
+A run of 33 years with both videos takes 6 minutes on one thread (ffmpeg on another), its memory peaking at ~450 MB while the
 turn of the star is drawn.
 
 ## :ribbon: Stage 3: the corona with currents
@@ -258,45 +279,61 @@ stage 1 drags the footpoints of the coronal field, and the field relaxes toward 
 against a friction, v = (1/ν) J × B / B², while the solar wind combs its top out radially:
 
 ```
-∂A/∂t = v × B − ηJ,   v × B = −(1/ν) J⊥ + v_out r̂ × B
+∂A/∂t = v × B = −(1/ν) J⊥ + v_out r̂ × B
 ```
 
 - The grid is of the kind of stage 2, 32 × 96 × 256 cells uniform in ln r, cos θ and φ (20 Mm in r at the base, 1.2° in θ at the
-  equator, 1.4° in φ): A on the edges of the cells, B = ∇×A on the faces by Stokes' theorem (so ∇·B = 0 to round-off), J = ∇×B on
-  the edges by differences built as the potential field of stage 2 is, so that its current is zero to round-off; B and J averaged
-  onto each edge for the cross products; the outflow upwind. The grid of stage 2 itself, 48 × 160 × 512, costs about 16 times as
-  much (5 times the cells, 3.4 times the steps): a night or more per simulated year on the laptop, 76 minutes for the five years
-  on a rented RTX 4090 (docs/running.md), where it was run to see what the resolution changes (below).
-- The relaxation 1/ν is 2·10¹⁶ cm²/s at the source surface, as in the models of Yeates and colleagues (ν₀ = 5·10⁻¹⁷ s/cm²), and
-  falls as r² to 3.2·10¹⁵ cm²/s at the photosphere, as theirs does (Yeates 2024, ν ∝ 1/r²): the cells grow as r, so every cell
-  relaxes in the same number of steps. Structures of 100 Mm low down relax in about 9 hours, the whole corona in about two weeks,
-  faster than the photosphere changes them. Near the poles, where the cells narrow in φ and would shorten the step, a polar filter
-  (as in global atmospheric models) slows, ring by ring poleward of 45°, only the modes in φ that would diffuse faster than on a
-  ring at 45°: the rate of mode m is multiplied by min(1, (sin θ / sin 45°)² / sin²(π m / n_φ)). The large scales relax at full
-  speed up to the poles and no mode is frozen. (A sharp cutoff did freeze the modes above it while the staggered components
-  beside them, cut at other rings, drove them: over years a ripple grew to ±170 G on the polar rings of the source surface and
-  swelled the open flux ninefold; a check now puts such a ripple in and sees it relax.)
-  η = 10¹² cm²/s. The outflow is 100 km/s at the source surface and fades inward over 0.1 R (Mackay & van Ballegooijen 2006);
-  what shapes the top is v_out ν, here that of Rice & Yeates (2021).
-- The photosphere drives the boundary four ways. (1) Its B_r through a stream function χ, B_r = −∇²χ, solved on the discrete
-  harmonics of stage 2 and interpolated across each day: the inductive part of the photospheric electric field. (2) The
-  differential rotation and the meridional flow also carry footpoints along the polarity inversion lines, which moves no B_r
-  and so is missing from χ: their electric field v × B_r r̂ is split on the grid into a gradient and the rest, and the gradient is
-  added to the photospheric A (van Ballegooijen, Cartledge & Priest 1998). (3) Each new region turns its footpoints by 90° over 2
-  days, counterclockwise seen from above in the north and clockwise in the south for 80% of them (the hemispheric helicity rule,
-  Pevtsov et al. 1995). (4) Helicity condensation (Antiochos 2013): the vortical flows of the supergranules, turned by the
-  Coriolis force, twist every small flux element, and reconnection between neighbors leaves the twist where B_r varies, on the
-  inversion lines; averaged over the cells, ∂A/∂t = −∇(ζ B_r) with ζ = l²ω/2 (Mackay, DeVore & Antiochos 2014). Here the
-  vorticity follows the Coriolis parameter, ω = 10⁻⁵ sin λ s⁻¹ (counterclockwise in the north, clockwise in the south; 5·10⁻⁶ at
-  30°, the value Mackay et al. 2018 found the rule needs), with cells of l = 20 Mm, so ζ = 2000 sin λ km²/s. (2)–(4) are
-  gradients added to the photospheric A, so B_r stays exact while the shear and the twist climb into the corona.
+  equator, 1.4° in φ): A on the edges of the cells, B = ∇×A on the faces by Stokes' theorem (so ∇·B = 0 to round-off), J = ∇×B on the
+  edges by differences built as the potential field of stage 2 is, so that its current is zero to round-off; the outflow upwind. The
+  grid of stage 2 itself, 48 × 160 × 512, makes about 15 times the work (5 times the cells, 3 times the steps); a rented RTX 4090, which
+  the smaller one does not fill, takes some 7 times as long over it.
+- The field keeps its twist. An electric field v × B has no part along B, and so the helicity of the field changes only by what goes
+  through its boundaries; but on a grid the averages of B and J onto the edges leave such a part, and by it the scheme used here until
+  27 December 2026 gave away half of the twist of a region within a week. Now the edges first move by −(1/ν) J alone, and then every
+  cell takes out of the rates of its twelve edges just what they would change in its share of the helicity of the grid, four times over,
+  the edges of the photosphere moving as they are told. What the footpoints put in is there to within 1% days later on every grid tried,
+  the excess going with the step in time (over five driven years the books close to 0.4% and better; with 5.4 times the relaxation, over
+  a year and a half, to 1.3%), and the energy only falls. What reconnects does so at the grid: a twist that changes along or across B
+  within two or three cells dies within the hour, one over eight cells lives for weeks. An explicit hyperdiffusion of 10³¹ cm⁴/s smooths
+  what is left, as in [Yeates 2024](https://arxiv.org/abs/2405.14322), moving helicity about without taking any.
+- The relaxation 1/ν is 3.2·10¹⁵ cm²/s at the photosphere and grows as r², to 2·10¹⁶ cm²/s at the source surface: the cells grow as r,
+  so every cell relaxes in the same number of steps. (In Yeates 2024 it is 1.7·10¹⁶ r² cos²λ, 5.4 times more at the equator, the same at
+  65°.) Structures of 100 Mm low down relax in about 9 hours, the whole corona in about two weeks, faster than the photosphere changes
+  them. Near the poles, where the cells narrow in φ and would shorten the step, a polar filter (as in global atmospheric models) slows,
+  ring by ring poleward of 45°, only the modes in φ that would diffuse faster than on a ring at 45°: the rate of mode m is multiplied by
+  min(1, (sin θ / sin 45°)² / sin²(π m / n_φ)). The large scales relax at full speed up to the poles and no mode is frozen. (A sharp
+  cutoff did freeze the modes above it while the staggered components beside them, cut at other rings, drove them: over years a ripple
+  grew to ±170 G on the polar rings of the source surface and swelled the open flux ninefold; a check now puts such a ripple in and sees
+  it relax.) The outflow is 100 km/s at the source surface and fades inward over 0.1 R (Mackay & van Ballegooijen 2006); what shapes the
+  top is v_out ν, here two thirds of that of Rice & Yeates (2021), who take 150 km/s with the same ν. On the source surface itself the
+  wind acts alone, so the field at rest is radial there.
+- The photosphere drives the boundary four ways. (1) Its B_r through a stream function χ, B_r = −∇²χ, solved on the discrete harmonics
+  of stage 2 and interpolated across each day: the inductive part of the photospheric electric field. (2) The differential rotation and
+  the meridional flow also carry footpoints along the polarity inversion lines, which moves no B_r and so is missing from χ: their
+  electric field v × B_r r̂ is split on the grid into a gradient and the rest, and the gradient is added to the photospheric A (van
+  Ballegooijen, Cartledge & Priest 1998). (3) The regions come up where they are. The electric field of χ does not end where B_r stops
+  changing: by it a birth moved the feet of the field all over the star, by tens of Mm on the days of the big ones ([Yeates
+  2017](https://arxiv.org/abs/1701.06780) warns of it). Now the two patches of a region move apart along the line between them, A = ŷ ∫
+  B_r dx on it, while the flows carry it along whole, and no edge outside the region moves. As it grows a region turns its poles, both
+  alike, in step with the flux that comes up, and so brings a helicity of h Φ², h = 0.05 (N(0, 1) − 0.01 λ), λ its latitude in degrees.
+  |h| is 0.034 in the median, as in the larger of 136 emerging regions ([Sun et al. 2024](https://arxiv.org/abs/2403.18354): 0.035 over
+  5·10²¹ Mx, 0.045 for all), and by this law 56% of the regions keep the hemispheric rule at birth, which leaves a fifth of the helicity
+  of a hemisphere unbalanced, as in cycle 23 without what the rotation puts in ([Georgoulis et al.
+  2009](https://doi.org/10.1088/0004-637X/705/1/L48)). In regions of any age 63–65% keep it ([Park, Leka & Kusano
+  2020](https://arxiv.org/abs/2010.06134)); the rest the flows of the model have to add. (4) Helicity condensation (Antiochos 2013): the
+  vortical flows of the supergranules, turned by the Coriolis force, twist every small flux element, and reconnection between neighbors
+  leaves the twist where B_r varies, on the inversion lines; averaged over the cells, ∂A/∂t = −∇(ζ B_r) (Mackay, DeVore & Antiochos
+  2014). ζ follows from the vortices measured in the average supergranule, 12 m/s at most at 40° and growing as Ω sin λ ([Langfellner et
+  al. 2015](https://arxiv.org/abs/1504.00223)): 180 sin λ Ω(λ)/Ω(0) km²/s, and less in strong field, over 1 + (B_r / 110 G)², where
+  supergranules fade. The models have taken 200–2000 km²/s, and this one 2000 sin λ until 27 December 2026. (2)–(4) leave B_r exact
+  while the shear and the twist climb into the corona.
 - The start: the potential field of the chosen day, its A built up shell by shell in the gauge A_r = 0.
-- On the GPU: the same kernels in WGSL (`friction-gpu.js`) run through WebGPU in a page of headless Chrome, driven from Node a
-  day at a time (`browser.js`); the integrated GPU makes a step of the 786 000 cells in 8 ms against 246 ms on a core. The
-  photospheric edges of A are made from χ in double and handed over: made on the GPU in single precision, B_r on the cells around
-  the poles, a second difference of χ over cells narrow in φ, came out wrong by 0.05 G (0.3 G on the finer grid): a noise poleward
-  of 80° that left every measure of the five years as it was (they were run again), but one that grows as the grid gets finer. The
-  GPU agrees with the CPU code (`friction.js`, the reference) to 4·10⁻⁵ G of 100 G after 200 steps, 8·10⁻⁵ G on the finer grid.
+- On the GPU: the same kernels in WGSL (`friction-gpu.js`) run through WebGPU in a page of headless Chrome, driven from Node a day at a
+  time (`browser.js`); the integrated GPU makes a step of the 786 000 cells in 21 ms, a core in about a second. The photospheric edges
+  of A are made from χ in double and handed over: made on the GPU in single precision, B_r on the cells around the poles, a second
+  difference of χ over cells narrow in φ, came out wrong by 0.05 G (0.3 G on the finer grid), a noise poleward of 80° that grows as the
+  grid gets finer. The GPU agrees with the CPU code (`friction.js`, the reference) to 2·10⁻⁵ G of 100 G after 60 steps on 16 × 48 × 128
+  cells.
 - Filament channels, the measure of the hemispheric rule: at each boundary of two photospheric cells across which B_r changes
   sign, the field of the low corona above (under 1.1 R) against the normal of the inversion line; where it runs along the line
   more than across it (over 45° from the normal) the line holds a channel, dextral or sinistral by its axial field seen from the
@@ -304,117 +341,164 @@ against a friction, v = (1/ν) J × B / B², while the solar wind combs its top 
   strong fields, which have flux to feed filaments, count more (after the PIL measure of Mackay et al. 2018).
 - Filaments: the dips of field lines (horizontal within 0.2, curved upward, over 45° from the normal of the inversion line below,
   as the field of prominences runs) under 1.3 R and over an inversion line (both polarities within a cell of the column),
-  gathered over the photosphere into groups, each with the chirality of its dips. Eruptions: bursts of the power the wind carries
-  out through the top, v B_h² / 4π, each rising by at least the mean power of the run above the lowest power since the previous
+  gathered over the photosphere into groups, each with the chirality of its dips.
+- Flux ropes, looked for every day under 2 R as [Yeates (2014)](https://arxiv.org/abs/1304.0609) finds them: on the axis of a rope the
+  tension and the pressure of the field pull and push in opposite senses above and below. Groups of such cells that share a field line
+  are one rope; the lines through its cells give its flux, its twist and its feet, the potential field how fast what holds it down falls
+  off with height. Ropes are followed from day to day by where their axes lie, carried by the rotation. One has let go if it went up and
+  did not stay: twisted by half a turn or more and under 1.25 R within ten days, it has risen by 25 Mm or more and then is over 1.4 R,
+  or was over 1.3 R or had half of its flux open into the wind when it was last seen and is not found for three days more. The corona of
+  the day on which each of the ten largest began to rise is kept, for stage 6 to start from. Besides, the bursts of the power the wind
+  carries out through the top, v B_h² / 4π, each rising by at least the mean power of the run above the lowest power since the previous
   one (as Yeates 2024 counts them).
 
-***How good*** (five years from 11.5 to 16.5: the minimum, the rise and the maximum of cycle 1 at 15.33):
-| | This model, 32 × 96 × 256 (`config.json`) | 48 × 160 × 512 (the grid of stage 2) | Observed or modeled elsewhere |
-|---|---|---|---|
-| Filament channels keeping the hemispheric rule (weighted by the jump of B_r) | 80% (82% dextral in the north, 78% sinistral in the south), 76–93% half-year by half-year; 86% on the lines between fields over 2 G apart | 89% (90%, 88%), 88–98%; 95% | 80–90% of filaments (Martin et al. 1994; Pevtsov et al. 2003), quiescent ones 85–97% through cycle 24 (Ouyang et al. 2017); 75–80% in the model of Mackay et al. (2018) |
-| The same without helicity condensation (a year) | 64% at the end of the year | | |
-| Channels of the polar crowns (poleward of 50°) | 48% (49% in the north, 47% in the south); 66–73% in 13.0–13.5 and 15.0–15.5, 32–54% at other times | 48% (49%, 47%); 81% in 13.0–13.5, 7–59% at other times | the rule in polarimetry of polar crown prominences at the minimum and in the rise (Leroy 1978; Leroy et al. 1983), none measured after the reversal; the magnetofrictional model of Yeates & Mackay (2012): the rule through the rise and the reversal, mixed for ~5 years after it |
-| Free energy | 14.6% of the potential energy on average (3–25%), up to 33%, weeks after the last big emergence | 27.4% (4–40%), up to 54% | ~14% with untwisted regions, 20–25% with twisted ones over cycle 24 (Yeates 2024) |
-| Open flux | 5.9 × 10²² Mx on average, 1.83 times that of the potential field (1.1–2.9 times) | 6.6 × 10²² Mx, 2.04 times (1.1–3.5) | the potential field gives half or less of what the wind carries, ~6–10 × 10²² Mx unsigned at 1 AU |
-| Power carried out by the wind | 1.3 × 10²⁵ erg/s on average, steady over the five years | 2.7 × 10²⁵ erg/s | ~2 × 10²⁴ erg/s (Yeates 2024) |
-| Eruptions (bursts of that power) | 15 rising by the mean power, 59 by 2 × 10²⁴ erg/s (about one a month) | 42 and 106 | up to ~1.5 a day near the maximum, ~0.4 at the minimum, with flux ropes tracked directly (Yeates 2014) |
-| Current helicity below 40° | ⟨α⟩ < 0 in the north, > 0 in the south | | negative in the north, positive in the south (Pevtsov et al. 1995) |
-| Filaments (dips over inversion lines) keeping the rule | 51% | 54% | 80–90% |
+***How good*** (years 12.5 to 16.5 of four Suns, the seeds 1–4: the rise and the maximum of cycle 1 at 15.33; the first year after the
+potential start is left out; ± the scatter of one Sun about their mean):
+| | This model (`config.json`) | Observed or modeled elsewhere |
+|---|---|---|
+| Filament channels keeping the hemispheric rule (weighted by the jump of B_r) | 79 ± 3% (81% dextral in the north, 78% sinistral in the south); 86 ± 3% on the lines between fields over 2 G apart | 80–90% of filaments (Martin et al. 1994; Pevtsov et al. 2003), quiescent ones 85–97% through cycle 24 (Ouyang et al. 2017); in the model of [Mackay et al. (2018)](https://doi.org/10.3847/1538-4357/aaec7c), in the rise, 56–58% without condensation, 68–70% with 200 km²/s, 76–78% with 500, 83–86% with 1000 |
+| The same by latitude, every 10° from the equator to 70° | 73, 82, 87, 87, 65, 28, 17% | |
+| Channels of the polar crowns (poleward of 50°) | 22 ± 12% | the rule in polarimetry of polar crown prominences at the minimum and in the rise (Leroy 1978; Leroy et al. 1983); in the model of [Yeates & Mackay (2012)](https://arxiv.org/abs/1206.2327) the rule through the rise up to the reversal, against it for ~5 years after; in that of Mackay et al. (2018) against it in the rise and in the decline without condensation and with up to 500 km²/s |
+| Filaments (dips over inversion lines) keeping the rule | 61 ± 3%: half of those under 3 G, 71% at 3–10 G, 84% over 10 G; 34 at a time | 80–90% |
+| Free energy | 26 ± 2% of the potential energy on average (8–51% on nine days of ten), at most 62–77% | 14–25% over cycle 24 ([Yeates 2024](https://arxiv.org/abs/2405.14322)) |
+| Power that feeds it, destroyed by the friction all but 1% | 3.6 ± 0.5 × 10²⁶ erg/s | the quiet corona loses 2 × 10²⁸ (Withbroe & Noyes 1977): the slow drag of the footpoints cannot heat it |
+| Open flux | 4.8 ± 0.5 × 10²² Mx, 1.70 ± 0.07 times that of the potential field | the potential field gives half or less of what the wind carries, 4–10 × 10²² Mx unsigned at 1 AU (stage 2) |
+| Power carried out by the wind | 3.5 ± 0.5 × 10²⁴ erg/s; 0.048 ± 0.005 bursts of it a day, counted on daily means | ~2 × 10²⁴ erg/s, 0.13 bursts a day (Yeates 2024, the latter for untwisted regions and read off his Fig. 7) |
+| Flux ropes under 1.44 R | 19 ± 1 at a time, their axes at 41–46 Mm and with 0.76 of a turn in the median, a quarter over a turn; 68 ± 4% by the rule | 19–48 through a cycle by the same recipe ([Yeates & Mackay 2009](https://arxiv.org/abs/0904.4419), [Yeates, Constable & Martens 2010](https://arxiv.org/abs/1003.4653)), ~11 by lines of much helicity (from the numbers and mean lives in [Lowder & Yeates 2017](https://arxiv.org/abs/1708.04522)) |
+| Ropes that let go | 0.166 ± 0.007 a day: 0.13 in the rise, 0.18 before the maximum, 0.19 after it; 82% by the rule | in such models 0.24 a day over 1996–2014 (Lowder & Yeates 2017), and 0.49 with the ropes found as here but called gone by their speed, 0.4 at the minimum to 1.5 near the maximum ([Yeates 2014](https://arxiv.org/abs/1304.0609)); 0.11–0.94 (Yeates et al. 2010); the Sun throws out several a day at a maximum |
+| Helicity missing at the end, of all that was moved in five years | 0.04–0.33% | |
 
-- The rule needed helicity condensation. The differential rotation shears every inversion line but a north–south one so that
-  the axial field comes out sinistral in the north and dextral in the south, against the rule: the equatorward footpoints run
-  ahead (in the volume, ∂B_φ/∂t = sin θ B_θ dΩ/dθ). The twist of new regions (80% by the rule, a quarter turn) gives the corona
-  the right helicity where the regions are, but the shear wins elsewhere: without condensation the channels keep the rule at 64%
-  at the end of a year and the filaments at 51% over it; even with every region twisted by the rule the filaments stay at 57%.
-  With condensation the channels keep 85–93% through the rise of the cycle and ~80% over the five years; uniform vorticity of
-  5·10⁻⁶ s⁻¹ (Mackay et al. 2018) gives 80% in a year as well.
-- The polar crowns are where the rule is fought for, and over the five years it is lost there half the time: 48% on either grid.
-  The shear of the differential rotation grows with the width of an inversion line (as w², the arcade spanning more latitudes),
-  the condensation does not (it injects ζ ΔB_r of axial flux per unit length whatever the width), and the polar crown is wide: the
-  transported field spreads the old flux over ~10°. The grid is not the cause: on 48 × 160 × 512, with rows of 1.7° at 65° against
-  3°, the polar crowns keep the rule at the same 48%. Nor is the height of the measure (51% in the lowest cells, under 20 Mm, near
-  the 10 Mm where Mackay et al. measure), nor the frame (a corona at rest in the frame of Carrington, one turning with the
-  latitude below and one turning with 60° give the same test line). The shear is: without it the polar crowns keep the rule at
-  71%. Condensation twice as strong gives 63%, four times as strong (ω = 4·10⁻⁵ s⁻¹ at the poles) 78%, but then the free energy is
-  33% and the wind carries 4.8 × 10²⁵ erg/s, beyond any model or measure. By phase, leaving out the first year (a potential start
-  is remembered at high latitudes for about a year, Yeates & Mackay 2012): 61–66% in the rise (12.5–14.0), 34–39% in the late rise
-  (the last 16 months before the maximum), 42–47% after it, on either grid (`npm run compare`). The model of Yeates & Mackay
-  (2012), 15 years of cycle 23 with the observed bipoles and no condensation, keeps the polar crowns by the rule through the rise,
-  the rush to the poles and the reversal, as polarimetry of polar crown prominences shows, and predicts mixed chirality only for
-  ~5 years after the reversal, a time no observation has covered yet. This run ends before the reversal (16.2 and 17.2), so its
-  late rise falls short of that model: the helicity carried up from low latitudes reaches the polar crowns weaker here. Not for
-  the resistivity (η = 10¹² cm²/s): with η = 0 or 3·10¹¹ the polar crowns are the same on both grids (49%, 34–39% in the late rise)
-  and the free energy gains a point. But the grid dissipates helicity by itself, which their hyperdiffusion is made not to do
-  (below, "Limits"). Two differences remain untested: the regions here appear through the boundary as patches of B_r, there they
-  are inserted as twisted bipoles in 3D from the observed maps; and the measure here takes every inversion line poleward of 50°,
-  weighted by its jump, while theirs averages the skew over longitude at 1.033 R and so follows the polar crown itself, not the
-  poleward arms of the surges, which they find against the rule too.
-- The finer grid of stage 2 (five years in 76 minutes on a rented RTX 4090) changes the energy more than the patterns: the
-  channels keep the rule at 89% (95% on strong lines) against 80%, but the free energy nearly doubles, to 27%, and the eruptions
-  almost triple, as thinner sheets of current and flux ropes lose less to the grid. The free energy of `config.json` is a lower
-  bound, then; whether 48 × 160 × 512 has converged is not known. The polar crowns and the dips change little.
-- The filaments, the dips over inversion lines, keep the rule at 51%. Their chirality is that of the channel under them (99%
-  agree), but on cells of 14–20 Mm the dips form where the channels are tall and broad — the polar crowns and weak lines between
-  dispersed fields — and seldom over the sheared lines of active latitudes, which stay arcades without dips here. Hence the
-  channel measure for the rule, as in the global models of Mackay et al.
-- Over five years the corona keeps its balance: no helicity piles up, the free energy and the open flux rise and fall with the
-  emergences, and the polar field at the source surface stays smooth. The largest regions (up to 8 × 10²² Mx, appearing within a
-  day) push into the corona, swell it, open it and are carried off by the wind over two to four weeks. Magnetofriction has no
-  inertia, so an eruption is a slow rise and a push out by the wind rather than an ejection in hours, and the daily means blur
-  the smaller ones; up to 127 of the 1200 lines in a picture (11%) are twisted a turn or more.
+![The chirality of the filament channels over 33 years by latitude: as the model stands (top) and with half the slope of the differential rotation (bottom)](docs/images/chirality.png)
 
-***Checks*** (`npm run checks`, on 16 × 48 × 128 cells with a dipole and a bipole of ±100 G): A built from the potential field
-gives back its B within 4·10⁻⁶ G, with a divergence of 5·10⁻¹⁶ of a face's flux; held for 7.6 days without outflow the potential
-field keeps its energy to 3·10⁻¹² (it carries no current); a full turn of the bipole's footpoints counterclockwise makes only
-dextral dips over it, clockwise only sinistral; the shear of the flows changes the photospheric B_r by 3·10⁻¹⁶ of what the flows
-themselves do, and for an axisymmetric field it is the whole of v_φ B_r (to 3·10⁻¹⁴); helicity condensation changes it by 8·10⁻¹⁵,
-and counterclockwise vorticity over the bipole makes only dextral dips (4 and none); a ripple of mode m = 20 put on the rings next to
-the poles relaxes from 4·10⁻² to 2·10⁻⁴ G in 2 days, so the polar filter freezes nothing.
+*The chirality of the filament channels by latitude over three cycles, on 24 × 64 × 128 cells: dextral in orange, sinistral in blue, the
+paler the weaker or the more mixed. Top: as `config.json` has it, by the hemispheric rule up to some 50° in the rise of a cycle and 35°
+in its decline, against it beyond. Bottom: with half the slope of the differential rotation the rule holds up to the polar crowns in the
+rise and is lost there in the decline.*
+
+- The chirality of a channel goes with how its inversion line runs. The equatorward feet of the field run ahead with the differential
+  rotation, and that turns the axial field over a line along the meridian by the rule, over one along the parallel against it ([Zirker
+  et al. 1997](https://doi.org/10.1023/A:1004946303735)). In 44 states of the four Suns the channels on lines steeper than 30° to the
+  parallel keep the rule at 90% (79% within 10° of the equator, 94–96% from 20 to 50°), and they are three quarters of all below 45°. So
+  the flows and the tilts of the regions make most of the rule by themselves: 69%, without condensation and with regions twisted either
+  way alike (table below); with the condensation taken from the measured vortices of supergranules it is 78%. The twist that the regions
+  bring adds a tenth to the free energy and changes nothing else beyond chance on the one Sun tried without it; in Yeates (2024) it adds
+  half as much again and more. His regions of (1–3)·10²² Mx carry 2–5 times as much for their flux on average, 0.06–0.16 of its square
+  by our estimate from what leaves the runs of [Yeates & Bhowmik (2022)](https://doi.org/10.3847/1538-4357/ac7de4) through the top; ours
+  have 0.034 in the median, as was measured in regions of up to 1.6·10²² Mx as they emerged.
+- The polar crowns come out against the rule, as they do in the model of Mackay et al. (2018) with a condensation as weak as this: here
+  it is some 120 km²/s at 50–60°, there it takes 950 in the rise and up to 2000 in the decline to turn them. Poleward of 45° three
+  quarters of the channels lie within 10° of the parallel, and 16% of these keep the rule. This is no trace of the potential start: over
+  33 years of the first Sun (picture) it comes back in every cycle, with 17–27% by the rule in the last two years before a maximum,
+  12–23% in the year and a half after it and under 10% in the years that follow; only two to three years before the second and the third
+  maximum there were 52 and 59% (10% before the first, still near the start).
+- With half the slope of the differential rotation the crowns (on 24 × 64 × 128 cells, as in the picture) keep the rule at 69–91% in the
+  last two years before a maximum, with a condensation of `strength` 1000 km²/s at 60–78%, with 5.4 times the relaxation at 46% in place
+  of 20. In the decline none of these helps for long: from two and a half years after the maximum on under a fifth of the crowns keep
+  the rule in every run. Yeates & Mackay (2012), with the same rotation and hyperdiffusion and no condensation, find the rule there in
+  the rise, up to the reversal, and again from the middle of the decline, when the highest lines lie nearer to the equator. With 5.4
+  times our relaxation everywhere, that of Yeates (2024) at the equator (at 50–65° his is 2.2–1 times ours), and like them without
+  condensation the one Sun tried has 60% two to three years before the maximum and 36% in the last two, against 32 and 12% with ours (60
+  and 19% before its next maximum): in the rise the friction may make part of the difference. In the decline it makes none: from 1.5 to
+  6.7 years after the maximum the channels at 40–50°, from 4.5 years on the highest there are, have 1–30% by the rule with the one and
+  9–36% with the other. The rest is open, as is what sets the two models of that group, of 2012 and of 2018, apart.
+- What else the numbers hang on, tried on the first of the four Suns:
+
+| | Channels by the rule; polar crowns | Free energy | Ropes at a time; let go a day | Open flux over potential | Wind, erg/s |
+|---|---|---|---|---|---|
+| As `config.json`, years 12.5–16.5 | 78%; 35% | 23% | 17.5; 0.16 | 1.65 | 3.1 × 10²⁴ |
+| On the grid of stage 2, 48 × 160 × 512 | 76%; 30% | 28% | 22.8; 0.24 | 1.67 | 3.6 × 10²⁴ |
+| Regions without twist | 79%; 31% | 21% | 17.5; 0.15 | 1.64 | 3.0 × 10²⁴ |
+| No condensation, regions twisted either way alike | 69%; 22% | 21% | 17.1; 0.15 | 1.64 | 2.8 × 10²⁴ |
+| Condensation of `strength` 1000 km²/s in any field: 480 at 30°, 710 at 60° (other models take 200–2000 at all latitudes) | 92%; 66% | 38% | 19.8; 0.24 | 1.83 | 7.3 × 10²⁴ |
+| As `config.json`, the year 14–15 of a run from 13.5 | 76%; 21% | 21% | 20.7; 0.19 | 1.85 | 3.0 × 10²⁴ |
+| The same with 5.4 times the relaxation, as at the equator in Yeates (2024) | 80%; 34% | 14% | 10.9; 0.06 | 1.49 | 6.6 × 10²⁴ |
+
+- On the finer grid, with five times as many cells, the patterns stay: the channels keep the rule nearly as often, and the open flux and
+  the helicity that the corona holds stay within 2%. The rest grows: the free energy and the power that the wind carries out by a fifth,
+  both in every half-year, the ropes at a time by a third, those that let go by a half (352 for 229); and the filaments come in smaller
+  pieces, 49 at a time for 32. The default grid lacks energy mostly in what is under some ten of its cells across: on five days of which
+  the coronas of both runs were kept, the waves around the star longer than 400 Mm hold 5% more of it on the finer grid, those of
+  220–400 Mm 17%, those of 110–210 Mm half as much again. On 24 × 64 × 128, 32 × 96 × 256 and 48 × 160 × 512 cells this Sun has a free
+  energy of 16, 23 and 28% of the potential one. If the error falls as a power of the cell's size, this goes toward 30–35%, depending on
+  which side of a cell is taken for its size, and the default grid holds two thirds to three quarters of it. How many ropes let go has
+  not settled. Yeates (2024), whose grid has as many cells as this finer one, finds the eruptivity 20–40% lower on half his resolution,
+  much as here, but the free energy within 5% (his Appendix B.1). Why it changes more here is open: between the two coarser grids it
+  grows 1.4–1.65 times in every variant tried, with 5.4 times the relaxation too.
+- The coefficient of the friction, which nothing measured gives, matters at least as much as the grid. With 5.4 times the relaxation the
+  corona holds as much helicity over that year (a fifth less over the years 10.5–17.5 on 24 × 64 × 128 cells) but spreads it more
+  evenly: a third of the free energy is gone, half of the ropes and two thirds of those that let go. The outflow and the hyperdiffusion
+  matter little: with 50 or 200 km/s in place of 100, or with none of the latter (on 24 × 64 × 128 cells), the energy, the open flux and
+  the channels stay within 3% and the ropes at a time within 5%, while the power that the wind carries out goes up by a half or down by
+  a quarter; how many ropes let go these runs, with a search every sixth day, cannot tell.
+- Half of the ropes that let go carry (2–11) × 10²⁰ Mx, the largest of 971 had 54 × 10²⁰; three in four rise, one in four opens into the
+  wind. They begin to rise low, their axes at 54 Mm in the median, where the potential field falls off with an index of 0.58 (855 of the
+  971, those that it lies mostly across). On the day before their largest step up within a day, 46 Mm in the median, it is 1.1, and over
+  1.3, where the torus instability sets in, for a third of the 562 that can be followed so far under one name. Within 20° of a rope,
+  from its first rise until two days after it is gone, the friction destroys more than at the pace of the five days before: by 3–6 ×
+  10³⁰ erg in the median from Sun to Sun, by 1.4–2.2 × 10³¹ in the upper quartile, 3–6 × 10³² at most; together 8% of all that it
+  destroys.
+- What the start leaves behind is forgotten within half a year: a run started at 13.5 agrees over the year 14–15 with the first of the
+  four Suns, started at 11.5, within 4% in the energy, the fluxes, the channels and the number of ropes. The polar crowns agree over the
+  first half of it, 30% by the rule in both, and part in the second, 14 against 30%: how a crown comes out hangs on small differences.
+
+***Checks*** (`npm run checks`, on 16 × 48 × 128 cells with a dipole and a bipole of ±100 G): A built from the potential field gives
+back its B within 4·10⁻⁶ G, with a divergence of 5·10⁻¹⁶ of a face's flux; held for a day without outflow the potential field keeps its
+energy to 3·10⁻¹² (it carries no current); of the helicity that a quarter turn of the bipole puts in 1.002 is there at the end of the
+turn and 1.004 two days later, without a wind, while the energy never rises; the energy it loses in the next hour is 0.998 of what the
+friction destroys by the books; the hyperdiffusion takes 0.93 of the energy it should from a wave of twist; a region that comes up
+brings its B_r to 5·10⁻¹⁴ and moves no edge outside itself, and its turn puts in the helicity asked for; the star turned as one body
+with a region on it gets 2% of the helicity that carrying the region alone would put in; a full turn of the bipole's footpoints
+counterclockwise makes only dextral dips over it, clockwise only sinistral; the shear of the flows changes the photospheric B_r by
+3·10⁻¹⁶ of what the flows themselves do, and for an axisymmetric field it is the whole of v_φ B_r (to 3·10⁻¹⁴); helicity condensation
+changes it by 6·10⁻¹⁵, and counterclockwise vorticity over the bipole makes only dextral dips (11 and none); a ripple of mode m = 20 put
+on the rings next to the poles relaxes from 4·10⁻² to 9·10⁻⁵ G in 2 days, so the polar filter freezes nothing; and the rope finder finds
+half a torus of 160 Mm with two turns, set into an arcade on the default grid, once, at 144 Mm, with the sign of its twist and 1.88
+turns.
 
 ***Limits:*** magnetofriction has no plasma: no pressure, gravity or inertia, so the field relaxes but does not oscillate, and an
-eruption is a slow rise and a push out by the wind, not a fast ejection; flares are not here, only the free energy they could
-release (stage 5). The friction coefficient is a model parameter, not a physical one, and so is the outflow. Regions emerge as
-Gaussian patches through the boundary rather than as twisted tubes from below. Cells of 14–20 Mm low down hold filament channels
-a few cells wide, so the filaments are coarse and the dips are counted cell by cell; they also lose about half the free energy
-that cells 1.5–2 times finer keep. All numbers are of one draw of chance.
-
-Two flaws found on 27 December 2026 are still in these numbers ([docs/limits.md](docs/limits.md)). The scheme gives the twist of
-the field away: a lone region of 5·10²² Mx, turned as the model turns them, has after six days lost 56% of its helicity to the
-grid, whatever the resistivity, so hardly a flux rope is built: on the last day 2 of 1314 lines that stay below 200 Mm over
-inversion lines have a full turn on the finer grid, none of 1466 on that of `config.json`. And the boundary that follows the B_r
-of a newborn region moves the feet of the field all over the star, on the days of the ten biggest births by 23–78 Mm in the
-median, which the Sun does not do; part of the channels, of their chirality and of the free energy may come from it. Both are to
-be mended before stage 6 takes over a field from here.
+eruption is a slow rise and a push out by the wind, not a fast ejection; flares are not here, only the free energy they could release
+(stage 5). The friction coefficient is a model parameter, not a physical one, and so is the outflow; the free energy and the ropes hang
+on the first. Regions come up as two patches that move apart on the boundary rather than as twisted tubes from below. Cells of 14–20 Mm
+low down hold channels a few cells wide and ropes of three or four, so the filaments are coarse, and on the grid of stage 2, tried for
+one of the four Suns, the free energy is a fifth higher and one and a half times as many ropes let go. The polar crowns come out with
+the wrong chirality. And the numbers are of half a cycle of a made-up star, though for four random draws of its regions
+([docs/limits.md](docs/limits.md)).
 
 ***`config.json`, `friction`:***
 - `grid`, `source` — as in `corona`; `start` — the year the corona starts from its potential field; `years` — how long it runs
 - `relaxation` — `surface` (1/ν at the photosphere, cm²/s), `power` (its growth with r); `polar` — the latitude (°) poleward of
-  which the rates of A are filtered in φ; `resistivity` (η, cm²/s); `outflow` — `speed` (km/s at the source surface), `width` (R);
-  `softening` — the least |B| (G) in ν ∝ B²; `courant` — the share of the stable step
-- `shear` — the shear of the flows on or off; `condensation` — `vorticity` (s⁻¹ at the poles, as sin λ, counterclockwise in
-  the north), `cell` (Mm), or null; `twist` — `turn` (°), `days`, `rule` (the share keeping the hemispheric sign)
-- `device` — `gpu` or `cpu`; `lines` — field lines in the pictures; `dips` — `height` (R), `flat`, `shear` (°), `near` (cells
-  from an inversion line), `smallest` (columns of the smallest filament); `skew` — `height` (R), `strong` (G of the jump of B_r
-  across a strong line), `shear` (°), `high` (the latitude, °, of the polar crowns); `reference` — days between the energies of
-  the potential field; `frames` — days between
-  frames of the video, or 0; `snapshots`; `views` — `size`, `inclination`, `saturation`, `opacity` (of the prominence plasma in Hα,
-  per R of column); `seed` (of the twist signs)
+  which the rates of A are filtered in φ; `hyperdiffusion` (cm⁴/s, 0 for none); `outflow` — `speed` (km/s at the source surface), `width`
+  (R); `courant` — the share of the stable step
+- `shear` — the shear of the flows on or off; `condensation` — `strength` (ζ in km²/s over Ω(λ) sin λ / Ω(0), counterclockwise in the
+  north), `strong` (G, where it has halved; none: the same in any field), or null; `twist` — `scatter` (of the helicity of the regions over
+  the square of their flux) and `slope` (of its mean, in scatters a degree of latitude), or null for none
+- `device` — `gpu` or `cpu`; `ropes` — `every` so many days (1, or most of those that let go are missed), `keep` the states of so many
+  of them, or null; `losses` — rows of latitude and columns of longitude of the map of what the friction destroys, made at every search,
+  or null; `lines` — field lines in the pictures; `dips` — `height` (R), `flat`, `shear` (°), `near` (cells from an inversion line),
+  `smallest` (columns of the smallest filament); `skew` — `height` (R), `strong` (G of the jump of B_r across a strong line), `shear`
+  (°), `high` (the latitude, °, of the polar crowns); `frames` — days between frames of the video, or 0; `snapshots`; `views` — `size`,
+  `inclination`, `saturation`, `opacity` (of the prominence plasma in Hα, per R of column); `seed` (of the twist of the regions)
 
-***A run*** goes into `runs/<start>-friction/`: `config.json`; `history.json` (each day the energy, its potential reference, the
-open flux and its potential reference, the wind power, the regions born and turning; every `frames` days the channels (all,
-on strong lines, at the polar crowns) and the filaments by chirality, the dips and the twisted lines); `report.html`;
-`friction.mp4` (every `frames` days: field lines by twist over the magnetogram,
-the Sun in Hα, the synoptic map of the filaments); `state.bin` (the final A, to look at the corona again without running it).
+***A run*** goes into `runs/<start>-friction/`: `config.json`; `history.json` (each day the energy, its potential reference, the open
+flux and its potential reference, the wind power, the regions born and coming up, the helicity that each driving puts in and what leaves
+through the top, the power that the friction destroys and that the wind takes inside; every region with its twist; every `frames` days
+the channels by chirality (all, on strong lines, at the polar crowns, by latitude, by how their lines run), each filament with its
+latitude, chirality, volume, field and height, the dips, the twisted lines and the helicity; the ropes that let go); `ropes.jsonl`
+(every search a line with all ropes); `losses.bin` (what the friction destroys by latitude and longitude, erg/s, float32, a map for each
+day of the history with `friction`); `report.html`; `friction.mp4` (every `frames` days: field lines by twist over the magnetogram, the
+Sun in Hα, the synoptic map of the filaments); `state.bin` (the final A, to look at the corona again without running it) and
+`state-<call>.bin` (A on the day each of the largest ropes that let go began to rise).
 
 ***How to use:***
 ```bash
 npm run friction
 ```
 
-The five years of `config.json` take 4 hours on the integrated GPU (832 steps a day, a frame of the video every 6 days; Node,
-feeding it, keeps one core), plus two minutes to spin the photosphere up to the start; a year takes ~45 minutes. On a rented
-GPU the grid of stage 2 (`"grid": [48, 160, 512]`) takes 76 minutes for the five years (docs/running.md). Runs side by side,
-by half-years and by phase of the cycle: `npm run compare -- runs/<a> runs/<b>`.
+The five years of `config.json` take 10 hours on the integrated GPU (934 steps a day, a search for ropes every day, a frame of the video
+every 6 days; Node, feeding it, keeps one core), plus a minute to spin the photosphere up to the start; a year takes 2 hours. On a
+rented RTX 4090 they took 1.6 hours with five other runs beside them; on the grid of stage 2 (`"grid": [48, 160, 512]`, docs/running.md)
+they take some 8 with the card to themselves. Runs side by side, by half-years, by phase of the cycle and by latitude:
+`npm run compare -- runs/<a> runs/<b>`.
 
 ## :fire: Stage 4: the thermodynamics of prominences
 
@@ -447,31 +531,33 @@ elsewhere it falls back as coronal rain, and the cycle starts again.
   condensation is followed from sample to sample (by where it was or was heading); one living two hours or more to the end is a
   thread, one that falls or merges a blob.
 
-***How good*** (120 lines through 7 filaments of the corona on the grid of stage 2 at year 16.5, 434 Mm long on average, for 24
-hours; 55 minutes on 32 rented cores):
+***How good*** (120 lines through 12 filaments of the corona of stage 3 at year 16.5, the first of its four Suns, 476 Mm long on
+average, for 24 hours; 2.2 hours on 8 rented cores):
 | | This model | Observed or modeled elsewhere |
 |---|---|---|
 | Lines that condense | all 120 | all 125 tubes of Luna et al. (2012) |
-| First condensation | after 4.5 h (2–9 h), later on longer lines: ~2 h at 100 Mm, 4–6 h at 400–600 Mm | 2 h in the first of their tubes, 218 Mm long on average |
-| Lines holding a thread at the end | 77; 40 of the 47 lines with a dip of 1 Mm or more, the rest on nearly horizontal tops | 47 of 125, in deep dips; nearly horizontal tubes hold extended condensations (Karpen et al. 2006) |
-| Threads at the end | 20 Mm long (3.5–39 Mm), n ≈ 10¹¹ cm⁻³ | 26–57 Mm after 28 h (Luna et al. 2012); 5–40 Mm long, n 10¹⁰–10¹¹ cm⁻³ (Lin et al. 2005; Labrosse et al. 2010) |
-| Blobs | 315, living 0.5 h, falling at 25 km/s (up to 156) | 17–92 km/s (Luna et al. 2012); coronal rain at 10–70 km/s (Antolin et al. 2015) |
-| Threads moving | at 16 km/s at most (1–99), swinging into the dips and coming to rest | 8–84 km/s (Luna et al. 2012) |
-| Cycles of evaporation and condensation where no thread stays | every 3.4 h (1.7–9.8 h), 39 lines | 2.5–18 h (Luna et al. 2012); EUV pulsations of 3–16 h (Froment et al. 2015) |
-| Mass | 8·10¹² g for the 77 threads 200 km across; 2·10¹⁴–2·10¹⁶ g if the dips of the 7 filaments were filled 0.1–10% at that density | 10¹⁴–2·10¹⁵ g for a prominence (Labrosse et al. 2010) |
+| First condensation | after 3.4 h (1.8–15 h), later on longer lines: 2.7 h on three under 300 Mm, 3–4 h at 400–600 Mm | 2 h in the first of their tubes, 218 Mm long on average |
+| Lines holding a thread at the end | 76; 44 of the 50 lines with a dip of 1 Mm or more, the rest on nearly horizontal tops | 47 of 125, in deep dips; nearly horizontal tubes hold extended condensations (Karpen et al. 2006) |
+| Threads at the end | 37 Mm long (5–72 Mm), n ≈ 1.7·10¹¹ cm⁻³ | 26–57 Mm after 28 h (Luna et al. 2012); 5–40 Mm long, n 10¹⁰–10¹¹ cm⁻³ (Lin et al. 2005; Labrosse et al. 2010) |
+| Blobs | 427, living 0.7 h, falling at 20 km/s (up to 132) | 17–92 km/s (Luna et al. 2012); coronal rain at 10–70 km/s (Antolin et al. 2015) |
+| Threads moving | at 47 km/s at most (5–163), swinging into the dips and coming to rest | 8–84 km/s (Luna et al. 2012) |
+| Cycles of evaporation and condensation where no thread stays | every 2.7 h (0.3–20 h), 41 lines | 2.5–18 h (Luna et al. 2012); EUV pulsations of 3–16 h (Froment et al. 2015) |
+| Mass | 2.7·10¹³ g for the 76 threads 200 km across; 9·10¹⁴–9·10¹⁶ g if the dips of the 12 filaments were filled 0.1–10% at that density | 10¹⁴–2·10¹⁵ g for a prominence (Labrosse et al. 2010) |
 
 - The dipped lines hold the prominences: a condensation forms off the bottom, nearer the more weakly heated foot, slides into the
-  dip with damped swings and grows there to the end of the run, by 5·10⁻⁵ g cm⁻² an hour in the median: at 24 hours it has twice
-  the mass it had at 12. Lines without dips cycle: blobs form near their tops and drain down either leg. The polar crown, the
-  largest filament at −54°, holds threads on 18 of its 24 lines.
+  dip with damped swings and grows there to the end of the run, by 7·10⁻⁵ g an hour for each cm² of the foot in the median: at 24 hours
+  it has twice the mass it had at 12. Lines without dips cycle: blobs form near their tops and drain down either leg. The filaments at
+  ±20° hold threads on 36 of their 38 lines, the larger ones at −39° and 27° on 33 of 48.
 - The condensed plasma sits at the floor of the model, 2·10⁴ K: below it the radiation of real prominences is optically thick
   and their hydrogen partly neutral, which this model leaves out.
 - How many threads a real prominence holds the 1D model cannot say, so its mass is given per thread (200 km across, as Luna et
   al. take them) and per filling factor of the dips of stage 3, whose coarse cells bound the volume from above.
-- The field of stage 3 could not hold these threads: it is 2.1 G at them in the median, 0.8 in the polar crown, where 3–15 G are
-  measured in quiescent prominences ([Mackay et al. 2010](https://arxiv.org/abs/1001.1635)), and each weighs more than the
-  strongest pull of its own line, B²/2π on a unit of area, 13 times more in the median. So these masses are those of a heating and
-  an hour, not yet of this star.
+- The field at the threads is as strong as measured: 5.6 G in the median and 1.6–17 G from filament to filament, where 3–15 G are found
+  in quiescent prominences ([Mackay et al. 2010](https://arxiv.org/abs/1001.1635)). (In the run of 21 December 2026 it was 2.1 G in the
+  median, in a corona of other regions on finer cells that had lost much of its twist to the scheme, and with a fifth of its lines in
+  polar crowns, at 0.8 G, of which this run has none.) Yet four threads of five are heavier than it can hold: they weigh more than the
+  strongest pull of their own line, B²/2π on a unit of area, 5 times more in the median (13 then); only the 18 in the filament with 17 G
+  stay about within it. So these masses are those of a heating and an hour, not yet of this star.
 
 ***Checks*** (`npm run checks`, on tubes of constant cross-section over 10 Mm of chromosphere): a chromosphere under a 1 MK corona in
 hydrostatic balance held for an hour moves by |v| ≤ 10⁻⁸ cm/s; a loop of 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ settles at 2.70 MK and
@@ -503,7 +589,7 @@ npm run prominence
 ```
 
 The 60 lines of `config.json` for 24 hours take about 2 hours on 4 free threads of the laptop (a line of ~400 Mm about 7 minutes
-on a core); the 120 lines above took 55 minutes on a rented 32-core machine for $1.1 (docs/running.md). The page and the video of
+on a core); 120 lines take 55 minutes on a rented 32-core machine for $1.1 (docs/running.md). The page and the video of
 a run again from its files: `node src/prominence-report.js runs/<start>-prominence`.
 
 ## :zap: Stage 5: the MHD core and local flares
@@ -1115,10 +1201,10 @@ rope, then the arcade that the reconnection leaves and, high above it, the dense
 
 ***Limits of the eruption*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): the rope is put in by a
 formula, already past its threshold, so nothing is said of what brought it there; two equal spots, everything the same after half
-a turn; nothing over the rope but the field of its own spots, 0.6 G at 200 Mm, where the corona of stage 3 has 5–7 over its strong
-regions, so that it gets away proves little; the sheet reconnects by the grid alone; no prominence in the rope; a chromosphere of
-10⁴ K, fully ionized, on cells of 0.3 Mm; no electron beams; no wind, no curvature of the Sun; and the ejecta come to the sides of
-the box, which are open, after some five minutes and the rope to its top, at 400 Mm, after some seven, where it slows down.
+a turn; nothing over the rope but the field of its own spots, 0.6 G at 200 Mm, where the corona of stage 3 has a horizontal field of
+0.5–4 over its strongest regions, so that it gets away proves little; the sheet reconnects by the grid alone; no prominence in the rope;
+a chromosphere of 10⁴ K, fully ionized, on cells of 0.3 Mm; no electron beams; no wind, no curvature of the Sun; and the ejecta come to
+the sides of the box, which are open, after some five minutes and the rope to its top, at 400 Mm, after some seven, where it slows down.
 
 ***`config.json`, `rope`:*** `cases` — each a rope, `depth` d, `radius` a, `guide` B_et/B_ep in heights of the ring's axis,
 `smooth` — the power p by which its current falls off to the edge, J ∝ (1 − r²/a²)^p (0, evenly spread, as theirs), with the

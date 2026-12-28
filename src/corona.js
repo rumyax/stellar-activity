@@ -14,7 +14,7 @@ import { fft } from './fft.js';
 //   e^(Δρ/2) (Φ_i+1 − Φ_i) − e^(−Δρ/2) (Φ_i − Φ_i−1) = λ Δρ sinh Δρ Φ_i
 //
 // grid: [cells in ln r, in s (even), in φ (a power of two)]; source: the radius of the source surface over R. Lengths in R, fields
-// in the units of the photospheric B_r given. Rows of s run from the north pole, columns of φ from 0 eastward with the rotation
+// in the units of the photospheric B_r given. Rows of s run from the north pole, columns of φ from 0 westward, the way the star turns
 export const corona = ({ grid: [nr, ns, np], source }) => {
     if (ns % 2) throw new Error('the cells in s must be even in number');
     const dr = Math.log(source) / nr, ds = 2 / ns, dp = 2 * Math.PI / np, half = ns / 2, modes = np / 2 + 1, layer = ns * np;
@@ -81,15 +81,17 @@ export const corona = ({ grid: [nr, ns, np], source }) => {
         }
     };
 
-    // the modes back on the angular grid, each projected coefficient times factor(q), real, into `out` (ns × np)
+    // the modes back on the angular grid, each projected coefficient times factor(q), real, into `out` (ns × np); `more` = { re, im,
+    // factor }: those of another map added in
     const sumRe = new Float64Array(ns * modes), sumIm = new Float64Array(ns * modes), weightRe = new Float64Array(ns), weightIm = new Float64Array(ns);
-    const reconstruct = (factor, out) => {
+    const reconstruct = (factor, out, more) => {
         for (let m = 0; m < modes; m++) {
             const store = vectors[m];
             for (let n = 0; n < ns; n++) {
                 const q = m * ns + n, f = factor(q);
                 weightRe[n] = coefRe[q] * f;
                 weightIm[n] = coefIm[q] * f;
+                if (more) { const g = more.factor(q); weightRe[n] += more.re[q] * g; weightIm[n] += more.im[q] * g; }
             }
             for (let j = 0; j < half; j++) {
                 let er = 0, ei = 0, or = 0, oi = 0;
@@ -126,8 +128,7 @@ export const corona = ({ grid: [nr, ns, np], source }) => {
     // the whole field: Φ at every cell (with the ghost shells i = −1 and nr), then B on the faces by differences
     const phi = new Float64Array((nr + 2) * layer);
     const Br = new Float32Array((nr + 1) * layer), Bt = new Float32Array(nr * (ns + 1) * np), Bp = new Float32Array(nr * layer);
-    const volume = () => {
-        for (let i = -1; i <= nr; i++) shell(i, phi.subarray((i + 1) * layer, (i + 2) * layer));
+    const differences = () => {
         for (let i = 0; i <= nr; i++) { // B_r = −(1/r) ∂Φ/∂ρ on the faces across r
             const inner = i * layer, outer = (i + 1) * layer, f = -1 / (rFace[i] * dr);
             for (let n = 0; n < layer; n++) Br[i * layer + n] = f * (phi[outer + n] - phi[inner + n]);
@@ -147,6 +148,25 @@ export const corona = ({ grid: [nr, ns, np], source }) => {
         }
         return { Br, Bt, Bp };
     };
+    const volume = () => {
+        for (let i = -1; i <= nr; i++) shell(i, phi.subarray((i + 1) * layer, (i + 2) * layer));
+        return differences();
+    };
+
+    // the potential field with B_r given on both boundaries (G, no net flux through either): the reference of the relative helicity of
+    // a field with currents. It goes into the same arrays; the coefficients of solve are then those of the upper map
+    const between = (lowerMap, upperMap) => {
+        solve(lowerMap);
+        const lowRe = Float64Array.from(coefRe), lowIm = Float64Array.from(coefIm), at = 1 / (rFace[0] * dr), over = 1 / (rFace[nr] * dr);
+        solve(upperMap);
+        // Φ_i of each mode for a unit B_r below and none above, and the other way round
+        const pair = (q, i, b0, b1) => {
+            const p = P[q], m = M[q], a1 = p ** -nr * (p - 1), a2 = 1 - 1 / m, c1 = p - 1, c2 = m ** (nr - 1) * (m - 1), det = a1 * c2 - a2 * c1, u0 = -b0 / at, u1 = -b1 / over;
+            return ((u0 * c2 - u1 * a2) * p ** (i - nr + 1) + (u1 * a1 - u0 * c1) * m ** i) / det;
+        };
+        for (let i = -1; i <= nr; i++) reconstruct(q => P[q] ? pair(q, i, 0, 1) : 0, phi.subarray((i + 1) * layer, (i + 2) * layer), { re: lowRe, im: lowIm, factor: q => P[q] ? pair(q, i, 1, 0) : 0 });
+        return differences();
+    };
 
     // B_r on the source surface alone (no need of the volume): from the shells nr − 1 and nr
     const top = new Float64Array(layer), below = new Float64Array(layer);
@@ -165,7 +185,7 @@ export const corona = ({ grid: [nr, ns, np], source }) => {
         return sum * source * source * ds * dp;
     };
 
-    return { nr, ns, np, dr, ds, dp, source, sFace, sCell, sin2Face, sinCell, dTheta, rFace, rCell, layer, solve, stream, volume, sourceSurface, openFlux, Br, Bt, Bp, phi };
+    return { nr, ns, np, dr, ds, dp, source, sFace, sCell, sin2Face, sinCell, dTheta, rFace, rCell, layer, solve, stream, volume, between, sourceSurface, openFlux, Br, Bt, Bp, phi };
 };
 
 // a map on the grid of the surface transport (uniform in θ) onto the angular grid of the corona (uniform in s), conserving the flux of

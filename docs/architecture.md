@@ -12,13 +12,14 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                star.js ◄── data/sun/profile-4.57.json (a 1D solar model)
                  └ constants.js
 
-               surface-run.js ──┬─ photosphere.js ── surface.js (fft.js, sphere.js)     checks.js ── surface.js, corona.js,
-               corona-run.js ───┤                 ── emergence.js (random.js), spots.js, star.js       friction.js, shear.js
-               friction-run.js ─┘
+               surface-run.js ──┬─ photosphere.js ── surface.js (fft.js, sphere.js), erf.js     checks.js ── surface.js, corona.js,
+               corona-run.js ───┤                 ── emergence.js (random.js), spots.js, star.js    friction.js, births.js, shear.js,
+               friction-run.js ─┘                                                               ropes.js, thread.js, mhd.js, gem.js, rope.js
                  │   (surface-run)  render.js, maps.js ──► encoder.js (ffmpeg) ──► cycle.mp4, rotation.mp4
                  │   (corona-run)   corona.js (eigen.js, fft.js), fieldlines.js, corona-views.js (blur.js) ──► corona.mp4, spin.mp4
                  │   (friction-run) friction.js on the CPU, or browser.js ── friction-gpu.html, friction-gpu.js (WGSL, headless
-                 │                  Chrome); twist.js, shear.js, filaments.js, friction-views.js ──► friction.mp4, state.bin
+                 │                  Chrome); births.js (erf.js, random.js), shear.js, ropes.js, filaments.js, friction-views.js
+                 │                  ──► friction.mp4, state.bin, ropes.jsonl, state-<call>.bin, losses.bin
                  └── surface-report.js, corona-report.js, friction-report.js ──► report.html; history.json
                prominence-run.js ── threads.js (a friction run's state.bin: corona.js, friction.js, filaments.js, fieldlines.js)
                  │   ── worker threads: prominence-worker.js ── thread.js ──► history.json, pictures.bin, final.bin
@@ -51,17 +52,18 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `star.js` | the star from the profile of a 1D stellar model | `loadStar` |
 | `sphere.js` | maps on a latitude–longitude grid | `sphereGrid`, `separation` |
 | `colors.js` | the color of a black body; sRGB encoding | `blackbody`, `encode` |
-| `render.js` | views of the disk | `whiteLight` |
+| `render.js` | views of the disk | `disk`, `whiteLight`, `magnetogram` |
+| `erf.js` | the error function | `erf` |
 | `font.js`, `png.js` | labels in the images; PNG writing | `write`, `png` |
 | `charts.js`, `page.js` | SVG charts with hover; the report page shell (light and dark) | `chart`, `format`, `logTicks`, `escape`; `page`, `figure`, `legend` |
 | `random.js` | seeded random numbers (xoshiro128**) | `random` |
 | `fft.js` | complex FFT of a power-of-two length | `fft` |
-| `surface.js` | flux transport on the sphere, the regions put in, the measures of the field | `surface` |
-| `emergence.js` | the cycles and the regions drawn from their statistics | `emergence` |
+| `surface.js` | flux transport on the sphere, the regions put in, the measures of the field | `surface`, `meridionalFlow` |
+| `emergence.js` | the cycles and the regions drawn from their statistics: fluxes, places and nests, separations, tilts, how long they come up | `emergence` |
 | `spots.js` | sunspots of the regions, their decay, their brightness map | `spotting` |
 | `maps.js` | gray and diverging scales, synoptic maps, butterfly diagrams, scatter densities, copying images | `grayLevel`, `diverging`, `synoptic`, `butterfly`, `scatter`, `blit` |
 | `encoder.js` | raw frames into ffmpeg | `encoder` |
-| `photosphere.js` | the photosphere over the cycles: transport, emergence and spots from a dipole, as stage 1 runs it | `photosphere` |
+| `photosphere.js` | the photosphere over the cycles: transport, emergence and spots from a dipole, as stage 1 runs it; the regions while they come up | `photosphere` |
 | `eigen.js` | eigenvalues and eigenvectors of a symmetric tridiagonal matrix (QL with implicit shifts) | `tridiagonalEigen` |
 | `corona.js` | the potential field between the photosphere and the source surface; a map onto its grid | `corona`, `remap` |
 | `fieldlines.js` | B at any point of the corona, field lines traced through it, footpoints by flux | `tracer`, `seeds` |
@@ -70,15 +72,16 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `star-report.js`, `spin.js`, `video.js` | the runs of stage 0 (`npm run star`, `spin`, `video`) | |
 | `surface-run.js`, `surface-report.js`, `checks.js` | stage 1: the run (`npm run surface`), its page, the checks of the solvers (`npm run checks`) | `surfaceReport` |
 | `corona-run.js`, `corona-report.js` | stage 2: the run (`npm run corona`) and its page | `coronaReport` |
-| `friction.js` | the magnetofrictional corona on the CPU: A on the edges, B and J, a step, the photospheric boundary, A of a potential field, the energy, the geometry for the GPU | `friction` |
+| `friction.js` | the magnetofrictional corona on the CPU: A on the edges, B and J, a step that keeps the helicity, the photospheric boundary, A of a potential field, the energy, the helicity and what the boundary puts in, the geometry for the GPU | `friction` |
 | `friction-gpu.html`, `friction-gpu.js` | the same scheme in WGSL, run through WebGPU in headless Chrome | |
 | `browser.js` | a local server and headless Chrome (a throwaway profile, under a watchdog that ends it with Node) passing tasks and answers to a page: JSON headers and Float32 arrays | `browser`, `decode`, `launchChrome` |
-| `twist.js` | the footpoints of new regions turned about the vertical | `twister` |
+| `births.js` | the electric field on the photosphere that brings a region up and none beyond it; its twist, and how much of it each region gets | `births`, `twisting` |
+| `ropes.js` | the flux ropes of the corona: found, measured, followed from day to day, and those that let go | `ropeFinder`, `ropeTracker` |
 | `shear.js` | the shear of the photospheric flows along the inversion lines (the gradient part of v × B_r r̂), helicity condensation (−∇(ζ B_r)), adding rates to the photospheric gradients | `shearing`, `condensing`, `add` |
-| `filaments.js` | the dips of field lines, filaments from them, their chirality; the filament channels over the inversion lines | `cellField`, `dips`, `filaments`, `chiralityCount`, `skew` |
-| `friction-views.js` | α = J·B / B², the twist of a line, lines colored by it, the Sun in Hα, the map of the filaments | `alphaCells`, `twistOf`, `byTwist`, `halpha`, `filamentMap` |
-| `friction-run.js`, `friction-report.js` | stage 3: the run (`npm run friction`) and its page | `frictionReport`, `eruptions` |
-| `friction-compare.js` | runs side by side by half-years and by phase of the cycle (`npm run compare`) | |
+| `filaments.js` | the dips of field lines, filaments from them, their chirality; the filament channels over the inversion lines | `cellField`, `dips`, `filaments`, `chiralityCount`, `skew`, `courses` |
+| `friction-views.js` | α = J·B / B², the twist of a line, lines colored by it, the Sun in Hα, the map of the filaments, the chirality of the channels by time and latitude | `alphaCells`, `twistOf`, `byTwist`, `halpha`, `filamentMap`, `chiralityMap` |
+| `friction-run.js`, `friction-report.js` | stage 3: the run (`npm run friction`) and its page | `frictionReport`, `bursts`, `powers` |
+| `friction-compare.js` | runs side by side by half-years, by phase of the cycle and by latitude (`npm run compare`) | |
 | `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, heating) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
@@ -87,7 +90,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
 | `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
 | `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with; the cells that hold the step of a broken run down | `restore`, `quickest` |
-| `checks-gpu.js` | the GPU core against the JS core (`npm run checks:gpu`) | |
+| `checks-gpu.js` | the corona of stage 3 and the MHD core on the GPU against the JS ones (`npm run checks:gpu`) | |
 | `resistivity.js` | the resistivity of thin sheets, a setting of the MHD core: nothing until a sheet has thinned to a given thickness, then growing with the current | `thinSheets` |
 | `gem.js` | the GEM reconnection challenge set up on the MHD core, and what it measures (the reconnected flux, A_z and J_z at the X and O lines, the energies, the field across the walls) | `gem`, `measure`, `Lx`, `Ly`, `lambda`, `psi0`, `beside` |
 | `gem-run.js`, `gem-report.js` | stage 5d: the GEM runs on the GPU (`npm run gem`) on several grids, resistivities and with that of thin sheets, and their page | `gemReport`, `writeReport`, `references`, `collisionless` |
@@ -136,7 +139,7 @@ from the center out, `face[]` the outer face of each cell) and returns:
 ## Maps (`sphere.js`)
 
 A map is a typed array of nTheta × nPhi values at the centers of a uniform grid in colatitude θ (rows from the north pole) and
-longitude φ (columns from 0 to 2π, eastward with the rotation). `sample(map, θ, φ)` interpolates bilinearly, periodic in φ. The
+longitude φ (columns from 0 to 2π, westward, the way the star turns). `sample(map, θ, φ)` interpolates bilinearly, periodic in φ. The
 transport of stage 1 works on the same grid, by a scheme that its narrow polar cells do not hold down (they would limit an
 explicit step of diffusion 10⁴-fold).
 
@@ -158,7 +161,7 @@ warm white; 6500 K comes out white, as it should.
 
 ## The surface (`surface.js`)
 
-`surface(star, settings)` returns `{ sphere, field, advance, addRegion, cap, dipole, flux, zonal, dt }`; `field` is the radial
+`surface(star, settings)` returns `{ sphere, field, advance, poles, addRegion, cap, dipole, flux, zonal, dt }`; `field` is the radial
 field in G on the grid of `sphere`, row by row from the north.
 
 - The θ part as a tridiagonal operator L of finite volumes: the diffusion through a face is η sin θ_face / R² Δθ, the advection
@@ -168,11 +171,23 @@ field in G on the grid of `sphere`, row by row from the north.
 - The φ part per ring: the factor of mode m over a step is exp(−η m² Δt / R² sin²θ_ring − Δt/τ) · exp(−i m (Ω − Ω_frame) Δt); the
   Nyquist mode is dropped. Two real rings share one complex FFT (one as the real part, the other as the imaginary part) and are
   pulled apart and put back by the symmetry of real spectra.
-- `addRegion` puts two Gaussian patches of ±flux at the two polarities, each scaled to its flux on the grid, and returns their
-  middles. The leading polarity is the eastern one (longitude grows with the rotation) and the nearer to the equator.
+- `addRegion(region, share, map)` puts two Gaussian patches of ±flux at the two polarities, each scaled to its flux on the grid, into
+  the field or another map of the same grid, and returns their middles (`poles`). The leading polarity is the western one (longitude
+  grows the way the star turns) and the nearer to the equator.
 - The measures: `cap(edge)` the mean field poleward of a latitude, the boundary row counted by its share inside; `dipole()` the
   axial dipole (3/4π) ∫ B cos θ dΩ with the exact ∫ cos θ sin θ dθ of each row; `flux()` the unsigned and the net flux; `zonal(out)`
   the mean of each ring.
+
+The photosphere (`photosphere.js`) takes the regions of the day from `emergence.js` and brings each up over its `grows` days. While it
+grows a region is not part of the transported field: its pair of patches is taken out of the map before the step of the transport and
+put back after it as it stands then, with the flux and the separation of its age, moved by the rotation and the meridional flow of its
+latitude. The inner edges of the two patches of a region lie over each other and cancel, 4.5% of either; so each is put in with that
+much more flux and their middles that much closer, and the flux and the separation that are seen are those drawn (but two patches a row
+of the grid wide are never seen less than some 22 Mm apart, which holds for the smallest regions and for all in their first hours). The
+net flux stays zero, the diffusion does not wear down what is still growing, and `changes` holds what the step brought:
+`{ region, was, from, to }`, the region before the step, the same moved to the place where it is after it (both null in its first step),
+and after it. `emergence.js` draws the regions in order of time from one stream of random numbers and numbers them; a region of a nest
+takes the place of another of the last `days`, as the rotation has carried it by then, and an offset.
 
 ## The corona (`corona.js`, `fieldlines.js`, `corona-views.js`)
 
@@ -195,6 +210,7 @@ sin θ Δφ (r₂² − r₁²)/2 across θ, Δθ (r₂² − r₁²)/2 across �
   The monopole is dropped. s cos θ is an exact discrete eigenvector with λ = 2, so a dipole tests the radial part alone.
 - `solve(br)` projects a photospheric map on the modes (20–80 ms on the full grid), `sourceSurface(out)` gives B_r on the
   source surface from them (~0.1 s), `volume()` builds Φ and all of B (~1.1 s); `openFlux` sums |B_r| over the source surface.
+- `between(lower, upper)` gives the potential field with B_r given on both boundaries, the reference of the relative helicity.
 - `remap` takes the transported field (uniform in θ) onto the s rows, each row of the corona the area-weighted mean of the rows
   of the map it overlaps, so no flux is lost.
 - `tracer(c)`: B at a point by trilinear interpolation of each component on its own staggered grid (clamped in r and s, periodic
@@ -206,66 +222,107 @@ sin θ Δφ (r₂² − r₁²)/2 across θ, Δθ (r₂² − r₁²)/2 across �
   line pictures by additive splatting; the hot corona as described in the readme (RTV loops), its images blurred by the width of
   the tubes and shaded in a log scale common to all the snapshots of a run.
 
-## The corona with currents (`friction.js`, `friction-gpu.js`, `browser.js`, `twist.js`, `shear.js`, `filaments.js`)
+## The corona with currents (`friction.js`, `friction-gpu.js`, `browser.js`, `births.js`, `shear.js`, `ropes.js`, `filaments.js`)
 
 `friction(c, settings, R, { single })` runs on the grid of the corona `c`, in lengths of R, days and G (A in G R).
 
 - A on the edges: A_r on the edges along r, `nr × (ns + 1) × np` (at the corners of the angular grid); A_θ on the edges along θ,
   `(nr + 1) × ns × np` (on each r face, at the west side of each cell); A_φ on the edges along φ, `(nr + 1) × (ns + 1) × np`, zero
-  on the poles. The first layer of A_θ and A_φ is the photospheric boundary; the top layer evolves like the rest.
+  on the poles. The first layer of A_θ and A_φ is the photospheric boundary.
 - `curlA()`: B on the faces (the face arrays of `corona`) by Stokes' theorem around each face, so ∇·B = 0 to round-off.
 - `curlB()`: J on the edges by differences in ln r and s, as the Laplacian of `corona` takes them, so that its potential field
-  carries no current to round-off; J_r on the polar edges from the circulation around the polar ring; J on the photospheric and
-  top edges copied from the edges next to them.
-- `advance(dt)`: forward Euler. Each edge takes B and J averaged from the faces and edges around it and moves by
-  ∂A/∂t = −D (B² J − (J·B) B) / max(B², ε²) − ηJ, plus v_out r̂ × B on A_θ and A_φ with B from the cell below (upwind; the ghost
-  above the top keeps r B_h). D = D₀ r^power. The polar filter: on each ring of edges poleward of `polar` the rates are put
-  through an FFT along φ and mode m multiplied by min(1, q / sin²(π m / n_φ)), q = (sin θ / sin θ_polar)², so that no mode diffuses
-  along φ faster than on a ring at `polar` and none is frozen; the rates, not A, so that round-off does not pile up.
-- `dtMax`: the stable step of that diffusion, 1 / [2 (D + η) Σ 1/Δx²] at the worst cell (Δx along φ no less than that at
-  `polar`, thanks to the filter), and Δr / v_out at the top.
+  carries no current to round-off; J_r on the polar edges from the circulation around the polar ring.
+- `advance(dt)`, forward Euler, keeps the helicity of the grid, H = Σ over cells and directions of (the mean of ∫A·dl over the four edges
+  of the cell along it) × (the mean flux of its two faces across it). A change X of A on the edges changes H by 2 Σ w X B dt but for
+  what goes through the boundaries, with w = a quarter of the length of the edge × the mean area of the cell's faces across it and B on
+  the edge = the mean flux of the faces at both its ends, in the cells around it, over their mean area (`along`). So:
+  1. X = −D J on every edge, of its own component (`electric`), D = D₀ m, m = r^power; the polar filter on X.
+  2. X gets the wind, v_out r̂ × B with B from the cell below (upwind), alone on the source surface, and on the photosphere the rate at
+     which the boundary moves (`drive`).
+  3. In every cell μ = Σ w X B / Σ w m B² over its twelve edges (`gather`); those on the photosphere and on the source surface count above
+     the line, for they move as they are told, and not below it, for they cannot give way.
+  4. Every edge gives up m B times the mean μ of the cells around it (`release`): Σ w X B is nil then, in each cell but for what its
+     neighbors differ, in all of them together exactly. An edge on the axis is one for its whole ring of cells and takes the ring's mean.
+  5. What a pass leaves in a cell, μ' = μ − Σ w m B² ⟨μ⟩ / Σ w m B², goes the same way, four times in all (`settle`), in the cells alone
+     before the edges are touched. One pass wears α down as a hyperdiffusion of D h² would, 10³³ cm⁴/s on cells of 14 Mm; after four a
+     wave of eight cells lives for weeks, one of two or three dies within the hour.
+  6. The hyperdiffusion η_h ∇·(B² ∇α) B / B² acts on μ of the currents alone (`spread`), as fluxes between the cells, so that it moves
+     helicity about and takes none.
+- The polar filter: on each ring of edges poleward of `polar` the rates of step 1 are put through an FFT along φ and mode m multiplied
+  by min(1, q / sin²(π m / n_φ)), q = (sin θ / sin θ_polar)² (for the edges along θ with Δs / Δθ in place of one sin θ), so that no mode
+  diffuses along φ faster than on a ring at `polar` and none is frozen; the rates, not A, so that round-off does not pile up.
+- `dtMax`: the stable step, 1 / [2 D Σ 1/Δx² + v_out / Δr] at the worst cell (Δx along φ no less than that at `polar`, thanks to the
+  filter).
 - `setBoundary(χ, twistT, twistP)`: the photospheric A from the stream function, A = ∇χ × r̂ in differences (so B_r = −∇²χ on the
-  photospheric faces), plus the gradients added by the twist and the shear. `fromField({ Bt, Bp }, χ)` builds A of a potential
-  field in the gauge A_r = 0, shell by shell upward. `energy()`; `device()` gives the geometry, its offsets and the constants for
-  the GPU.
+  photospheric faces), plus what the births, the twist and the shear have added to the edges. `fromField({ Bt, Bp }, χ)` builds A of a
+  potential field in the gauge A_r = 0, shell by shell upward. `energy()`; `helicity(reference)`, the relative helicity ∫(A + A₀)·(B − B₀)
+  against a `friction` that holds the potential field of the same B_r on both boundaries (`corona`'s `between`), in the sum above;
+  `injected(χ, T, P)`, what a change of the photospheric edges puts in, 2∮(A₀ × ∂A)·r̂; both by hemisphere. `losses(rows, columns)`, what
+  the friction destroys now, −J·∂A/∂t / 4π by the rates of step 1 with their own release, by latitude and longitude, and what the wind
+  takes inside the corona, v_out r̂·(J × B) / 4π. `device()` gives the
+  geometry, its offsets and the constants for the GPU.
 
-`friction-gpu.js` holds the same scheme in WGSL, a thread per edge or face: `boundary`, `curlAr/At/Ap`, `curlBr/Bt/Bp`,
-`stepAr/At/Ap` (the averaging, the cross products and the update fused, for the rings the filter leaves alone), `polarAr/At/Ap` (a
-workgroup of 256 threads per filtered ring: the rates in workgroup memory, a radix-2 FFT there and back with the fast modes
-slowed, then the update), `energy` (a sum per workgroup of 256 cells) and `wind` (B_θ² + B_φ² of the top layer of cells, summed
-every 8 steps). Node hands it a day at a time — the photospheric edges of A at the start and the end of the day, made from χ and
-the twist edges in double by `friction.js` (from χ in single precision, B_r on the narrow cells around the poles came out 1%
-wrong), interpolated across the day's steps on the GPU — and gets back the energy by workgroups, B_r on the source surface and the
-wind's sums of the day (`measure`), all of B (`B`) or A (`state`). `browser.js` serves the repository on a free local port, starts
-Chrome (`$CHROME`: on an NVIDIA card a wrapper in a window on a virtual display, running.md) headless with WebGPU on Vulkan and a
-throwaway profile, and passes messages both ways by long polling: a 4-byte length, a JSON header, the Float32Arrays back to back.
-Chrome runs under a watchdog shell (`launchChrome`, also used by bench/gpu.js) that ends it and removes the profile once the Node
-process is gone, however it ended, even by SIGKILL: before it, every interrupted run left a browser holding memory and the GPU. A
-Chrome that ends before it is closed fails the task in hand instead of leaving the caller waiting.
+`friction-gpu.js` holds the same scheme in WGSL, a thread per edge, face or cell: `boundary`, `curlAr/At/Ap`, `rateAr/At/Ap` (−D J, the
+curl and the factor fused), `polarAr/At/Ap` (a workgroup of 256 threads per filtered ring: the rates in workgroup memory, a radix-2 FFT
+there and back with the fast modes slowed), `alongAr/At/Ap`, `cells` (μ and the norm), `spread`, `driveAt/Ap`, `first`, `there`, `back`
+(the passes, between two halves of one buffer), `join`, `shiftAr/At/Ap`, `stepAr/At/Ap`, `energy` (a sum per workgroup of 256 cells) and
+`wind` (B_θ² + B_φ² of the top layer of cells, summed every 8 steps). Node hands it a day at a time — the photospheric edges of A at the
+start and the end of the day, made from χ and what is added to it in double by `friction.js` (from χ in single precision, B_r on the
+narrow cells around the poles came out 1% wrong), interpolated across the day's steps on the GPU — and gets back the energy by
+workgroups, the wind's sums of the day and B_r, A_θ and A_φ on the source surface (`measure`), all of B (`B`) or A (`state`).
+`browser.js` serves the repository on a free local port, starts Chrome (`$CHROME`: on an NVIDIA card a wrapper in a window on a virtual
+display, running.md) headless with WebGPU on Vulkan and a throwaway profile, and passes messages both ways by long polling: a 4-byte
+length, a JSON header, the Float32Arrays back to back. Chrome runs under a watchdog shell (`launchChrome`, also used by bench/gpu.js)
+that ends it and removes the profile once the Node process is gone, however it ended, even by SIGKILL: before it, every interrupted run
+left a browser holding memory and the GPU. A Chrome that ends before it is closed fails the task in hand instead of leaving the caller
+waiting.
 
-- `twist.js`: a region, once born, turns each of its Gaussian poles about its middle at a steady rate for `days`, by adding
-  Θ ∇ψ to the photospheric A, ψ = sign Φ / 2πR² (1 − e^(−ρ²/2w²)) at the corners of a box of 4 widths; counterclockwise seen from
-  above (negative helicity) in the north for a share `rule` of the regions, clockwise in the south.
+- `births.js`: two patches that move apart along the line between them bring their flux by A = ŷ ∫ B_r dx, x along the line and y across
+  it, nil beyond them; `add` puts its circulations on the edges of a box around the region, with three Gauss points an edge, adds
+  v × B_r r̂ for the way the flows have carried the whole region in the step, and makes good in the box what the two miss of the flux of
+  the cells, which comes from the finer grid of stage 1, by the least field that can (a Neumann problem, conjugate gradients), so that
+  the flux of every cell is exact and no edge outside the box moves. χ follows every change of B_r too, and not only in the box, so the
+  run takes the curl of the χ of the day's births off again, and leaves the B_r of the growing regions out of the shear and the
+  condensation: the rest of the star does not notice a birth to round-off. `turn`: Θ ∇ψ of both poles, ψ = −Φ / 2πR² e^(−ρ²/2w²) brought
+  to nil at four widths; Θ is the angle that puts in the helicity asked for on the grid, with the B_r that the region has of its own on
+  the cells. `twisting` draws the helicity of a region over the square of its flux from the number of the region, so that it does not
+  hang on the day a run begins, and shares it out over the growth as the cube of the flux.
 - `shear.js`: v × B_r r̂ of the differential rotation (in the frame) and the meridional flow on the photospheric edges, B_r the
   mean of the two cells beside an edge; its gradient part from ∇ᵀW∇ Φ = ∇ᵀW E on the corners (an FFT along φ, a tridiagonal
   system along θ for each m; each pole a single corner, Φ fixed at the north pole for m = 0). The weights make ∇Φ orthogonal to
   the rotated gradients of χ, so the two parts never count the same thing twice. `condensing`: −∇(ζ B_r) with ζ B_r on the corners
-  (B_r the mean of the four cells around, each pole the mean of its ring) and ζ = l²ω sin λ / 2; `add` puts a day's rate of
-  either into the twist edges.
+  (B_r the mean of the four cells around, each pole the mean of its ring), ζ = strength · Ω(λ) sin λ / Ω(0) over 1 + (B_r / strong)²;
+  `add` puts a day's rate of either into the edges.
+- `ropes.js`: `ropeFinder(c, settings, R)` → `find(field, calm)`, the field and its potential field as face arrays. The tension and the
+  pressure force in r over B² at the centers of the cells under 2 R; the cells on an axis by the thresholds in its header, the forces
+  read a step of 0.029 r above and below by interpolation between the cells; groups of neighbors, joined where a field line through one
+  passes another at about the same height; the height of the axis from where the pressure force changes sign, between the cells. The lines
+  through its own cells (midpoint steps of half the smallest cell, both ways) give the flux of a rope, |B| V of a cell over the length of
+  its line within the rope, T_w and the length, and the feet of positive polarity; `opened(feet)` follows such feet in a later field and
+  tells what share of their flux leaves through the top. (Lines from the photospheric cells missed a third of the ropes: a rope one cell
+  thick maps onto a fraction of such a cell.) `ropeTracker(c, star, R)` → `follow(day, ropes, opened)`: names the ropes by the overlap
+  of their columns, moved by the rotation, and returns those that have let go, by the rules in its header; the run holds A of the last
+  two weeks for them.
 - `filaments.js`: the dips under `height`, cells where |B_r| ≤ `flat` |B| and B·∇B_r > 0 (B at the cell centers), with the
   horizontal field at least `shear` degrees from the normal of the inversion line below (n along the gradient of the
   photospheric B_r) and both photospheric polarities within `near` cells of the column; the chirality of each, sign r̂·(n × B);
   the columns holding dips joined with their eight neighbors into filaments, each with the volume-weighted vote of its dips.
   `skew`: at every boundary of two photospheric cells across which B_r changes sign, n from the jump across it and the rows or
   columns around, B_h the mean of the two cells over the layers under `height`; where |r̂·(n × B_h)| ≥ tan(shear) |n·B_h| the
-  piece holds a channel of that chirality, weighted by its length times the jump of B_r; sums by hemisphere, for all pieces and
-  for those with a jump over `strong` G, and the share of the line length holding channels.
-- The run (`friction-run.js`): the photosphere up to `start`, its potential field and χ, A from them; then each day the regions
-  born (their twist starts), the new χ, the shear and the condensation of the day from its mean B_r, the day's steps on the GPU
-  (or the CPU); the energy and the open flux every day, those of the potential field every `reference` days, the power the wind
-  carries out through the top (v_out B_h² / 4π, the mean of the day's samples); every `frames` days B back from the GPU, α on the
-  cells, 1200 lines from a Fibonacci lattice traced with their twist, the dips and filaments, a frame of the video; snapshots
-  evenly spread; at the end `history.json`, `report.html` and `state.bin` (a line of JSON, then A_r, A_θ, A_φ in float32).
+  piece holds a channel of that chirality, weighted by its length times the jump of B_r; sums by hemisphere, for all pieces, for
+  those with a jump over `strong` G and for those poleward of `high`; by bands of latitude 5° wide; by how the line runs, from along
+  the parallel to along the meridian, below 45° of latitude and above; and the share of the line length holding channels.
+- The run (`friction-run.js`): the photosphere up to `start`, its potential field and χ, A from them; then each day the regions that
+  come up (their field and their twist), the new χ, the shear and the condensation of the day from its mean B_r, the helicity that each
+  of these puts in by hemisphere (what χ does counts with what does it, and all is counted from the equator as it turns, for in another
+  frame a share of it would cross from one hemisphere to the other), the day's steps on the GPU (or the CPU); the energy and the open
+  flux every day, with those of the potential field, the power the wind carries out through the top (v_out B_h² / 4π, the mean of the
+  day's samples); every `ropes.every` days A back from the GPU, the ropes, and what the friction destroys and the wind takes now (what
+  feeds the free energy follows for the page: what it gains, and these; to follow the work of the photospheric edges by themselves falls
+  short, for the edges above give way to their moves and that feeds the field too); every `frames` days α on the cells, 1200 lines from
+  a Fibonacci lattice traced with their twist, the dips and filaments, the helicity, a frame of the video; snapshots evenly spread; at
+  the end `history.json`, `report.html` and `state.bin` (a line of JSON, then A_r, A_θ, A_φ in float32), beside a line a search in
+  `ropes.jsonl` and the same kind of file for the day on which each of the largest ropes that let go began to rise.
 
 ## The plasma along field lines (`thread.js`, `threads.js`, `prominence-run.js`, `prominence-worker.js`)
 
@@ -837,18 +894,18 @@ cells.
 
 ## Runs
 
-Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.html` for `star`, `config.json` and
-`frames/00000.png…` for `spin`, then `video.mp4` from `npm run video -- <run>`; for `surface`, `config.json`, `history.json`,
-`report.html`, `cycle.mp4`, `rotation.mp4`; for `corona`, `config.json`, `history.json`, `report.html`, `corona.mp4`, `spin.mp4`;
-for `friction`, `config.json`, `history.json`, `report.html`, `friction.mp4`, `state.bin`; for `prominence`, `config.json`,
-`history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
-`frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`,
-`report.html`, `flare.mp4`; for `prominence2d` the same with `prominence2d.mp4`; for `rope`, `config.json`, `runs.jsonl` (a line a
-rope), `report.html`; for `eruption`, `config.json`, `grid.json`, `history.json`, `track.csv`, `frames/`, `ends/`, `state.bin`
-with `state.json`, `report.html`, `eruption.mp4`. A `flare`, `prominence2d` or `eruption` that breaks down leaves `failure.json`,
-with the cells that held its step down, and `failure.bin`, the state then. A surface run steps a day at a time: it advances the
-field, draws the regions emerging in that day and puts them in with their spots, records the measures (binned into months), every
-9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
+Each run writes into `runs/<local start time>-<kind>/` (not in git): `report.html` for `star`, `config.json` and `frames/00000.png…` for
+`spin`, then `video.mp4` from `npm run video -- <run>`; for `surface`, `config.json`, `history.json`, `report.html`, `cycle.mp4`,
+`rotation.mp4`; for `corona`, `config.json`, `history.json`, `report.html`, `corona.mp4`, `spin.mp4`; for `friction`, `config.json`,
+`history.json`, `report.html`, `friction.mp4`, `ropes.jsonl`, `losses.bin`, `state.bin` and `state-<call>.bin`; for `prominence`,
+`config.json`, `history.json`, `pictures.bin`, `final.bin`, `report.html`, `prominence.mp4`; for `gem`, `config.json`, `history.json`,
+`frames.bin`, `report.html`; for `flare`, `config.json`, `history.json`, `frames.bin`, `state.bin` with `state.json`, `report.html`,
+`flare.mp4`; for `prominence2d` the same with `prominence2d.mp4`; for `rope`, `config.json`, `runs.jsonl` (a line a rope),
+`report.html`; for `eruption`, `config.json`, `grid.json`, `history.json`, `track.csv`, `frames/`, `ends/`, `state.bin` with
+`state.json`, `report.html`, `eruption.mp4`. A `flare`, `prominence2d` or `eruption` that breaks down leaves `failure.json`, with the
+cells that held its step down, and `failure.bin`, the state then. A surface run steps a day at a time: it advances the field, draws the
+regions that begin to come up in that day, brings up those that are coming, with their spots, records the measures (binned into months),
+every 9 days the mean field of each ring for the butterfly diagram, snapshots at the minima and maxima, and the frames of the videos,
 which go straight into ffmpeg without files.
 
 ## The benchmarks (`bench/`)

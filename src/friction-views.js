@@ -72,6 +72,22 @@ export const halpha = ({ size, scale, inclination, opacity }) => {
     };
 };
 
+// the chirality of the filament channels by time and latitude, the north at the top: each column a record of [dextral, sinistral] weights
+// by bands of latitude from the south pole; orange where the dextral ones prevail, blue where the sinistral, and the paler the more they
+// balance or the less there is of either
+export const chiralityMap = (columns, width, height) => {
+    const image = Buffer.alloc(3 * width * height), sums = columns.flat().map(([d, s]) => d + s).filter(v => v > 0).sort((a, b) => a - b), full = sums[Math.floor(0.8 * sums.length)] ?? 1;
+    for (let x = 0; x < width; x++) {
+        const column = columns[Math.min(Math.floor((x + 0.5) / width * columns.length), columns.length - 1)];
+        for (let y = 0; y < height; y++) {
+            const [dextral, sinistral] = column[column.length - 1 - Math.min(Math.floor((y + 0.5) / height * column.length), column.length - 1)], all = dextral + sinistral;
+            const share = all ? Math.abs(dextral - sinistral) / all * Math.min(1, Math.sqrt(all / full)) : 0, color = dextral > sinistral ? [230, 105, 10] : [10, 110, 200];
+            for (let q = 0; q < 3; q++) image[3 * (y * width + x) + q] = 247 + (color[q] - 247) * share;
+        }
+    }
+    return image;
+};
+
 // the synoptic map of the photosphere (gray, linear to ±saturation G) with the filaments of `groups` over it, dextral orange and
 // sinistral cyan, their columns of the corona's grid placed by latitude and longitude
 export const filamentMap = (groups, field, { nTheta, nPhi }, { ns, np }, width, height, saturation) => {

@@ -1,9 +1,11 @@
 import { axis } from './axis.js';
+import { births } from './births.js';
 import { G, Msun, Rsun, day, k, mp, year } from './constants.js';
 import { corona } from './corona.js';
 import { dips } from './filaments.js';
 import { friction } from './friction.js';
-import { condensing, shearing } from './shear.js';
+import { ropeFinder } from './ropes.js';
+import { add, condensing, shearing } from './shear.js';
 import { surface } from './surface.js';
 import { hydrostatic, thread } from './thread.js';
 import { ideal } from './eos.js';
@@ -120,9 +122,10 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 }
 
 // The corona with currents (stage 3), on a small grid: a dipole and a bipole of ±100 G at 20° N. Built from its potential field,
-// the vector potential must give back B to the single precision of that field and no divergence; held still without outflow it
-// must stay put; then the footpoints of the bipole turned counterclockwise seen from above (a full turn over 6 days) must make
-// dextral dips over it (negative helicity), and clockwise sinistral ones (positive helicity)
+// the vector potential must give back B to the single precision of that field and no divergence; held still without outflow it must
+// stay put. The relaxation must leave the helicity alone: what the footpoints put in, by a turn of the bipole, must be there days
+// later, whether the wind blows or not, and the energy must fall all the while. A turn counterclockwise seen from above must make
+// dextral dips over the bipole (negative helicity), and clockwise sinistral ones (positive helicity)
 {
     const c = corona({ grid: [16, 48, 128], source: 2.5 }), lat = 0.35, w = 0.08, br = new Float64Array(c.layer);
     const centers = [[Math.PI / 2 - lat, 1.0, 100], [Math.PI / 2 - lat, 1.3, -100]];
@@ -132,7 +135,7 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         br[j * c.np + k] = 5 * c.sCell[j] + centers.reduce((s, [t0, p0, b]) => s + b * Math.exp(-0.5 * (dist(th, p, t0, p0) / w) ** 2), 0);
     }
     c.solve(br);
-    const pot = c.volume(), chi = c.stream(new Float64Array(c.layer)), settings = { relaxation: { surface: 2e14, power: 2 }, polar: 45, resistivity: 1e12, outflow: { speed: 0, width: 0.1 }, softening: 1e-3 };
+    const pot = c.volume(), chi = c.stream(new Float64Array(c.layer)), settings = { relaxation: { surface: 4e14, power: 2 }, polar: 45, outflow: { speed: 0, width: 0.1 } }, windy = { ...settings, outflow: { speed: 25, width: 0.1 } };
     const mf = friction(c, settings, Rsun);
     mf.fromField(pot, chi);
     let back = 0, divergence = 0, scale = 0;
@@ -144,34 +147,141 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         divergence = Math.max(divergence, Math.abs(out));
         scale = Math.max(scale, Math.abs(Br[n]) * c.rFace[i] ** 2 * c.ds * c.dp);
     }
-    const E0 = mf.energy(), dt = 0.5 * mf.dtMax;
-    for (let n = 0; n < 200; n++) mf.advance(dt);
+    const E0 = mf.energy(), dt = 0.8 * mf.dtMax;
+    for (let n = 0; n < Math.round(1 / dt); n++) mf.advance(dt);
     mf.curlA();
     let moved = 0;
     for (let n = 0; n < mf.Br.length; n++) moved = Math.max(moved, Math.abs(mf.Br[n] - pot.Br[n]));
     console.log('Magnetofriction, 16 × 48 × 128 cells, a dipole and a bipole of ±100 G:');
     console.log(`  B from the vector potential of the potential field: within ${back.toExponential(1)} G; divergence ${(divergence / scale).toExponential(1)} of a face's flux`);
-    console.log(`  held for ${(200 * dt).toFixed(1)} days without outflow: energy ${(mf.energy() / E0 - 1).toExponential(1)} relative, B moved by ${moved.toExponential(1)} G`);
+    console.log(`  held for a day without outflow: energy ${(mf.energy() / E0 - 1).toExponential(1)} relative, B moved by ${moved.toExponential(1)} G`);
+
+    // the relative helicity against the potential field of the same B_r on both boundaries, and what the edges have put in
+    const reference = friction(c, settings, Rsun), helicity = m => { reference.fromField(c.between(br, m.Br.slice(c.nr * c.layer)), chi); return m.helicity(reference).reduce((a, b) => a + b, 0); };
     const psi = new Float64Array((c.ns + 1) * c.np);
     for (let j = 0; j <= c.ns; j++) for (let k = 0; k < c.np; k++) {
         const th = Math.acos(c.sFace[j]), p = k * c.dp;
         psi[j * c.np + k] = centers.reduce((s, [t0, p0, b]) => s + b * w * w * (1 - Math.exp(-0.5 * (dist(th, p, t0, p0) / w) ** 2)), 0);
     }
-    for (const turn of [1, -1]) {
-        const m = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun), T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * c.np), steps = Math.round(6 / dt);
-        m.fromField(pot, chi);
-        for (let n = 0; n < steps + Math.round(4 / dt); n++) {
-            if (n < steps) {
-                const angle = turn * 2 * Math.PI / steps;
-                for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) T[j * c.np + k] += angle * (psi[(j + 1) * c.np + k] - psi[j * c.np + k]) / c.dTheta[j];
-                for (let j = 1; j < c.ns; j++) for (let k = 0; k < c.np; k++) P[j * c.np + k] += angle * (psi[j * c.np + (k + 1) % c.np] - psi[j * c.np + k]) / (m.sinFace[j] * c.dp);
-            }
+    const turning = angle => { // the edges of a turn by `angle`
+        const T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * c.np);
+        for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) T[j * c.np + k] = angle * (psi[(j + 1) * c.np + k] - psi[j * c.np + k]) / c.dTheta[j];
+        for (let j = 1; j < c.ns; j++) for (let k = 0; k < c.np; k++) P[j * c.np + k] = angle * (psi[j * c.np + (k + 1) % c.np] - psi[j * c.np + k]) / (mf.sinFace[j] * c.dp);
+        return { T, P };
+    };
+    // the edges brought to `last` over `driven` days, then `held` days at rest
+    const drivenBy = (m, last, driven, held, visit) => {
+        const steps = Math.round(driven / dt), rest = Math.round(held / dt), T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * c.np);
+        for (let n = 1; n <= steps + rest; n++) {
+            if (n <= steps) { for (let q = 0; q < T.length; q++) T[q] = last.T[q] * n / steps; for (let q = 0; q < P.length; q++) P[q] = last.P[q] * n / steps; }
             m.setBoundary(chi, T, P);
             m.advance(dt);
+            visit?.(n - steps);
         }
         m.curlA();
-        const over = dips(m, c, { height: 1.3, flat: 0.2 }).filter(d => Math.abs(d.latitude - lat) < 0.2 && Math.abs((d.k + 0.5) * c.dp - 1.15) < 0.35);
-        console.log(`  a full turn ${turn > 0 ? 'counterclockwise' : 'clockwise'}: ${over.filter(d => d.chirality > 0).length} dextral and ${over.filter(d => d.chirality < 0).length} sinistral dips over the bipole, free energy ${((m.energy() / E0 - 1) * 100).toFixed(0)}%`);
+        return m;
+    };
+    const over = m => dips(m, c, { height: 1.3, flat: 0.2 }).filter(d => Math.abs(d.latitude - lat) < 0.2 && Math.abs((d.k + 0.5) * c.dp - 1.15) < 0.35);
+    {
+        const m = friction(c, settings, Rsun), last = turning(Math.PI / 2), given = m.injected(chi, last.T, last.P).reduce((a, b) => a + b, 0);
+        m.fromField(pot, chi);
+        const start = helicity(m), at = [];
+        let energy = Infinity, up = 0;
+        drivenBy(m, last, 1, 2, n => {
+            const whole = [0, 1, 2].some(days => n === Math.round(days / dt));
+            if (n < 0 || !whole && n % Math.round(1 / dt / 3)) return;
+            m.curlA();
+            const e = m.energy();
+            up = Math.max(up, e / energy - 1); energy = e;
+            if (whole) at.push(helicity(m));
+        });
+        console.log(`  helicity of the bipole turned by a quarter, over what the footpoints put in (1; nothing before it: ${(start / given).toExponential(0)}): ${at.map(h => (h / given).toFixed(5)).join(', ')} at the end of the turn, a day and two days later, no wind; energy ${(100 * (energy / E0 - 1)).toFixed(1)}% above the potential field's, never rising (${up.toExponential(0)})`);
+        // what it loses over the next hour against what the friction destroys by the books of the energy
+        const before = m.energy(), lost = m.losses(1, 1).friction[0], hour = Math.max(1, Math.round(1 / 24 / dt));
+        for (let n = 0; n < hour; n++) m.advance(dt);
+        m.curlA();
+        console.log(`  the energy it loses in the next hour over what the friction destroys: ${((before - m.energy()) / ((lost + m.losses(1, 1).friction[0]) / 2 * hour * dt * 86400)).toFixed(3)}`);
+    }
+    // the hyperdiffusion must take η_h ∫ B² (∇α)² dV / 4π of energy a unit of time: on a radial field of ±10 G / r², + in the north, with a
+    // wave of twist at 37° N, where α = J_r / B_r
+    {
+        const eta = 1e33, step = 1e-5, { nr, ns, np, dr, ds, dp } = c, wave = hyperdiffusion => {
+            const f = friction(c, { ...settings, hyperdiffusion }, Rsun);
+            for (let i = 0; i <= nr; i++) for (let j = 0; j <= ns; j++) for (let k = 0; k < np; k++) {
+                const s = c.sFace[j], n = i * f.F + j * np + k;
+                f.Ap[n] = j === 0 || j === ns ? 0 : 10 * (1 - Math.abs(s)) / (c.rFace[i] * f.sinFace[j]);
+                if (i < nr) f.Ar[n] = 0.01 * Math.exp(-(((s - 0.6) / 0.2) ** 2)) * Math.cos(6 * k * dp);
+            }
+            f.curlA();
+            return f;
+        };
+        const at = wave(0), alpha = new Float64Array(nr * c.layer), b2 = i => (10 / c.rCell[i] ** 2) ** 2;
+        at.curlB();
+        for (let i = 0; i < nr; i++) for (let j = 0; j < ns; j++) for (let k = 0; k < np; k++) { const f = i * at.F + j * np, n = i * c.layer + j * np + k, e = (k + 1) % np; alpha[n] = (at.Jr[f + k] + at.Jr[f + e] + at.Jr[f + np + k] + at.Jr[f + np + e]) / 2 / (at.Br[n] + at.Br[n + c.layer]); }
+        let sum = 0;
+        for (let i = 0; i < nr; i++) for (let j = 0; j < ns; j++) for (let k = 0; k < np; k++) {
+            const n = i * c.layer + j * np + k, r = c.rCell[i];
+            sum += b2(i) * (alpha[n - k + (k + 1) % np] - alpha[n]) ** 2 * at.H[i] * c.dTheta[j] / (r * c.sinCell[j] * dp);
+            if (j + 1 < ns) sum += b2(i) * (alpha[n + np] - alpha[n]) ** 2 * at.H[i] * at.sinFace[j + 1] ** 2 * dp / (r * ds);
+            if (i + 1 < nr) sum += (b2(i) + b2(i + 1)) / 2 * (alpha[n + c.layer] - alpha[n]) ** 2 * c.rFace[i + 1] * ds * dp / dr;
+        }
+        const [without, left] = [0, eta].map(hyperdiffusion => { const f = wave(hyperdiffusion); f.advance(step); f.curlA(); return f.energy(); });
+        console.log(`  the hyperdiffusion takes ${((without - left) / (eta * day / Rsun * step * sum / (4 * Math.PI))).toFixed(3)} of the energy it should from a wave of twist (1 but for the grid)`);
+    }
+    for (const turn of [1, -1]) {
+        const m = friction(c, windy, Rsun);
+        m.fromField(pot, chi);
+        drivenBy(m, turning(turn * 2 * Math.PI), 3, 1);
+        const list = over(m);
+        console.log(`  a full turn ${turn > 0 ? 'counterclockwise' : 'clockwise'}: ${list.filter(d => d.chirality > 0).length} dextral and ${list.filter(d => d.chirality < 0).length} sinistral dips over the bipole, free energy ${((m.energy() / E0 - 1) * 100).toFixed(0)}%`);
+    }
+
+    // a region coming up while the flows carry it along: the edges must bring its flux and nothing else, the feet outside it must stand
+    // still, and it must bring the helicity it is given; the stream function alone would move the feet all over the star
+    {
+        const born = births(c, Rsun), R2 = Rsun * Rsun, state = (f, way = 0) => { const d = 0.12 * (0.4 + 0.6 * f), at = [[0.3 + 0.1 * d + 0.1 * way, 3 + d / 2 + way, 1], [0.3 - 0.1 * d + 0.1 * way, 3 - d / 2 + way, -1]]; return { latitude: 0.3 + 0.1 * way, longitude: 3 + way, flux: 2e22 * f, width: Math.max(d / 4, 0.03), poles: at.map(([latitude, longitude, sign]) => ({ latitude, longitude, sign })) }; };
+        const patches = ({ flux, width, poles }) => { // the two patches on the cells, each with its flux, cut off at four widths
+            const out = new Float64Array(c.layer);
+            for (const { latitude, longitude, sign } of poles) {
+                const cells = [];
+                let sum = 0;
+                for (let n = 0; n < c.layer; n++) { const d = dist(Math.acos(c.sCell[Math.floor(n / c.np)]), (n % c.np + 0.5) * c.dp, Math.PI / 2 - latitude, longitude); if (d < 4 * width) { const g = Math.exp(-0.5 * (d / width) ** 2); cells.push([n, g]); sum += g; } }
+                for (const [n, g] of cells) out[n] += sign * flux * g / (sum * c.ds * c.dp * R2);
+            }
+            return out;
+        };
+        const was = state(0.5), from = state(0.5, 0.02), to = state(1, 0.02), b0 = patches(was), b1 = patches(to), change = b1.map((v, n) => v - b0[n]), T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * c.np), { rows, columns } = born.add({ was, from, to }, b0, b1, T, P);
+        const flux = (T, P, j, k) => ((T[j * c.np + k] - T[j * c.np + (k + 1) % c.np]) * c.dTheta[j] + (P[(j + 1) * c.np + k] * mf.sinFace[j + 1] - P[j * c.np + k] * mf.sinFace[j]) * c.dp) / (c.ds * c.dp);
+        let off = 0, most = 0, outside = 0;
+        for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) {
+            off = Math.max(off, Math.abs(flux(T, P, j, k) - change[j * c.np + k])); most = Math.max(most, Math.abs(change[j * c.np + k]));
+            const column = columns[0] + (((k - columns[0]) % c.np) + c.np) % c.np;
+            if (j < rows[0] || j > rows[1] || column > columns[1]) outside = Math.max(outside, Math.abs(T[j * c.np + k]));
+        }
+        c.solve(change);
+        const T1 = new Float64Array(c.layer), P1 = new Float64Array((c.ns + 1) * c.np);
+        mf.setBoundary(c.stream(new Float64Array(c.layer)), null, null, T1, P1);
+        const size = a => Math.max(...a.map(Math.abs)), far = Math.max(...T1.filter((_, n) => Math.abs(n % c.np - 3 / c.dp) > c.np / 4).map(Math.abs));
+        const tT = new Float64Array(c.layer), tP = new Float64Array((c.ns + 1) * c.np), wanted = 0.05 * (to.flux ** 2 - from.flux ** 2);
+        born.turn(to, wanted, b0.map((v, n) => (v + b1[n]) / 2), tT, tP);
+        c.solve(b0.map((v, n) => (v + b1[n]) / 2));
+        const put = mf.injected(c.stream(new Float64Array(c.layer)), tT, tP).reduce((a, b) => a + b, 0);
+        let turned = 0;
+        for (let j = 0; j < c.ns; j++) for (let k = 0; k < c.np; k++) turned = Math.max(turned, Math.abs(flux(tT, tP, j, k)));
+        console.log(`  a region of 2·10²² Mx coming up: its B_r within ${(off / most).toExponential(1)}, the electric field outside it ${(outside / size(T)).toExponential(0)} of that inside (the stream function's a quarter of the star away and farther: ${(far / size(T1)).toExponential(0)}); its turn puts in ${(put / wanted).toFixed(6)} of the helicity asked for and changes B_r by ${(turned / most).toExponential(0)}`);
+
+        // the star turned as one body by a quarter of a cell, with a region on it that is only carried along, must put in no helicity: what the
+        // region is carried by, what the flow does to the rest of the field and what the stream function does cancel
+        const way = Math.PI / 2 / c.np, wide = shift => ({ latitude: 0.3, longitude: 3 + shift, flux: 5e22, width: 0.1, poles: [1, -1].map(sign => ({ latitude: 0.3 + 0.02 * sign, longitude: 3 + shift + 0.2 * sign, sign })) });
+        const rest = shift => Float64Array.from(br, (_, n) => { const s = c.sCell[Math.floor(n / c.np)]; return 5 * s + centers.reduce((sum, [t0, p0, b]) => sum + b * Math.exp(-0.5 * (dist(Math.acos(s), (n % c.np + 0.5) * c.dp, t0, p0 + shift) / 0.1) ** 2), 0); });
+        const [own, carried] = [0, way].map(shift => patches(wide(shift))), others = [0, way].map(rest), sum = (a, b, f = 1) => a.map((v, n) => v + f * b[n]), stream = b => { c.solve(b); return c.stream(new Float64Array(c.layer)); };
+        const edges = () => ({ T: new Float64Array(c.layer), P: new Float64Array((c.ns + 1) * c.np) }), curl = x => { const e = edges(); mf.setBoundary(x, null, null, e.T, e.P); return e; }, drift = edges();
+        born.add({ was: wide(0), from: wide(way), to: wide(way) }, own, carried, drift.T, drift.P);
+        add(curl(stream(sum(carried, own, -1))), -1, drift.T, drift.P);
+        const whole = [sum(others[0], own), sum(others[1], carried)], middle = stream(sum(...whole).map(v => v / 2)), brings = e => mf.injected(middle, e.T, e.P).reduce((a, b) => a + b, 0);
+        const parts = [brings(drift), brings(shearing(c, { omega: () => way / day, frame: 0 }, { speed: 0, cutoff: 75 }, Rsun).rate(sum(...others).map(v => v / 2))), brings(curl(stream(sum(whole[1], whole[0], -1))))];
+        console.log(`  the star turned as one body with a region on it: the helicity put in is ${((parts[0] + parts[1] + parts[2]) / parts[0]).toExponential(0)} of what carrying the region alone puts in`);
+        c.solve(br);
     }
 
     // the shear of the flows: its gradient part must change no B_r (the circulation around each photospheric cell, against that of
@@ -199,24 +309,17 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     for (let n = 0; n < aT.length; n++) { off = Math.max(off, Math.abs(alone.T[n] - aT[n])); size = Math.max(size, Math.abs(aT[n])); }
     console.log(`  the shear of the flows: its part along the inversion lines changes B_r by ${(circulation(part.T, part.P) / circulation(all.T, all.P)).toExponential(1)} of what the flows do; for the axisymmetric field it is v_φ B_r to ${(off / size).toExponential(1)}`);
 
-    // helicity condensation: no change of B_r; counterclockwise vorticity in the north (strong here, to twist the bipole within
+    // helicity condensation: no change of B_r; counterclockwise vortices in the north (strong here, to twist the bipole within
     // days) must make dextral dips over it, as a counterclockwise turn of its footpoints does
-    const twirl = condensing(c, { vorticity: 3e-4, cell: 20 }, Rsun).rate(br), m = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun);
-    const T = new Float64Array(c.layer), P = new Float64Array((c.ns + 1) * np);
+    const twirl = condensing(c, { strength: 6e4 }, sun, Rsun).rate(br), m = friction(c, windy, Rsun);
     m.fromField(pot, chi);
-    for (let n = 0; n < Math.round(8 / dt); n++) {
-        if (n < Math.round(6 / dt)) for (let q = 0; q < T.length; q++) T[q] += dt * twirl.T[q];
-        if (n < Math.round(6 / dt)) for (let q = 0; q < P.length; q++) P[q] += dt * twirl.P[q];
-        m.setBoundary(chi, T, P);
-        m.advance(dt);
-    }
-    m.curlA();
-    const over = dips(m, c, { height: 1.3, flat: 0.2 }).filter(d => Math.abs(d.latitude - lat) < 0.2 && Math.abs((d.k + 0.5) * c.dp - 1.15) < 0.35);
-    console.log(`  helicity condensation: changes B_r by ${(circulation(twirl.T, twirl.P) / circulation(all.T, all.P)).toExponential(1)} of what the flows do; counterclockwise for 6 days: ${over.filter(d => d.chirality > 0).length} dextral and ${over.filter(d => d.chirality < 0).length} sinistral dips over the bipole`);
+    drivenBy(m, { T: twirl.T.map(v => 3 * v), P: twirl.P.map(v => 3 * v) }, 3, 1);
+    const list = over(m);
+    console.log(`  helicity condensation: changes B_r by ${(circulation(twirl.T, twirl.P) / circulation(all.T, all.P)).toExponential(1)} of what the flows do; counterclockwise for 3 days: ${list.filter(d => d.chirality > 0).length} dextral and ${list.filter(d => d.chirality < 0).length} sinistral dips over the bipole`);
 
     // the polar filter: a ripple of mode m = 20 put into A_φ on the rings next to the poles at every height must relax away (a
     // filter that froze the modes it slows would keep it)
-    const polar = friction(c, { ...settings, outflow: { speed: 25, width: 0.1 } }, Rsun), m20 = k => Math.cos(20 * (k + 0.5) * c.dp);
+    const polar = friction(c, windy, Rsun), m20 = k => Math.cos(20 * (k + 0.5) * c.dp);
     polar.fromField(pot, chi);
     for (let i = 1; i <= c.nr; i++) for (const j of [1, ns - 1]) for (let k = 0; k < np; k++) polar.Ap[i * (ns + 1) * np + j * np + k] += 0.01 * m20(k);
     const ripple = () => { // the m = 20 part of B_r in the two cell rows next to each pole, all heights, G
@@ -228,6 +331,35 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const before = ripple(), hold = 0.8 * polar.dtMax;
     for (let n = 0; n < Math.round(2 / hold); n++) { polar.setBoundary(chi); polar.advance(hold); }
     console.log(`  the polar filter: a ripple of m = 20 on the rings next to the poles, ${before.toExponential(1)} G of B_r, is ${ripple().toExponential(1)} G after 2 days`);
+}
+
+// The rope finder of stage 3, on its default grid: half a torus of 160 Mm with two turns from foot to foot (a B_axial of
+// 40 (1 − ρ²/a²)² G, a = 80 Mm) set into the arcade of two patches of ±60 G must be found, once, near its height, with the sign of
+// its twist and most of it: T_w weighs only the current along the line, and the arcade takes a part of it off
+{
+    const settings = { relaxation: { surface: 3.2e15, power: 2 }, polar: 45, outflow: { speed: 100, width: 0.1 } }, c = corona({ grid: [32, 96, 256], source: 2.5 }), { nr, ns, np, dp } = c, L = ns * np, F = (ns + 1) * np;
+    const br = Float64Array.from({ length: L }, (_, n) => { const lat = Math.asin(c.sCell[Math.floor(n / np)]), x = ((n % np + 0.5) * dp - Math.PI) * Math.cos(lat), patch = q => Math.exp(-((lat - q) ** 2 + (x / 2) ** 2) / (2 * 0.06 ** 2)); return 60 * (patch(0.16) - patch(-0.16)); });
+    c.solve(br);
+    const calm = c.volume(), chi = c.stream(new Float64Array(L)), mf = friction(c, settings, Rsun, { single: true }), axis = 160e8 / Rsun, a = axis / 2, turns = 2, steps = 400;
+    // A of the torus from the fluxes along it and around it within the distance ρ from its axis, over 2π (inner) and per radian (outer)
+    const inner = [0], outer = [0], at = (list, u) => { const x = Math.min(u, 1) * steps, n = Math.min(Math.floor(x), steps - 1); return list[n] + (list[n + 1] - list[n]) * (x - n); };
+    for (let n = 1; n <= steps; n++) { const u = (n - 0.5) / steps, b = 40 * (1 - u * u) ** 2 * a / steps * u * a; inner.push(inner[n - 1] + b); outer.push(outer[n - 1] + 2 * turns / axis * b); }
+    const torus = (r, th, phi, way) => { // A in the parts along x (up at the middle of the torus), y (east), z (north)
+        const x = r * Math.sin(th) * Math.cos(phi - Math.PI) - 1, y = r * Math.sin(th) * Math.sin(phi - Math.PI), z = r * Math.cos(th), t = Math.hypot(x, y) || 1e-9, rho = Math.hypot(t - axis, z) || 1e-9, p = way * at(inner, rho / a) / rho ** 2, l = outer[steps] - at(outer, rho / a);
+        return [-p * z * x / t - l * y / t, -p * z * y / t + l * x / t, p * (t - axis)];
+    };
+    for (const way of [1, -1]) {
+        mf.fromField(calm, chi);
+        for (let j = 0; j <= ns; j++) for (let k = 0; k < np; k++) for (let i = 0; i <= nr; i++) {
+            const th = Math.acos(c.sFace[j]), put = (list, n, r, th, phi, part) => { const v = torus(r, th, phi, way), f = phi - Math.PI, s = Math.sin(th), q = Math.cos(th); list[n] += part === 'r' ? s * (v[0] * Math.cos(f) + v[1] * Math.sin(f)) + v[2] * q : part === 't' ? q * (v[0] * Math.cos(f) + v[1] * Math.sin(f)) - v[2] * s : v[1] * Math.cos(f) - v[0] * Math.sin(f); };
+            if (i < nr) put(mf.Ar, i * F + j * np + k, c.rCell[i], th, k * dp, 'r');
+            if (j < ns) put(mf.At, i * L + j * np + k, c.rFace[i], Math.acos(c.sCell[j]), k * dp, 't');
+            put(mf.Ap, i * F + j * np + k, c.rFace[i], th, (k + 0.5) * dp, 'p');
+        }
+        mf.curlA();
+        const ropes = ropeFinder(c, settings, Rsun).find(mf, calm).filter(rope => rope.flux); // far up, where hardly any field is left, its rounding makes more
+        console.log(`${way > 0 ? 'The rope finder, a torus of 160 Mm with 2 turns in an arcade:' : '  its mirror image:'} ${ropes.length} found${ropes.map(r => `, at ${r.latitude.toFixed(1)}° and ${r.longitude.toFixed(1)}° (0 and 180), ${r.height.toFixed(0)} Mm high, ${r.most.toFixed(2)} turns on the most twisted line`).join('')}`);
+    }
 }
 
 // The plasma along a field line (stage 4), on tubes of constant cross-section standing on 10 Mm of chromosphere at 2·10⁴ K: a
