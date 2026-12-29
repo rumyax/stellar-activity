@@ -1,17 +1,17 @@
 import { hydrostatic, thread } from './thread.js';
 
-// The check of TRAC for the prominence of stage 5f, along one of its field lines in 1D (thread.js): the field line of the arcade of
-// prominence2d.js that crosses the neutral line at the height `apex`. In the plane it is an arc of the circle of radius r = apex +
-// c/k about the point c/k under the photosphere; the shear stretches it in 3D by √(1 + (a/kr)²), and |B| is the same all along
-// it, so the tube keeps one cross-section. Gravity along it, the same three heating maps read along it (the background c₀B², the
-// share of the losses left, the heating at the feet from t = 0), the same chromosphere, corona and helium, both ends closed at
-// the photosphere. Run with and without TRAC on cells from those of the 2.5D run down, the runs without TRAC show what a
-// resolved transition region gives and whether TRAC at coarse cells gives it too.
+// The check of TRAC for the prominence of stage 5f as Xia, Chen & Keppens (2012) set it up (config.json `published`), along one of its
+// field lines in 1D (thread.js): the field line of the arcade of prominence2d.js that crosses the neutral line at the height `apex`. In
+// the plane it is an arc of the circle of radius r = apex + c/k about the point c/k under the photosphere; the shear stretches it in 3D
+// by √(1 + (a/kr)²), and |B| is the same all along it, so the tube keeps one cross-section. Gravity along it, the same three heating
+// maps read along it (the background c₀B², the share of the losses left, the heating at the feet from t = 0), the same chromosphere,
+// corona and helium, both ends closed at the photosphere. Run with and without TRAC on cells from those of the 2.5D run down, the runs
+// without TRAC show what a resolved transition region gives and whether TRAC at coarse cells gives it too.
 
 const Mm = 1e8;
 
-// cfg: config.json's `prominence2d`; apex (Mm), cell (km), trac → { t (the thread), n, ds, x, y (Mm, per cell), heating (what the
-// thread uses), base, feet (erg cm⁻³ s⁻¹), share (of the losses kept), length (Mm, in 3D), helium }
+// cfg: config.json's `prominence2d` as Xia et al. have it (`published`); apex (Mm), cell (km), trac → { t (the thread), n, ds, x, y
+// (Mm, per cell), heating (what the thread uses), base, feet (erg cm⁻³ s⁻¹), share (of the losses kept), length (Mm, in 3D), helium }
 export const traced = (cfg, { apex, cell, trac }) => {
     const { strength: B0, shear: mu, concentration: kk } = cfg.field, a = 2 * mu / (1 + mu * mu), c = (1 - mu * mu) / (1 + mu * mu);
     const r = apex + c / kk, stretch = Math.sqrt(1 + (a / (kk * r)) ** 2), half = Math.acos(c / kk / r); // the feet at ±half from the top

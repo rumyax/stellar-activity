@@ -89,8 +89,8 @@ Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4
 |---|---|---|
 | surface, an 11-year cycle | minutes | — |
 | magnetofriction, with a search for ropes every day | 32 × 96 × 256: ~2 h a simulated year on the integrated GPU (measured over 44 days) | 4090: 32 × 96 × 256, 20 min a year beside five other runs; 48 × 160 × 512, 1.5 h and $1.4 a year alone on the card (from the pace measured) |
-| 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
-| 2.5D flare or prominence | on the integrated GPU a prominence on 384 × 256 cells in 22 min, a flare on 512 × 754 in 37 (measured) | 4090: a flare on 2048 × 2422, ~4 h, $3.6; a prominence on 1536 × 1024, ~2 h (measured) |
+| 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured, heated as by Luna et al., with the cores free) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
+| 2.5D flare or prominence | on the integrated GPU a prominence on 384 × 256 cells in 22 min, a flare on 512 × 754 in 37 in the corona of Ruan et al. (measured) | 4090: a flare on 2048 × 2422, ~4 h, $3.6; a prominence on 1536 × 1024, ~2 h (measured) |
 | 3D eruption with a flare, a 100 Mm box | 128³ (0.8 Mm cells): ~1 h on the GPU, ~8 h on the CPU | 4090: 384³, $1–7; H100: 512³, $25–45; 8 × H100: 1024³, $400–750 |
 | global coronal MHD | coarse: 64 × 128 × 256 (17 Mm cells), an episode of a few days in ~2–3 h on the GPU | H100: 128 × 256 × 512, a rotation of the star for $12–50 |
 
@@ -120,9 +120,11 @@ Each stage ends with a report checked against observations or the literature.
    highest year, the unsigned flux is 3.7–5.4·10²³ Mx, in the reported run 1.0–1.2 times that of cycle 24 on maps as smooth.
 2. **The potential corona** (done 2026-12-20). PFSS with the source surface at 2.5 R on the grid of the magnetofrictional models
    (uniform in ln r, cos θ, φ), solved exactly by discrete harmonics; field-line tracing, coronal holes, the current sheet;
-   synthetic EUV and X-ray images from loops by the RTV scaling laws (Rosner, Tucker & Vaiana 1978). The current sheet tilts by
-   7–27° at the minima and 71–84° at the maxima (WSO: 5–15° and 70–80°), the polar holes reach down to 58–65°, the open flux is
-   1.6–6.1 × 10²² Mx, the loops are 1.4 MK quiet and up to 2.7–3.1 MK in active regions.
+   synthetic EUV and X-ray images from loops, since 28 December 2026 in the steady states that the one law of heating gives them (by the
+   scaling laws of Rosner, Tucker & Vaiana 1978 before). The current sheet tilts by 7–27° at the minima and 73–84° at the maxima (WSO:
+   5–15° and 70–80°), the polar holes reach down to 58–65°, the open flux is 1.6–6.1 × 10²² Mx. The corona radiates 6.9–7.3·10²⁷ erg/s
+   over 0.3 MK at the minima, 1.2 times as much as the Sun's, and 1.4–2.2 times as much at the maxima; the loops are 1.4–1.6 MK in the
+   median.
 3. **Magnetofriction** (done 2026-12-21, mended 2026-12-27). The corona with currents, driven by the surface from below — its B_r
    through a stream function, the shear of the differential rotation and the meridional flow, regions that come up where they are and
    bring the twist observed, helicity condensation by the vortical supergranules (Mackay, DeVore & Antiochos 2014) — on a 32 × 96 × 256
@@ -138,15 +140,15 @@ Each stage ends with a report checked against observations or the literature.
    condensation that was measured mends it. With half its slope, with a condensation 5.6 times stronger and in part with a faster
    relaxation they come round in the rise, but not for long after the maximum. The free energy and the ropes hang on the friction, which
    nothing measured sets, and on the cells. The filaments as dips keep the rule at 61%, the weak ones at half.
-4. **The thermodynamics of prominences** (done 2026-12-21). 1D hydrodynamics along field lines through the dips of the filaments
-   of stage 3 (HLLC with a hydrostatic reconstruction, implicit Spitzer conduction, implicit optically thin losses, TRAC, 10 Mm
-   of chromosphere under each foot), heated at the feet as by Luna, Karpen & DeVore (2012), the lines in worker threads. On 120
-   lines of the corona of stage 3 for 24 hours, run again on its mended field on 27 December 2026: all condense, 76 hold threads at
-   the end — 44 of the 50 dipped ones — 37 Mm long at n ≈ 1.7·10¹¹ cm⁻³; blobs fall at 20 km/s; where no thread stays the cycles of
-   evaporation and condensation last 2.7 h (Luna et al.: 2.5–18 h; EUV pulsations 3–16 h). *Open:* the condensed plasma sits at
-   the floor of 2·10⁴ K (no optically thick radiation, no partial ionization); one heating for all lines, not tied to their
-   field; the field static, and most threads too heavy for it; masses only as ranges (a thread 200 km across: 2.7·10¹³ g in all; the
-   dips filled 0.1–10%: 9·10¹⁴–9·10¹⁶ g).
+4. **The thermodynamics of prominences** (done 2026-12-21, by the one law of heating since 2026-12-28). 1D hydrodynamics along field
+   lines through the dips of the filaments of stage 3 (HLLC with a hydrostatic reconstruction, implicit Spitzer conduction, implicit
+   optically thin losses, TRAC, 10 Mm of chromosphere under each foot), the lines in worker threads. On 120 lines of the corona of stage
+   3: under the law 112 condense, first after 3.5 hours in the median, and after a day 88 hold threads, among them all 50 with a dip of
+   1 Mm or more, 31 Mm long at 2·10¹⁰ cm⁻³, 1.1·10⁻⁴ g cm⁻² of them along the line, 81 of the 88 lighter than the strongest pull of
+   their field. Heated at the feet as by Luna, Karpen & DeVore (2012), a seventh of whose heat for a maxwell the law gives, all condense
+   and 76 hold threads after a day, 37 Mm long at 1.7·10¹¹ cm⁻³, five times too heavy for their field. *Open:* the condensed plasma sits
+   at the floor of 2·10⁴ K (no optically thick radiation, no partial ionization); the field static, and a thread at rest never drains,
+   so that after two days half of them outgrow it; how low the lines leave their heat; masses only as ranges.
 5. **The MHD core and local flares.** WGSL kernels with a JS reference; the standard tests (Brio–Wu, Orszag–Tang, field-loop
    advection, the GEM reconnection challenge, the Titov–Démoulin flux rope); then a 2.5D standard flare (plasmoids,
    evaporation, a GOES-like light curve), a 2.5D prominence by evaporation and condensation, a 3D flux-rope eruption at 128³.
@@ -226,6 +228,18 @@ Each stage ends with a report checked against observations or the literature.
    with a smooth edge now stands for as long as it was followed, 160 Alfvén times on cells of 1/24 and 1/32 of that height;
    nearer to where it lets go it still leaves in the end, the later the finer the cells, which stays open for stage 6. The thin
    ropes of the formulas let go within 2% of where those of Chen et al. do (a rented RTX 4090, an hour and a half, $1.35).
+
+   *One law of heating for all of them* (done 2026-12-28), before stage 6, whose wind needs a heating to start from. Until then every
+   link heated its corona by a formula of its own, and one and the same loop got thirty times as much in one as in another. Now up a
+   foot go 8·10⁴ erg/s for each maxwell, and as much for 3 G of network that the smooth maps lack, and they are left behind along the
+   line with an e-folding length of 20 Mm: numbers from the literature, none of them moved to make the model come out right
+   ([architecture.md](architecture.md), "The heating"). By it the star's corona radiates at a minimum 1.2 times what the Sun's did in
+   2010, and 38 loops of active regions whose plasma was measured come out as hot in the median and 1.2 times as dense. The setups of
+   the papers that stages 4, 5e and 5f are checked against stay, as `--published`. What the links give under the law is told with each
+   of them; the filament channel that took the place of the arcade of Xia et al. as the default of 5f condenses by itself after 2.1 h
+   into a sheet that no dip holds, and which slides down one side some hours later, as theory has it. The flare goes on at the same rate
+   in units of the Alfvén speed, in a corona half as dense, and the eruption, in one that gives the rope two to three times the gas,
+   starts little more than half as hard, on 3 Mm cells at the edge of what is seen on the Sun.
 6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
    rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising

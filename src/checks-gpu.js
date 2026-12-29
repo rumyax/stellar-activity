@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { axis } from './axis.js';
 import { births } from './births.js';
 import { browser } from './browser.js';
@@ -11,6 +10,7 @@ import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
 import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
 import { Rsun, k, mp } from './constants.js';
+import { setup } from './setup.js';
 import { units } from './units.js';
 
 // every line is for the eye, with the JS core or what it should be beside it; but a line with a number that is none fails the suite
@@ -225,7 +225,7 @@ console.log(`  resistivity varying in space, 64 cells, t = 2: B within ${apart.t
 // enough for it to reconnect: set in by the drift speed, as Yokoyama & Shibata have it; and with the trigger that of sheets
 // thinner than a given thickness, on columns that widen away from the sheet, there also the electric field that the two give up the
 // sheet, as read back from the last step, and its sum over the time, which must be the flux reconnected
-const cfg = JSON.parse(readFileSync('config.json', 'utf8')).flare, box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, reach: 70, growth: 0.05, trigger: { ...cfg.trigger, height: 58 } }; // (the trigger among the widening rows, so that they are tried)
+const { cfg } = setup('config.json', 'flare', true), box = { ...cfg, cells: [64, 128], width: 12.8, height: 51.2, reach: 70, growth: 0.05, trigger: { ...cfg.trigger, height: 58 } }; // (the trigger among the widening rows, so that they are tried)
 const alone = { ...box, cells: [32, 64], trigger: { ...box.trigger, until: 1e-3 } }, drift = { ...alone, anomalous: { coefficient: 1e-4, threshold: 1, max: 0.1, scale: 10 } };
 const thin = { ...box, cells: [32, 64], columns: { cell: 0.3, within: 1.5, growth: 0.05 }, anomalous: { thickness: 2, strength: 0.3 } };
 const fu = flare(box).u, three = 3 / fu.time, small = await pair(() => flare(box).m, three), switched = await pair(() => flare(drift).m, three), narrow = await pair(() => flare(thin).m, three);
@@ -286,10 +286,10 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
     console.log(`  an open top at 10 MK after 10 s: ${Ttop(top.gpu).toFixed(2)} MK letting heat out (JS ${Ttop(top.cpu).toFixed(2)}), ${Ttop(shut).toFixed(2)} MK without; GPU within ${off.toExponential(1)} dex of JS`);
 }
 
-// the prominence of stage 5f in a small box (96 × 128 over 30 × 20 Mm) from 10 s before the heating at the feet starts to 10 s after
-// it: the heating maps and the one added at t = 0, the share of the losses, helium, boundaries tied on all four sides, TRAC
+// the prominence of stage 5f as Xia et al. set it up in a small box (96 × 128 over 30 × 20 Mm) from 10 s before the heating at the
+// feet starts to 10 s after it: the heating maps and the one added at t = 0, the share of the losses, helium, boundaries tied on all four sides, TRAC
 {
-    const pcfg = JSON.parse(readFileSync('config.json', 'utf8')).prominence2d, pbox = { ...pcfg, cells: [96, 128], width: 30, height: 20, relax: 10 };
+    const { cfg: pcfg } = setup('config.json', 'prominence2d', true), pbox = { ...pcfg, cells: [96, 128], width: 30, height: 20, relax: 10 };
     const pu = prominence2d(pbox).u, prom = await pair(() => prominence2d(pbox).m, 10 / pu.time), [pa, pb] = [prom.cpu, prom.gpu].map(m => prominenceMeasure(m, pu, pbox, 10));
     let apart = 0, faster = 0;
     for (let j = 0; j < 128; j++) for (let i = 0; i < 96; i++) {
@@ -377,12 +377,14 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
 }
 
 // what the eruption in 3D asks of the core (before stage 5g), all of it at once against JS: unequal cells on every axis, a potential
-// arcade split off the state, a stratified atmosphere tied to a photosphere, resistivity, losses and heating; then one step with
-// conduction and TRAC cell by cell; and the state read back in single cells. And the same box twice on more cells, each time in four
-// calls, first with every step sent to the GPU alone, as a slow one gets them, then in whole groups, which must come out the same to
-// the last bit: where two threads of a kernel write to one place, or one reads what another writes, the answer hangs on which of them
-// comes first. So the ghosts at the low end of an axis, while they were written twice, were wrong now and then, and no run could be
-// repeated. GEM does the same for walls and a periodic axis
+// arcade split off the state, a stratified atmosphere tied to a photosphere, resistivity, losses and heating; the heating by a map
+// over the cells, as the one law of the chain gives it, so strong that it rules the gas; then one step with that map, conduction and
+// TRAC cell by cell, as the eruption has them (a short one: with more heat in a step than the gas holds TRAC's share of it leaves two
+// answers, a cold and a hot one, and the first step on the GPU takes more stages than it needs); and the state read back in single
+// cells. And the same box twice on more cells, each time in four calls, first with every step sent to the GPU alone, as a slow one
+// gets them, then in whole groups, which must come out the same to the last bit: where two threads of a kernel write to one place, or
+// one reads what another writes, the answer hangs on which of them comes first. So the ghosts at the low end of an axis, while they
+// were written twice, were wrong now and then, and no run could be repeated. GEM does the same for walls and a periodic axis
 {
     const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature }), g = -27400 * cu.length / cu.velocity ** 2, tau = 2 * Math.PI;
     const uneven = (n, L, by) => { const w = Array.from({ length: n }, (_, i) => 1 + by * Math.sin(tau * (i + 0.5) / n)), sum = w.reduce((a, b) => a + b); return w.map(v => v * L / sum); };
@@ -395,13 +397,15 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
         return m; };
     const ohm = { uniform: 0.001, anomalous: { coefficient: 1e-3, threshold: 1, max: 0.02, from: 0, height: { axis: 2, center: 0.5, scale: 1 } } };
     const off = p => Math.max(...['rho', 'pr'].map(a => difference(p.cpu, p.gpu, a)), ...[0, 1, 2].flatMap(q => [['vel', q], ['cb', q]]).map(([a, q]) => { p.cpu.one = p.cpu[a][q]; p.gpu.one = p.gpu[a][q]; return difference(p.cpu, p.gpu, 'one'); }));
-    const long = await pair(() => box({ resistivity: ohm, open: { above: 1.1, scale: 2, straight: true } }), 0.05), step = await pair(() => box({ resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }), 3e-4);
+    const mapping = m => { m.radiation.heating = { map: Float64Array.from({ length: m.size }, (_, c) => { const z = m.middle[2][Math.floor(c / m.s[2])], x = m.middle[0][c % m.s[1]]; return 5 * Math.exp(-z) * (1 + 0.5 * Math.sin(tau * x)); }) }; return m; };
+    const mapped = await pair(() => mapping(box({})), 0.02);
+    const long = await pair(() => box({ resistivity: ohm, open: { above: 1.1, scale: 2, straight: true } }), 0.05), step = await pair(() => mapping(box({ resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } })), 3e-4);
     const chilled = await pair(() => { const m = mhd({ cells: [24], extent: [9.6], boundary: [['linetied', 'open']], gravity: [-1, 0, 0] }); m.set(x => { const p = Math.exp(-2 * x); return { rho: 2 * p, p: x < 0.4 ? 0.3 * p : p, bx: 0.05 }; }); return m; }, 1);
     const m = box(), device = await mhdDevice(m), list = [m.at(5, 6, 7), m.at(12, 3, 15)], cells = await device.sample(list);
     await device.close();
     const apart = Math.max(...list.map((c, q) => Math.abs(cells[q][0] / m.rho[c] - 1) + Math.abs(cells[q][3] / m.mom[2][c] - 1) + Math.abs(cells[q][5] / m.B[0][c] - 1)));
     console.log(`  a 3D box of unequal cells, 16×18×${m.n[2]}, over an arcade split off, with gravity, resistivity, losses and heating, to t = 0.05 (${long.run.steps} steps): every quantity within ${off(long).toExponential(1)} of JS, ∇·B ${long.gpu.divergence().toExponential(1)}; ` +
-        `a step with conduction and TRAC cell by cell within ${off(step).toExponential(1)}; two cells read back alone to ${apart.toExponential(1)}; a cell over the photosphere too cold to bear its own weight, a sound time on: ρ within ${difference(chilled.cpu, chilled.gpu, 'rho').toExponential(1)}`);
+        `heated by a map of its cells within ${off(mapped).toExponential(1)}; a step with the map, conduction and TRAC cell by cell within ${off(step).toExponential(1)}; two cells read back alone to ${apart.toExponential(1)}; a cell over the photosphere too cold to bear its own weight, a sound time on: ρ within ${difference(chilled.cpu, chilled.gpu, 'rho').toExponential(1)}`);
     const all = { resistivity: ohm, conduction: { units: cu, coefficient: 8e-7, stages: 16, saturation: true, reach: 5, trac: { local: true } } }, arrays = m => [m.rho, ...m.mom, m.en, ...m.B], said = [];
     for (const [name, make, t] of [['the same box with all of it', () => box(all, 28, 30, 0.03), 0.05], ['GEM between its walls', () => gem({ cells: [96, 48], resistivity: 0.005 }), 1]]) {
         const [first, second] = await (async () => { const out = []; for (let q = 0; q < 2; q++) { const m = make(), device = await mhdDevice(m); m.steps = 0; for (let part = 1; part <= 4; part++) m.steps += (await device.run(part / 4 * t, { patience: q ? 1e9 : 0 })).steps; await device.pull(); await device.close(); out.push(m); } return out; })();

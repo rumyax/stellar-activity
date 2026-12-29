@@ -5,6 +5,7 @@ import { chart, escape, format } from './charts.js';
 import { Rsun } from './constants.js';
 import { encoder } from './encoder.js';
 import { write } from './font.js';
+import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
 import { linesView, timeDistance } from './prominence-views.js';
@@ -53,7 +54,7 @@ const typical = (list, unit = '', scale = 1) => list.length ? `${format(median(l
 
 export const prominenceReport = ({ config, history, pictures, final, seconds }) => {
     const cfg = config.prominence, { lines } = history, samples = lines[0].samples.length, points = cfg.points, cool = cfg.cool;
-    const summary = summarize(history), hours = cfg.hours;
+    const summary = summarize(history), hours = cfg.hours, own = cfg.heating; // a heating of the run's own, or the law
     // the final state of each line: its points, temperatures, densities and speeds; the threads in it (runs under `cool` off the
     // chromospheres): their length, mean density and mass for a thread 200 km across
     let offset = 0;
@@ -66,7 +67,9 @@ export const prominenceReport = ({ config, history, pictures, final, seconds }) 
             if (T[i] >= cool) { i++; continue; }
             let j = i, column = 0, sum = 0;
             for (; j < c && T[j] < cool; j++) { column += n[j] * mp * line.ds; sum += n[j]; }
-            if (i > 0 && j < c) threads.push({ length: (j - i) * line.ds / 1e8, density: sum / (j - i), mass: column * thread });
+            // its weight over the strongest pull that the line itself could give it, B²/2π on a unit of area
+            const B = line.field?.[Math.min(points - 1, Math.max(0, Math.floor((((i + j) / 2) * line.ds - line.depth) / (line.length * 1e8) * points)))];
+            if (i > 0 && j < c) threads.push({ length: (j - i) * line.ds / 1e8, density: sum / (j - i), mass: column * thread, column, B, load: B ? column * 27400 / (B * B / (2 * Math.PI)) : null });
             i = j;
         }
         return { xyz, T, n, v, threads };
@@ -77,13 +80,14 @@ export const prominenceReport = ({ config, history, pictures, final, seconds }) 
     const densities = ends.flatMap(e => e.threads.filter(t => t.length > 1).map(t => t.density)), totalMass = ends.reduce((m, e) => m + e.threads.reduce((s, t) => s + t.mass, 0), 0);
     const mean = list => list.reduce((a, b) => a + b, 0) / list.length, blobs = summary.flatMap(s => s.blobs), lasting = blobs.map(b => b.died - b.born);
     const blobSpeeds = blobs.map(b => mean(b.speeds)), threadSpeeds = summary.flatMap(s => s.threads.map(t => Math.max(...t.speeds)));
-    const dipped = lines.filter((l, q) => summary[q].holds && l.dip >= 1).length;
+    const dipped = lines.filter((l, q) => summary[q].holds && l.dip >= 1).length, loads = ends.flatMap((e, q) => summary[q].holds ? e.threads.filter(t => t.length > 1 && t.load !== null) : []);
     // the mass the filaments would hold if the dips of each (stage 3) were filled with threads of the median density, 0.1–10% of the volume
     const volumes = new Map(lines.filter(l => l.volume).map(l => [l.filament, l.volume * Rsun ** 3])), filled = [...volumes.values()].reduce((a, b) => a + b, 0) * median(densities) * mp;
 
     const numbers = `<table><thead><tr><th class="text">This model</th><th class="text">Value</th><th class="text">Elsewhere</th></tr></thead><tbody>${[
         ['Lines that condense', `${condensing} of ${lines.length}`, 'all 125 tubes of Luna, Karpen & DeVore (2012)'],
-        ['First condensation after the heating of the feet comes on', typical(firsts, ' h'), '2 h in the first tubes, 3 h in a deep dip (Luna et al. 2012)'],
+        ['Heat up the feet of the lines', lines[0].flux ? `${typical(lines.flatMap(l => l.flux), ' × 10⁵ erg cm⁻² s⁻¹', 1e5)}` : '—', 'the quiet Sun loses 3 × 10⁵, active regions 10⁷ (Withbroe & Noyes 1977); 10⁷ at the feet of Luna et al. (2012)'],
+        ['First condensation', typical(firsts, ' h'), '2 h in the first tubes, 3 h in a deep dip (Luna et al. 2012)'],
         ['Lines holding a thread at the end (a condensation 2 h old or more)', `${holding} of ${lines.length}; ${dipped} of them with a dip of 1 Mm or more`, '47 of 125, all in deep dips (Luna et al. 2012); nearly horizontal lines hold extended condensations too (Karpen et al. 2006)'],
         ['Length of their longest thread at the end', typical(longest, ' Mm'), 'threads 26–57 Mm long at most after 28 h, 37 Mm on average (Luna et al. 2012); 5–40 Mm observed (Lin et al. 2005)'],
         ['Density of the condensed plasma', densities.length ? `${format(median(densities) / 1e10)}×10¹⁰ cm⁻³ (median)` : '—', '10¹⁰–10¹¹ cm⁻³ in prominences (Labrosse et al. 2010)'],
@@ -91,12 +95,14 @@ export const prominenceReport = ({ config, history, pictures, final, seconds }) 
         ['Blobs (condensations that fell or merged): their lives and mean speeds', blobs.length ? `${blobs.length}; ${typical(lasting, ' h')}; ${typical(blobSpeeds, ' km/s')}` : '—', 'blobs 17–92 km/s, 51 on average (Luna et al. 2012); 10–70 km/s in coronal rain (Antolin et al. 2015)'],
         ['Threads: the fastest each moved', threadSpeeds.length ? typical(threadSpeeds, ' km/s') : '—', 'threads swing about the bottoms of dips (Luna et al. 2012); counterstreaming at 5–20 km/s observed (Zirker et al. 1998)'],
         ['Period of the cycles of evaporation and condensation where no thread stays', periods.length ? `${format(median(periods))} h (${range(periods)}), ${periods.length} lines` : '—', '2.5–18 h, longer in longer tubes (Luna et al. 2012); 3–16 h in EUV pulsations (Froment et al. 2015)'],
+        ['Mass of the threads along their lines, on a unit of area', loads.length ? `${typical(loads.map(t => t.column), ' × 10⁻⁵ g cm⁻²', 1e-5)}` : '—', '(1–11) × 10⁻⁵ in threads fitted to the Lyman lines of prominences, in 4–7 G (Gunár et al. 2011; Berlicki et al. 2011)'],
+        ['Weight of the threads over the strongest pull of their own line, B²/2π', loads.length ? `${typical(loads.map(t => t.load))}; under 0.25 for ${loads.filter(t => t.load < 0.25).length}, under 1 for ${loads.filter(t => t.load < 1).length} of ${loads.length}, in ${typical(loads.map(t => t.B), ' G')}` : '—', 'from 0.25 up a line gives way under them (Zhou et al. 2018); fields of 3–15 G in quiescent prominences (Mackay et al. 2010)'],
         ['Mass of the threads at the end, each 200 km across', `${format(totalMass)} g`, '10¹⁴ g for 125 tubes (Luna et al. 2012)'],
         ['Mass of the filaments, their dips (stage 3) filled 0.1–10% with threads of that density', volumes.size && densities.length ? `${format(0.001 * filled)}–${format(0.1 * filled)} g for ${volumes.size} filaments` : '—', '10¹⁴–2×10¹⁵ g for a whole prominence, filling factors 0.001–0.1 (Labrosse et al. 2010)'],
     ].map(([a, b, c]) => `<tr><td class="text">${escape(a)}</td><td class="text">${escape(b)}</td><td class="text muted wrap">${escape(c)}</td></tr>`).join('')}</tbody></table>`;
 
     // the condensed mass and the number of condensations in time, summed over the lines
-    const times = lines[0].samples.map(s => s.t), xAxis = { min: 0, max: hours, ticks: Array.from({ length: Math.floor(hours / 2) + 1 }, (_, q) => 2 * q), format: v => v.toFixed(0), label: 'Hours after the heating of the feet comes on' };
+    const times = lines[0].samples.map(s => s.t), xAxis = { min: 0, max: hours, ticks: Array.from({ length: Math.floor(hours / 2) + 1 }, (_, q) => 2 * q), format: v => v.toFixed(0), label: cfg.heating ? 'Hours after the heating of the feet comes on' : 'Hours' };
     const massSum = times.map((t, k) => [t, summary.reduce((m, s) => m + s.mass[k], 0) * 1e4]), countSum = times.map((t, k) => [t, lines.reduce((m, l) => m + l.samples[k].condensations.length, 0)]);
     const topMass = Math.max(1e-9, ...massSum.map(p => p[1])), topCount = Math.max(1, ...countSum.map(p => p[1]));
     const massChart = chart({ width: 560, height: 300, x: xAxis, y: { min: 0, max: topMass * 1.1, ticks: [0, topMass / 2, topMass].map(v => +v.toPrecision(2)), format: v => format(v), label: 'Condensed mass, 10⁻⁴ g cm⁻² of foot' },
@@ -123,10 +129,12 @@ export const prominenceReport = ({ config, history, pictures, final, seconds }) 
     const diagrams = [...byMass, ...byCycles].map(q => {
         const l = lines[q], image = dataUri(png(samples, points, timeDistance(pictures, q * samples * points * 2, samples, points)));
         const plot = chart({ width: 560, height: 300, x: xAxis, y: { min: 0, max: l.length, ticks: [0, Math.round(l.length / 2), Math.round(l.length)], format: v => v.toFixed(0), label: 'Along the line, Mm' }, image });
-        return figure(`Line ${q + 1}: ${format(l.length)} Mm, a dip of ${format(l.dip)} Mm`, `Filament ${l.filament + 1} at ${format(l.latitude * 180 / Math.PI)}°; the top ${format(l.top)} Mm high; B at the feet ${l.feet.map(b => format(b)).join(' and ')} G; the stronger heating at the ${l.swap ? 'second' : 'first'} foot; ${summary[q].holds ? `holds ${summary[q].threads.length > 1 ? summary[q].threads.length + ' threads' : 'a thread'}` : `${summary[q].cycles} cycles of condensation`}`, plot);
+        return figure(`Line ${q + 1}: ${format(l.length)} Mm, a dip of ${format(l.dip)} Mm`, `Filament ${l.filament + 1} at ${format(l.latitude * 180 / Math.PI)}°; the top ${format(l.top)} Mm high; B at the feet ${l.feet.map(b => format(b)).join(' and ')} G${l.through && !own ? `, ${l.through.map(b => format(b)).join(' and ')} through the surface` : ''};${own ? ` the stronger heating at the ${l.swap ? 'second' : 'first'} foot;` : ''} ${summary[q].holds ? `holds ${summary[q].threads.length > 1 ? summary[q].threads.length + ' threads' : 'a thread'}` : `${summary[q].cycles} cycles of condensation`}`, plot);
     }).join('');
 
-    const header = `<header><h1>Prominence threads</h1><p>The plasma along ${lines.length} field lines through the dips of ${history.filaments} filaments of the corona of ${escape(history.from)} (day ${history.day}, year ${format(history.day / 365.25)}), each a tube in 1D: hydrodynamics along the field with gravity, conduction, optically thin radiation and the heating of Luna, Karpen & DeVore (2012) — ${format(cfg.heating.background)} erg cm⁻³ s⁻¹ everywhere and ${format(cfg.heating.foot)} at one foot (${format(cfg.heating.share)} of it at the other) falling off over ${cfg.heating.scale} Mm — on cells of ${cfg.cell} km with TRAC, over ${cfg.chromosphere.depth} Mm of chromosphere at ${format(cfg.chromosphere.temperature)} K under each foot, for ${hours} hours; ${seconds ? `${format(seconds / 60)} min on ${cfg.workers} threads` : ''}.</p></header>`;
+    const warmth = own ? `the heating of Luna, Karpen & DeVore (2012) — ${format(own.background)} erg cm⁻³ s⁻¹ everywhere and ${format(own.foot)} at one foot (${format(own.share)} of it at the other) falling off over ${own.scale} Mm —` :
+        `${described(config.heating, true)}, every line starting from its steady state under it or, where it has none that lasts, from the nearest to it`;
+    const header = `<header><h1>Prominence threads</h1><p>The plasma along ${lines.length} field lines through the dips of ${history.filaments} filaments of the corona of ${escape(history.from)} (day ${history.day}, year ${format(history.day / 365.25)}), each a tube in 1D: hydrodynamics along the field with gravity, conduction, optically thin radiation and ${warmth}, on cells of ${cfg.cell} km with TRAC, over ${cfg.chromosphere.depth} Mm of chromosphere at ${format(cfg.chromosphere.temperature)} K under each foot, for ${hours} hours; ${seconds ? `${format(seconds / 60)} min on ${cfg.workers} threads` : ''}.</p></header>`;
     const body = [header,
         figure('The numbers', 'Condensed: under ' + format(cool) + ' K, off the chromospheres. Each condensation followed from sample to sample: a thread lives two hours or more to the end, a blob falls or merges', numbers),
         figure('Condensed mass', 'Summed over the lines, per cm² of the first foot of each', massChart + countChart),

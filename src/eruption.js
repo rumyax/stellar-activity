@@ -1,3 +1,4 @@
+import { atmosphere, raised } from './atmosphere.js';
 import { axis } from './axis.js';
 import { mp } from './constants.js';
 import { ideal } from './eos.js';
@@ -11,9 +12,11 @@ import { units } from './units.js';
 // gravity falling with height, Spitzer conduction along the field with TRAC cell by cell, optically thin losses and a steady
 // heating. The field of the sunspots is split off as a background. The spots stand closer together than the rope can bear, so
 // that it lets go by itself, by the torus instability. The formulas of the rope are an equilibrium only for a thin one, so it is
-// first let settle under friction, whose time counts below zero. The atmosphere is that of the flare of stage 5e: T = (3.5 F_c (z
-// − z_tr)/κ₀ + T_tr^{7/2})^{2/7} over an isothermal chromosphere, heated in the rows of the corona by what they radiate, relaxed
-// first as a column of the same cells.
+// first let settle under friction, whose time counts below zero. The heating is the one law of the chain (heating.js) by the lines of
+// the starting field, and it stays where it was while they move; each line starts from its steady state under it or, where it has none,
+// from the nearest to it (atmosphere.js). Or,
+// with a `heating` of its own, the corona is one and the same over the whole box, T = (3.5 F_c (z − z_tr)/κ₀ + T_tr^{7/2})^{2/7} over an
+// isothermal chromosphere, heated in its rows by what they radiate, relaxed first as a column of the same cells.
 //
 // Units: 10 Mm, 10⁹ cm⁻³ and 1 MK, fully ionized hydrogen: velocity 128.5 km/s, time 77.8 s, field 1.86 G. x runs across the rope,
 // y along it, z up; the core counts x and y from the corner of the box
@@ -24,10 +27,12 @@ const losses = T => { let q = 0; while (T > tops[q]) q++; return chis[q] * T ** 
 // cfg (config.json `eruption`): { rope: { apex (Mm: the height of the ring's axis), depth, radius, spots (in apexes: d, a and L
 // of rope.js), guide, smooth, strap (G: the field of the spots at the ring) }, box: { side, top (Mm) }, cells: { rope, low (Mm: about the
 // rope and in the low atmosphere), wide, long, high (Mm: how far the first reach across, along and up), deep (Mm: how far up the
-// second do), growth }, chromosphere, corona, conduction, gravity, heating: { from }, relax (s) as in flare.js, alfven (km/s: the
-// largest Alfvén speed, kept by adding mass), calm: { seconds, rate (s⁻¹) } of the friction } → { m, u, eos, rope, side, bound,
-// rows: { z (Mm), T (K), n (cm⁻³), heating } }
-export const eruption = (cfg, { relax = true, passive = true } = {}) => {
+// second do), growth }, chromosphere: { temperature (K), top (Mm) }, conduction, gravity, alfven (km/s: the largest Alfvén speed, kept by
+// adding mass), calm: { seconds, rate (s⁻¹) } of the friction } and law, heating(…) (heating.js); or with a heating of its own, { from
+// (K) }, chromosphere.smoothing, corona and relax (s) as in flare.js → { m, u, eos, rope, side, bound, rows: { z (Mm) and over the
+// middle T (K), n (cm⁻³), heating }, corona: what atmosphere.js tells, and `raised`, the
+// share of the cells to which the largest Alfvén speed adds gas from the start }
+export const eruption = (cfg, { relax = true, passive = true, law = null } = {}) => {
     const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), L0 = u.length / Mm;
     const { apex, depth, radius, spots, guide = 0, smooth = 0, strap } = cfg.rope, a = apex / L0;
     const rope = titovDemoulin({ R: a * (1 + depth), a: a * radius, d: a * depth, L: a * spots, guide, smooth, scale: strap / u.field });
@@ -35,11 +40,32 @@ export const eruption = (cfg, { relax = true, passive = true } = {}) => {
     const across = axis({ high: side, zones: [{ to: wide / L0, cell: fine / L0 }], growth, symmetric: true }), along = axis({ high: side, zones: [{ to: long / L0, cell: fine / L0 }], growth, symmetric: true });
     const up = axis({ high: top, zones: [{ to: deep / L0, cell: low / L0 }, { to: high / L0, cell: fine / L0 }], growth }), nz = up.length;
 
-    // the atmosphere, in the discrete balance of the core, p_{k+1} − p_k = (ρ_k g_k h_k + ρ_{k+1} g_{k+1} h_{k+1}) / 2
-    const { temperature: Tch, top: ztr, smoothing } = cfg.chromosphere, { flux, base, density, at } = cfg.corona, kappa = cfg.conduction.coefficient;
-    const coronal = z => (3.5 * flux * Math.max(z - ztr, 0) * Mm / kappa + base ** 3.5) ** (2 / 7), g0 = -cfg.gravity * u.length / u.velocity ** 2, fall = solarRadius / u.length;
+    const { temperature: Tch, top: ztr, smoothing } = cfg.chromosphere, kappa = cfg.conduction.coefficient, g0 = -cfg.gravity * u.length / u.velocity ** 2, fall = solarRadius / u.length, own = cfg.heating;
     const middle = [];
     up.reduce((x, w) => { middle.push(x + w / 2); return x + w; }, 0);
+    const physics = (d, heating) => ({ eos, fall, courant: cfg.courant ?? undefined, radiation: { units: u, floor: Tch, heating: heating ? { profile: heating, axis: d } : undefined },
+        conduction: { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, reach: (cfg.conduction.reach ?? 0) / L0, trac: { local: true } } });
+    const box = heating => {
+        const calm = cfg.calm;
+        return mhd({
+            cells: [across.length, along.length, nz], widths: [across, along, up], boundary: ['outflow', 'outflow', ['linetied', 'open']], gravity: [0, 0, g0], ...physics(2, heating), passive,
+            start: calm ? -calm.seconds / u.time : 0, friction: calm ? { rate: calm.rate * u.time, until: 0 } : null,
+            floor: { rho: 1e-6, p: 1e-8, alfven: cfg.alfven ? cfg.alfven * 1e5 / u.velocity : 0 },
+            background: { field: (x, y, z) => rope.external(x - side, y - side, z), wgsl: rope.wgsl(side, side) },
+        });
+    }, twist = (x, y, z) => rope.own(x - side, y - side, z);
+
+    if (!own) { // the gas after the field: the state of each line hangs on it
+        const m = box(null), column = Array.from({ length: nz }, (_, k) => m.at(m.g[0] + across.length / 2, m.g[1] + along.length / 2, m.g[2] + k));
+        m.set(() => ({ rho: 1, p: 1 }), twist);
+        const { heating, rho, p, ...corona } = atmosphere(m, u, law, { up: 2, base: ztr * Mm, chromosphere: Tch, conduction: kappa });
+        m.refill(rho, p);
+        m.radiation.heating = { map: heating };
+        return { m, u, eos, rope, side, bound: footEnergy(m), corona: { ...corona, raised: raised(m, rho) }, rows: { z: middle.map(z => z * L0), T: column.map(c => p[c] / rho[c] * u.temperature), n: column.map(c => rho[c] * u.n0), heating: column.map(c => heating[c]) } };
+    }
+
+    // the atmosphere, in the discrete balance of the core, p_{k+1} − p_k = (ρ_k g_k h_k + ρ_{k+1} g_{k+1} h_{k+1}) / 2
+    const { flux, base, density, at } = cfg.corona, coronal = z => (3.5 * flux * Math.max(z - ztr, 0) * Mm / kappa + base ** 3.5) ** (2 / 7);
     const T0 = middle.map(z => Tch + (coronal(z * L0) - Tch) * 0.5 * (1 + Math.tanh((z * L0 - ztr) / smoothing))), theta = T0.map(T => T / u.temperature), half = middle.map((z, k) => g0 / (1 + z / fall) ** 2 * up[k] / 2);
     let p = new Float64Array(nz);
     const anchor = Math.max(1, middle.findIndex(z => z * L0 > at));
@@ -48,26 +74,17 @@ export const eruption = (cfg, { relax = true, passive = true } = {}) => {
     for (let k = anchor; k > 0; k--) p[k - 1] = p[k] * (1 - half[k] / theta[k]) / (1 + half[k - 1] / theta[k - 1]);
     let rho = p.map((v, k) => v / theta[k]);
     const row = z => { let lo = 0, hi = nz - 1; while (lo < hi) { const mid = (lo + hi) >> 1; if (z > middle[mid] + 0.499 * up[mid]) lo = mid + 1; else hi = mid; } return { rho: rho[lo], p: p[lo] }; }; // the state of the cell at a height
-    const from = cfg.heating?.from ?? base, heating = T0.map((T, k) => T < from ? 0 : (rho[k] * u.n0) ** 2 * losses(T));
-
-    const physics = d => ({ eos, fall, courant: cfg.courant ?? undefined, radiation: { units: u, floor: Tch, heating: { profile: heating, axis: d } },
-        conduction: { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, reach: (cfg.conduction.reach ?? 0) / L0, trac: { local: true } } });
+    const from = own.from ?? cfg.corona.base, heating = T0.map((T, k) => T < from ? 0 : (rho[k] * u.n0) ** 2 * losses(T));
     if (relax && cfg.relax > 0) { // the column of the same rows, the field along it, until it stands still under the same physics
-        const column = mhd({ cells: [nz], widths: [up], boundary: [['linetied', 'open']], gravity: [g0, 0, 0], ...physics(0) }), end = cfg.relax / u.time;
+        const column = mhd({ cells: [nz], widths: [up], boundary: [['linetied', 'open']], gravity: [g0, 0, 0], ...physics(0, heating) }), end = cfg.relax / u.time;
         column.set(x => ({ ...row(x), bx: strap / u.field }));
         while (column.time < end * (1 - 1e-12)) column.step(end - column.time);
         rho = Float64Array.from({ length: nz }, (_, q) => column.value(column.rho, q));
         p = Float64Array.from({ length: nz }, (_, q) => column.value(column.pr, q));
     }
-
-    const calm = cfg.calm, m = mhd({
-        cells: [across.length, along.length, nz], widths: [across, along, up], boundary: ['outflow', 'outflow', ['linetied', 'open']], gravity: [0, 0, g0], ...physics(2), passive,
-        start: calm ? -calm.seconds / u.time : 0, friction: calm ? { rate: calm.rate * u.time, until: 0 } : null,
-        floor: { rho: 1e-6, p: 1e-8, alfven: cfg.alfven ? cfg.alfven * 1e5 / u.velocity : 0 },
-        background: { field: (x, y, z) => rope.external(x - side, y - side, z), wgsl: rope.wgsl(side, side) },
-    });
-    m.set((x, y, z) => row(z), (x, y, z) => rope.own(x - side, y - side, z));
-    return { m, u, eos, rope, side, bound: footEnergy(m), rows: { z: middle.map(z => z * L0), T: Array.from(p, (v, k) => v / rho[k] * u.temperature), n: Array.from(rho, v => v * u.n0), heating } };
+    const m = box(heating);
+    m.set((x, y, z) => row(z), twist);
+    return { m, u, eos, rope, side, bound: footEnergy(m), corona: null, rows: { z: middle.map(z => z * L0), T: Array.from(p, (v, k) => v / rho[k] * u.temperature), n: Array.from(rho, v => v * u.n0), heating } };
 };
 
 // the energy of the potential field of the flux that the rope sends through the photosphere (code units), ½ ∫ φ B_z dS with φ the

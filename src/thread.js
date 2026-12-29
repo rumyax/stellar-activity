@@ -3,8 +3,8 @@ import { k, mp } from './constants.js';
 // The plasma along one field line (stage 4): a tube of cross-section A ∝ 1/B with gravity along it, filled with fully ionized
 // hydrogen (p = 2nkT) or hydrogen with y helium nuclei to each (ρ = (1 + 4y) m_p n, p = (2 + 3y) nkT, n_e = (1 + 2y) n), heated,
 // cooled by optically thin radiation n_e n Λ(T) and conducting heat along the field (κ₀T^{5/2}); both
-// ends sink into a chromosphere at T_ch that feeds the corona and drains it. Heated near the feet, such a tube has no static
-// state: it evaporates, condenses and drains again (thermal non-equilibrium: Antiochos & Klimchuk 1991; Karpen et al. 2001),
+// ends sink into a chromosphere at T_ch that feeds the corona and drains it. Heated near the feet, such a tube may have no
+// static state: then it evaporates, condenses and drains again (thermal non-equilibrium: Antiochos & Klimchuk 1991; Karpen et al. 2001),
 // and where the line dips the condensations stay as prominence threads (Luna, Karpen & DeVore 2012).
 //
 // Finite volumes along s: HLLC fluxes between limited linear states, the pressure reconstructed about the local hydrostatic

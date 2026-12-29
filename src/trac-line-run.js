@@ -1,7 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { setup } from './setup.js';
 import { measure, traced } from './trac-line.js';
 import { writeReport } from './trac-line-report.js';
 
@@ -12,7 +13,7 @@ import { writeReport } from './trac-line-report.js';
 
 if (isMainThread) {
     const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { cells: { type: 'string' }, trac: { type: 'string' }, workers: { type: 'string' } } });
-    const config = JSON.parse(readFileSync(positionals[0] ?? 'config.json', 'utf8')), cfg = config.prominence2d, check = config.tracLine;
+    const { config, cfg } = setup(positionals[0] ?? 'config.json', 'prominence2d', true), check = config.tracLine; // (the arcade of Xia et al.)
     const cells = options.cells ? options.cells.split(',').map(Number) : check.cells, tracs = options.trac ? options.trac.split(',').map(v => v === 'on') : check.trac;
     const workers = +(options.workers ?? check.workers ?? 1);
     const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');

@@ -7,6 +7,7 @@ import { encoder } from './encoder.js';
 import { demBins, goesClass } from './flare.js';
 import { write } from './font.js';
 import { follower } from './lines3d.js';
+import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
 import { camera, canvas3d, glow, ground, shrink, tubes } from './scene.js';
@@ -33,8 +34,8 @@ export const load = dir => {
     };
     // the grid alone as lines3d.js takes it, lengths in Mm
     const space = follower({ g: [0, 0, 0], n: grid.cells, s: [1, nx, nx * ny], middle: grid.middles, wide: grid.widths, cb: null });
-    const cfg = read('config.json').eruption, whole = readFileSync(join(dir, 'track.csv'), 'utf8').trim().split('\n').slice(1).map(l => l.split(',').map(Number)), gone = whole.findIndex(t => t[1] > cfg.box.top - 5);
-    return { cfg, history: read('history.json'), grid, space, track: gone < 0 ? whole : whole.slice(0, gone), // (the plasma followed, until it leaves the box)
+    const config = read('config.json'), cfg = config.eruption, whole = readFileSync(join(dir, 'track.csv'), 'utf8').trim().split('\n').slice(1).map(l => l.split(',').map(Number)), gone = whole.findIndex(t => t[1] > cfg.box.top - 5);
+    return { config, cfg, history: read('history.json'), grid, space, track: gone < 0 ? whole : whole.slice(0, gone), // (the plasma followed, until it leaves the box)
         frames: names('frames'), frame, ends: names('ends').map(name => ({ time: +name.slice(0, 6) / 10 - (cfg.calm?.seconds ?? 0), data: () => { const b = readFileSync(join(dir, 'ends', name)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } })) };
 };
 
@@ -100,7 +101,7 @@ export const reconnected = ({ ends: all, grid }, far) => {
 };
 
 export const eruptionReport = run => {
-    const { cfg, history, grid, frames, track } = run, until = history.at(-1).time, since = history[0].time, start = history.find(s => s.time >= 0) ?? history[0], goes = s => [s.long, s.short].map(v => v / (4 * Math.PI * AU * AU) * 1e-3), xTicks = ticks(until), x = { min: since, max: until, ticks: xTicks, format: v => String(v), label: 'time, s' };
+    const { config, cfg, history, grid, frames, track } = run, until = history.at(-1).time, since = history[0].time, start = history.find(s => s.time >= 0) ?? history[0], goes = s => [s.long, s.short].map(v => v / (4 * Math.PI * AU * AU) * 1e-3), xTicks = ticks(until), x = { min: since, max: until, ticks: xTicks, format: v => String(v), label: 'time, s' };
     const hoverAt = f => ({ columns: history.map(s => ({ x: s.time, rows: [[null, `t = ${s.time.toFixed(0)} s`, ''], ...f(s)] })) });
     const cell = grid.widths.map(w => Math.min(...w)), far = Math.max(8, 3 * cell[0]), cutLoose = reconnected(run, far), peak = history.reduce((a, b) => b.long > a.long ? b : a), last = history.at(-1);
 
@@ -138,7 +139,7 @@ export const eruptionReport = run => {
     ];
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const body = `<header><h1>The eruption of a flux rope</h1><p>A flux rope of Titov &amp; Démoulin (1999), its top at ${grid.rope.apex} Mm, held down by two spots ${(2 * grid.rope.L).toFixed(0)} Mm apart, too close
-        together for it to stay; gravity, Spitzer conduction with TRAC, optically thin losses, a chromosphere below, on ${grid.cells.join(' × ')} cells, ${cell.map(c => c.toFixed(1)).join(', ')} Mm at the least, for ${until.toFixed(0)} s.</p></header>
+        together for it to stay; gravity, Spitzer conduction with TRAC, optically thin losses, ${cfg.corona ? 'heated in its rows by what they radiate' : `${described(config.heating)} (at the start each line is in its steady state, or in the nearest to it)`}, a chromosphere below, on ${grid.cells.join(' × ')} cells, ${cell.map(c => c.toFixed(1)).join(', ')} Mm at the least, for ${until.toFixed(0)} s.</p></header>
         ${figure('In numbers', '', table)}
         ${figure('The field', 'Lines from the same places of the photosphere at six times: the core of the rope (orange), its inside (yellow) and outside (teal), the arcade over it (gray), over the magnetogram', `<div class="panels">${scenes.join('')}</div>`)}
         ${figure('Its light', 'The same view: plasma around 1.6 MK (gold, as the 193 Å band of AIA) and around 11 MK (blue, as the hot line of the 131 Å band), summed along the line of sight, logarithmic; the responses are plain Gaussians in log T', `<div class="panels">${lights.join('')}</div>`)}

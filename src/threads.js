@@ -4,11 +4,13 @@ import { corona } from './corona.js';
 import { friction } from './friction.js';
 import { tracer } from './fieldlines.js';
 import { dips, filaments } from './filaments.js';
+import { upright } from './heating.js';
+import { spread, steadyLine } from './steady.js';
 
 // The tubes of stage 4: field lines of the corona of stage 3 through the dips of its filaments, each turned into the geometry of
 // a 1D run (thread.js): uniform cells along the line, the cross-section A ∝ 1/B, gravity along the line, a vertical chromosphere
-// under each foot, and the heating of Luna, Karpen & DeVore (2012): H0 everywhere, H1 e^(−s/λ) at one foot and a share of it
-// at the other, which foot chosen at random.
+// under each foot, and the heating: by the one law of the chain (heating.js), or that of Luna, Karpen & DeVore (2012), the same for
+// every line: H0 everywhere, H1 e^(−s/λ) at one foot and a share of it at the other, which foot chosen at random.
 
 // the corona of a magnetofriction run at its end, or on the day one of its ropes began to rise (`file`, state-<call>.bin): its grid, the
 // magnetofriction with A from that file, and B
@@ -93,24 +95,31 @@ export const pickLines = ({ c, mf }, { dips: dipSettings, smallest }, { count, p
 };
 
 // a line as a tube for thread.js: cells of ds (cm) along it, a chromosphere of `depth` (cm) under each foot, A = B_foot / B (1 at
-// the first foot), gravity along the line, the heating: H0 + H1 e^(−s/λ) + H2 e^(−(L−s)/λ) over the corona (s along it from the
-// first foot), its value at the foot below. heating: { background, foot, share, scale (cm) }, `swap` puts the stronger at the end
-export const tube = ({ points }, { ds, depth, heating: { background, foot, share, scale } }, swap) => {
+// the first foot), gravity along the line, and the heating over the corona, its value at the foot below. heat: { law } (heating.js),
+// and then the line stands `upright` at its feet, and the tube has `through`, |B_r| there (G), and a `start` as well, the state it would
+// stand in if it could: the temperature in each cell (`chromosphere` under the feet), the pressure in the middle of the line (dyn cm⁻²)
+// and `steady`, whether it can (steady.js); or { background, foot, share, scale (cm), swap }: H0 + H1 e^(−s/λ) + H2 e^(−(L−s)/λ), s
+// along the corona from the first foot, `swap` puts the stronger at the end
+export const tube = ({ points }, { ds, depth, chromosphere, heat }) => {
     const R = Rsun, g0 = G * Msun / R ** 2;
     const along = [0];
     for (let n = 1; n < points.length; n++) along.push(along[n - 1] + Math.hypot(...[0, 1, 2].map(q => points[n][q] - points[n - 1][q])) * R);
     const L = along.at(-1), cells = Math.max(Math.round((L + 2 * depth) / ds), 8), step = (L + 2 * depth) / cells;
     const s = Float64Array.from({ length: cells }, (_, i) => -depth + (i + 0.5) * step);
-    // position, height and |B| at a distance x along the corona, interpolated between the points of the line
+    const high = p => Math.hypot(p[0], p[1], p[2]) - 1, through = [[0, 1], [points.length - 1, points.length - 2]].map(([a, b]) => points[a][3] * Math.min(1, Math.abs(high(points[b]) - high(points[a])) * R / Math.abs(along[b] - along[a]))); // |B_r| at the feet, by the way the line goes
+    const stands = heat.law ? upright(L, [points[0][3], points.at(-1)[3]], through) : (x, b) => b;
+    // position, height and flux density at a distance x along the corona, interpolated between the points of the line
     let cursor = 0;
     const at = x => {
         const y = Math.min(Math.max(x, 0), L);
         while (cursor > 0 && along[cursor] > y) cursor--;
         while (cursor < along.length - 2 && along[cursor + 1] < y) cursor++;
         const span = along[cursor + 1] - along[cursor] || 1, f = (y - along[cursor]) / span, p = points[cursor], q = points[cursor + 1];
-        return [0, 1, 2, 3].map(m => p[m] + f * (q[m] - p[m]));
+        const found = [0, 1, 2, 3].map(m => p[m] + f * (q[m] - p[m]));
+        found[3] = stands(y, found[3]);
+        return found;
     };
-    const foot0 = points[0][3], foot1 = points.at(-1)[3], footArea = [1, foot0 / foot1];
+    const foot0 = at(0)[3], foot1 = at(L)[3], footArea = [1, foot0 / foot1];
     const xyz = new Float32Array(3 * cells), height = new Float64Array(cells), field = new Float64Array(cells);
     for (let i = 0; i < cells; i++) {
         const [x, y, z, b] = at(s[i]), r = Math.hypot(x, y, z), below = s[i] < 0 ? s[i] / R : s[i] > L ? (L - s[i]) / R : 0;
@@ -126,7 +135,13 @@ export const tube = ({ points }, { ds, depth, heating: { background, foot, share
         const up = (height[Math.min(i + 1, cells - 1)] - height[Math.max(i - 1, 0)]) / ((Math.min(i + 1, cells - 1) - Math.max(i - 1, 0)) * step);
         return -g0 / (1 + height[i] / R) ** 2 * up;
     });
-    const [h1, h2] = swap ? [foot * share, foot] : [foot, foot * share];
-    const heat = Float64Array.from(s, x => { const y = Math.min(Math.max(x, 0), L); return background + h1 * Math.exp(-y / scale) + h2 * Math.exp(-(L - y) / scale); });
-    return { ds: step, s, L, depth, area, gravity, heating: heat, height, field, xyz };
+    const inside = s.map(x => Math.min(Math.max(x, 0), L));
+    if (!heat.law) {
+        const { background, foot, share, scale, swap } = heat, [h1, h2] = swap ? [foot * share, foot] : [foot, foot * share];
+        return { ds: step, s, L, depth, area, gravity, heating: inside.map(y => background + h1 * Math.exp(-y / scale) + h2 * Math.exp(-(L - y) / scale)), height, field, xyz };
+    }
+    const heating = inside.map((y, i) => heat.law.rate(field[i], y, foot0, L - y, foot1));
+    const line = spread(along, [points.map(p => p[3]), points.map(p => Math.max(high(p), 0) * R)]), B = line.arrays[0].map((b, i) => stands(line.s[i], b)), state = steadyLine({ s: line.s, B, z: line.arrays[1], H: heat.law.along(line.s, B) });
+    const read = (a, x) => { let lo = 0, hi = line.s.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (line.s[mid] > x) hi = mid; else lo = mid; } return a[lo] + (a[hi] - a[lo]) * (x - line.s[lo]) / (line.s[hi] - line.s[lo]); };
+    return { ds: step, s, L, depth, area, gravity, heating, height, field, xyz, through: [foot0, foot1], start: { T: s.map(x => x < 0 || x > L ? chromosphere : read(state.T, x)), pressure: read(state.p, L / 2), steady: state.steady } };
 };

@@ -48,7 +48,7 @@ export const tracLineReport = ({ config, run }) => {
     const table = `<div class="scroll"><table><thead><tr>${['Run', 'First condensation', `Condensed by ${compared} min, 10⁻⁵ g cm⁻²`, 'n at the apex, t = 0', '30 min', '60 min', 'T there at 30 min, MK', 'Cutoff at the start / t = 0', 'Steps', 'Time'].map(h => `<th class="text wrap">${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="text">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const keys = legend([...sizes.map(cell => [`line ${step(cell)}`, `${cell} km`]), ...[true, false].filter(on => runs.some(r => r.trac === on)).map(on => on ? ['line', 'with TRAC'] : ['line dash', 'without'])]);
 
-    const body = `<header><h1>TRAC along a field line of the prominence</h1><p>The field line of the arcade of the prominence in 2.5D that crosses the
+    const body = `<header><h1>TRAC along a field line of the prominence</h1><p>The field line of the arcade of the prominence in 2.5D, as Xia, Chen &amp; Keppens (2012) set it up, that crosses the
         neutral line ${run.apex} Mm up, in 1D: its length in 3D, gravity along it, the same heating maps, chromosphere, corona and helium; relaxed for
         ${((cfg.relax ?? 0) / 60).toFixed(0)} min, then heated at the feet. Without TRAC on ever finer cells it shows what a resolved transition region gives;
         with TRAC on the cells of the 2.5D run, whether TRAC gives it there.</p></header>

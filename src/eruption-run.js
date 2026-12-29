@@ -6,6 +6,7 @@ import { axisHeight, eruption, measure, middleLine } from './eruption.js';
 import { goesClass } from './flare.js';
 import { follower } from './lines3d.js';
 import { mhdDevice } from './mhd-device.js';
+import { setup } from './setup.js';
 import { quickest, restore } from './state.js';
 
 // Stage 5g: the eruption of a flux rope in 3D (eruption.js) on the GPU, `npm run eruption [-- config.json]`. The plasma at the
@@ -18,13 +19,14 @@ import { quickest, restore } from './state.js';
 // video (eruption-report.js). A run whose state goes non-finite or whose time stops ends with where in failure.json, failure.bin
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' } } });
-const resume = options.resume, config = JSON.parse(readFileSync(resume ? join(resume, 'config.json') : positionals[0] ?? 'config.json', 'utf8')), cfg = config.eruption;
+const resume = options.resume, { config, cfg, law } = setup(resume ? join(resume, 'config.json') : positionals[0] ?? 'config.json', 'eruption');
 const until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');
 const dir = resume ?? join('runs', `${stamp}-eruption`);
 if (!resume) { mkdirSync(join(dir, 'frames'), { recursive: true }); mkdirSync(join(dir, 'ends')); writeFileSync(join(dir, 'config.json'), JSON.stringify(config, null, 4)); }
 
-const e = eruption(cfg, { relax: !resume }), { m, u, side, rope, rows } = e, [nx, ny, nz] = m.n, [gx, gy, gz] = m.g, Mm = u.length / 1e8, arrays = [m.rho, ...m.mom, m.en, ...m.B];
+const e = eruption(cfg, { relax: !resume, law }), { m, u, side, rope, rows } = e, [nx, ny, nz] = m.n, [gx, gy, gz] = m.g, Mm = u.length / 1e8, arrays = [m.rho, ...m.mom, m.en, ...m.B];
+if (e.corona?.raised > 0.01) console.log(`the largest Alfvén speed, ${cfg.alfven} km/s, adds gas to ${(100 * e.corona.raised).toFixed(0)}% of the cells from the start, so this is not the corona that the law of heating gives: raise \`alfven\``);
 const middles = [0, 1, 2].map(d => Array.from(m.middle[d].subarray(m.g[d], m.g[d] + m.n[d]), x => +((d < 2 ? x - side : x) * Mm).toFixed(4)));
 console.log(`The eruption of a flux rope: ${m.n.join(' × ')} cells of ${middles.map((_, d) => (m.h[d] * Mm).toFixed(2)).join(', ')} Mm at the least, ${(nx * ny * nz / 1e6).toFixed(2)} million`);
 

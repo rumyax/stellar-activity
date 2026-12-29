@@ -3,24 +3,27 @@ import { k, mp } from './constants.js';
 import { ideal } from './eos.js';
 import { mhd } from './mhd.js';
 import { thinSheets } from './resistivity.js';
+import { spread, steadyLine } from './steady.js';
 import { chis, tops, alphas } from './thread.js';
 import { units } from './units.js';
 
-// The standard flare in 2.5D (stage 5e), set up as Ruan, Xia & Keppens (2020) set theirs up, after Yokoyama & Shibata (2001): a
-// vertical current sheet B_y = B₀ tanh(x/w) with a guide field B_z = B₀/cosh(x/w), so that |B| = B₀ everywhere and no force acts,
-// rooted in a chromosphere and standing through a stratified corona whose temperature grows with height as a constant conductive
-// flux F_c down to the transition region makes it, T = (3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}. Reconnection is triggered by a
-// blob of resistivity at the height of the X point and then goes on by itself, by a resistivity that sets in where the sheet has
-// thinned to a few cells (resistivity.js); with the constants of Ruan et al. it was the grid that reconnected. Gravity,
-// Spitzer conduction along the field (with TRAC, saturated if asked), optically thin losses and a steady heating that holds the
-// corona: in each row whose starting temperature is at least `heating.from`, the losses less what conduction brings into it,
-// never below zero; none in the transition region and the chromosphere, which the conductive flux from above and the floor of
-// the losses hold. (A heating that balanced their rows too, ~10³ times the coronal rate, stayed behind in them as soon as the
-// transition region moved and boiled the low corona off within ~100 s, flare or not.) The starting atmosphere is relaxed first
-// as a column of the same cells under the same physics (`relax` seconds), so that the flare starts from the discrete balance of
-// the core, the transition region spread by TRAC as it will be. Unlike Ruan et al., no electron beams: they found the
-// evaporation driven by conduction all the same; the chromosphere isothermal instead of VAL-C, gravity uniform instead of
-// falling off as 1/r², and the losses of Klimchuk, Patsourakos & Cargill (2008) instead of Colgan et al. (2008).
+// The standard flare in 2.5D (stage 5e), after Yokoyama & Shibata (2001) and Ruan, Xia & Keppens (2020): a vertical current sheet B_y =
+// B₀ tanh(x/w) with a guide field B_z = B₀/cosh(x/w), so that |B| = B₀ everywhere and no force acts, rooted in a chromosphere and
+// standing through a stratified corona. Reconnection is triggered by a blob of resistivity at the height of the X point and then goes
+// on by itself, by a resistivity that sets in where the sheet has thinned to a few cells (resistivity.js); with the constants of Ruan
+// et al. it was the grid that reconnected. Gravity, Spitzer conduction along the field (with TRAC, saturated if asked), optically thin
+// losses and a steady heating that holds the corona. Either this is the one law of the chain (heating.js) for a line that goes up
+// through the top of the box and comes down as far beyond it, and the corona the steady state of such a line or, as it has none that
+// lasts, the nearest to it (steady.js). Or, as Ruan et al. have it (config.json `published`), the temperature grows with height as a
+// constant conductive flux F_c down to the transition region makes it, T = (3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}, and each row
+// whose starting temperature is at least `heating.from` is heated by its losses less what conduction brings into it, never below zero;
+// none in the transition region and the chromosphere, which the conductive flux from above and the floor of the losses hold. (A heating
+// that balanced their rows too, ~10³ times the coronal rate, stayed behind in them as soon as the transition region moved and boiled
+// the low corona off within ~100 s, flare or not.) The starting atmosphere is relaxed first as a column of the same cells under the
+// same physics (`relax` seconds), so that the flare starts from the discrete balance of the core, the transition region spread by TRAC
+// as it will be. Unlike Ruan et al., no electron beams: they found the evaporation driven by conduction all the same; the chromosphere
+// isothermal instead of VAL-C, gravity uniform instead of falling off as 1/r², and the losses of Klimchuk, Patsourakos & Cargill (2008)
+// instead of Colgan et al. (2008).
 //
 // The cells are equal up to `height`; from there the box may go on to `reach` in cells that widen upward by `growth` of the way: a
 // top as near as theirs, at 100 Mm, comes into the flare itself. The jet from the X point is there at 60 s, and from 75 s on the
@@ -35,13 +38,13 @@ const losses = T => { let q = 0; while (T > tops[q]) q++; return chis[q] * T ** 
 
 // cfg (config.json `flare`): { cells: [nx, ny up to `height`], columns: { cell, within (Mm), growth } or none for nx equal ones,
 // width, height, reach (Mm), growth, sides ('outflow' | 'wall'), field (G), sheet (Mm), chromosphere: { temperature (K), top (Mm),
-// smoothing (Mm) }, corona: { flux (erg cm⁻² s⁻¹), base (K), density (cm⁻³), at (Mm) }, conduction: { coefficient, saturation,
-// stages, trac }, gravity (cm s⁻²), courant (the core's 0.7 without it), heating: { from (K) }, relax (s), top: { above (K), scale
-// (Mm), straight }, trigger: { eta, height, radius (Mm), until (s) }, anomalous: { thickness (Mm), strength } (resistivity.js), or
-// as Ruan et al. have it { coefficient, threshold, max, scale (Mm; none: the same at any height) } once the trigger is over, or
-// null, uniform (cm² s⁻¹) } → { m, u, eos, T(y), n(y) after the relaxation, the heating }; with relax: false the atmosphere as
-// computed (a run carried on from its state needs no relaxing)
-export const flare = (cfg, { relax = true } = {}) => {
+// smoothing (Mm) }, conduction: { coefficient, saturation, stages, trac }, gravity (cm s⁻²), courant (the core's 0.7 without it),
+// relax (s), top: { above (K), scale (Mm), straight }, trigger: { eta, height, radius (Mm), until (s) }, anomalous: { thickness (Mm),
+// strength } (resistivity.js), or as Ruan et al. have it { coefficient, threshold, max, scale (Mm; none: the same at any height) }
+// once the trigger is over, or null, uniform (cm² s⁻¹) } and law, heating(…) (heating.js); or with a heating of its own, { from (K) },
+// and corona: { flux (erg cm⁻² s⁻¹), base (K), density (cm⁻³), at (Mm) } → { m, u, eos, T(y), n(y) after the relaxation, the heating };
+// with relax: false the atmosphere as computed (a run carried on from its state needs no relaxing)
+export const flare = (cfg, { relax = true, law = null } = {}) => {
     const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature });
     const width = cfg.width * Mm / u.length, height = cfg.height * Mm / u.length, near = cfg.columns;
     const across = near ? axis({ high: width / 2, zones: [{ to: near.within * Mm / u.length, cell: near.cell * Mm / u.length }], growth: near.growth, symmetric: true }) : undefined;
@@ -51,27 +54,39 @@ export const flare = (cfg, { relax = true } = {}) => {
     const up = [...Array(equal).fill(hy), ...(taller ? axis({ low: height, high: cfg.reach * Mm / u.length, zones: [{ to: height, cell: hy }], growth: cfg.growth ?? 0.03 }) : [])], ny = up.length, middle = up.map((_, j) => (j + 0.5) * hy);
     for (let j = equal, y = height; j < ny; y += up[j++]) middle[j] = y + up[j] / 2;
     const row = y => { if (y < height || !taller) return Math.min(equal - 1, Math.floor(y / hy)); let j = equal; while (j + 1 < ny && y > middle[j] + up[j] / 2) j++; return j; }, unequal = taller || across ? { widths: [across, taller ? up : undefined] } : {};
-    const { temperature: Tch, top, smoothing } = cfg.chromosphere, { flux, base, density, at } = cfg.corona, kappa = cfg.conduction.coefficient;
+    const { temperature: Tch, top, smoothing } = cfg.chromosphere, kappa = cfg.conduction.coefficient, own = cfg.heating;
 
-    // the temperature of the atmosphere (K) at height y (code units): the corona of constant conductive flux over an isothermal
-    // chromosphere, joined smoothly across the transition region
-    const coronal = yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + base ** 3.5) ** (2 / 7);
+    // the corona: its temperature (K) at a height (Mm), its density (cm⁻³) at the height `at`, and by the law its heating
+    const corona = own ? (({ flux, base, density, at }) => ({ density, at, T: yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + base ** 3.5) ** (2 / 7) }))(cfg.corona) : (() => {
+        const L = 2 * ((middle[ny - 1] + up[ny - 1] / 2) * u.length - top * Mm), at = 10, up2 = s => Math.min(s, L - s), { s } = spread([0, L], []), B = s.map(() => cfg.field);
+        const line = steadyLine({ s, B, z: s.map(up2), H: law.along(s, B) }, { conduction: kappa });
+        const read = (a, x) => { let q = 0; while (q < s.length - 2 && s[q + 1] < x) q++; return a[q] + (a[q + 1] - a[q]) * (x - s[q]) / (s[q + 1] - s[q]); };
+        const way = yMm => Math.min(Math.max((yMm - top) * Mm, 0), L / 2);
+        return { density: read(line.n, way(at)), at, T: yMm => read(line.T, way(yMm)), heating: yMm => law.rate(cfg.field, way(yMm), cfg.field, L - way(yMm), cfg.field) };
+    })();
+
+    // the temperature of the atmosphere (K) at height y (code units): that corona over an isothermal chromosphere, joined smoothly across
+    // the transition region
+    const coronal = corona.T;
     const temperature = y => { const yMm = y * u.length / Mm; return Tch + (coronal(yMm) - Tch) * 0.5 * (1 + Math.tanh((yMm - top) / smoothing)); };
 
     // the pressure of each row in the discrete hydrostatic balance of the core, p_{j+1} − p_j = (ρ_j h_j + ρ_{j+1} h_{j+1}) g/2, from
     // the density asked for at the height `at`
     const g = -cfg.gravity * u.length / u.velocity ** 2, theta = middle.map(y => temperature(y) / u.temperature);
-    const p = new Float64Array(ny), anchor = Math.max(0, row(at * Mm / u.length));
-    p[anchor] = density / u.n0 * theta[anchor];
+    const p = new Float64Array(ny), anchor = Math.max(0, row(corona.at * Mm / u.length));
+    p[anchor] = corona.density / u.n0 * theta[anchor];
     for (let j = anchor; j + 1 < ny; j++) p[j + 1] = p[j] * (1 + g * up[j] / (2 * theta[j])) / (1 - g * up[j + 1] / (2 * theta[j + 1]));
     for (let j = anchor; j > 0; j--) p[j - 1] = p[j] * (1 - g * up[j] / (2 * theta[j])) / (1 + g * up[j - 1] / (2 * theta[j - 1]));
     let rho = Float64Array.from(p, (v, j) => v / theta[j]), pressure = p;
 
-    // the heating that holds the corona: n²Λ(T) less the heat conduction brings into the row along the vertical field, in the rows
-    // at `heating.from` and above
-    const coronaFrom = cfg.heating?.from ?? base, T = theta.map(v => v * u.temperature);
-    const q = i => i < 0 || i + 1 >= ny ? 0 : -kappa * ((T[i] + T[i + 1]) / 2) ** 2.5 * (T[i + 1] - T[i]) / ((up[i] + up[i + 1]) / 2 * u.length);
-    const heating = Array.from({ length: ny }, (_, j) => T[j] < coronaFrom ? 0 : Math.max(0, (rho[j] * u.n0) ** 2 * losses(T[j]) + (q(j) - q(j - 1)) / (up[j] * u.length)));
+    // the heating that holds the corona, row by row: the law's, or n²Λ(T) less the heat conduction brings into the row along the
+    // vertical field, in the rows at `heating.from` and above
+    const heating = (() => {
+        if (!own) return middle.map(y => corona.heating(y * u.length / Mm));
+        const T = theta.map(v => v * u.temperature), q = i => i < 0 || i + 1 >= ny ? 0 : -kappa * ((T[i] + T[i + 1]) / 2) ** 2.5 * (T[i + 1] - T[i]) / ((up[i] + up[i + 1]) / 2 * u.length);
+        const from = own.from ?? cfg.corona.base;
+        return T.map((t, j) => t < from ? 0 : Math.max(0, (rho[j] * u.n0) ** 2 * losses(t) + (q(j) - q(j - 1)) / (up[j] * u.length)));
+    })();
 
     const B0 = cfg.field / u.field, w = cfg.sheet * Mm / u.length, x0 = width / 2, tr = cfg.trigger, an = cfg.anomalous;
     const radiation = axis => ({ units: u, floor: Tch, heating: { profile: heating, axis } });

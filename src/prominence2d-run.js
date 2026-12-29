@@ -4,24 +4,28 @@ import { parseArgs } from 'node:util';
 import { mhdDevice } from './mhd-device.js';
 import { measure, prominence2d } from './prominence2d.js';
 import { writeReport } from './prominence2d-report.js';
+import { setup } from './setup.js';
 import { quickest, restore } from './state.js';
 
 // Stage 5f: a prominence formed in 2.5D by evaporation and condensation (prominence2d.js) on the GPU, `npm run prominence2d [--
-// config.json]`: the arcade relaxes under its background heating from −relax to 0, then the feet are heated too; every `every`
-// seconds up to `until` the measures of prominence2d.js and pictures of the temperature, the density and the flux function (square
+// config.json] [--published]`: a channel heated by the law from t = 0 (from −relax, with `relax` seconds to settle), or
+// the arcade of Xia et al. (2012), which relaxes under its background heating from −relax to 0 and is then heated at its feet too; every
+// `every` seconds up to `until` the measures of prominence2d.js and pictures of the temperature, the density and the flux function (square
 // blocks of cells, at most ~400 across), written as they come; the whole state every `save` outputs, so that `npm run prominence2d
 // -- --resume runs/<dir> [--until s] [--every s]` carries a run on. Writes runs/<start>-prominence2d/: config.json, history.json,
 // frames.bin (float32 per frame: log₁₀ T, log₁₀ n, A_z at the corners of the picture's grid), state.bin, then the page and the
 // video (prominence2d-report.js). A run whose state goes non-finite stops with where it did in failure.json
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' } } });
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' }, published: { type: 'boolean' } } });
+if (options.resume && options.published) throw new Error('a run carried on keeps the setup that it has: --published is for new ones');
 const resume = options.resume, file = resume ? join(resume, 'config.json') : positionals[0] ?? 'config.json';
-const config = JSON.parse(readFileSync(file, 'utf8')), cfg = config.prominence2d, until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
+const { config, cfg, law } = setup(file, 'prominence2d', options.published), until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');
 const dir = resume ?? join('runs', `${stamp}-prominence2d`);
 if (!resume) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'config.json'), JSON.stringify(config, null, 4)); }
 
-const { m, u } = prominence2d(cfg), [nx, ny] = m.n, [gx, gy] = m.g, relax = cfg.relax ?? 0;
+const { m, u, corona } = prominence2d(cfg, { law }), [nx, ny] = m.n, [gx, gy] = m.g, relax = cfg.relax ?? 0;
+if (corona?.raised > 0.01) console.log(`the largest Alfvén speed, ${cfg.alfven} km/s, adds gas to ${(100 * corona.raised).toFixed(0)}% of the cells from the start, so this is not the corona that the law of heating gives: raise \`alfven\`, or set it to null`);
 // the picture's grid: square blocks of b × b cells, b the smallest that divides both counts and leaves at most ~400 across
 let b = Math.max(1, Math.ceil(nx / 400));
 while (nx % b || ny % b) b++;

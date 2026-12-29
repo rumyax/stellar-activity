@@ -1,4 +1,5 @@
 import { chart, escape, format } from './charts.js';
+import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 
 // The page of a corona run (stage 2): the open flux and the tilt of the current sheet over the cycles; at the minima and maxima the
@@ -37,14 +38,15 @@ export const coronaReport = ({ config, history, snapshots, seconds }) => {
 
     const edge = latitude => Math.abs(latitude) > 89.9 ? 'none' : `${format(latitude)}°`; // a cap closed at the pole has no hole
     const rows = snapshots.map(s => [s.name, format(s.t / year), format(s.open / 1e22), `${format(s.tilt)}°`, `${format(100 * s.share)}%`, `${edge(s.north)}, ${edge(s.south)}`,
-        `${format(s.temperature.median / 1e6)}, ${format(s.temperature.hot / 1e6)}`]);
-    const table = `<div class="scroll"><table><thead><tr><th class="text">Snapshot</th><th>Year</th><th>Open flux, 10²² Mx</th><th>Tilt of the sheet</th><th>Open area</th><th>Polar holes reach, N and S</th><th>Loops, median and 95%, MK</th></tr></thead><tbody>${rows.map(r =>
+        `${format(s.temperature.median / 1e6)}, ${format(s.temperature.hot / 1e6)}`, `${format(s.heat / 1e27)}, ${format(s.light / 1e27)}`]);
+    const table = `<div class="scroll"><table><thead><tr><th class="text">Snapshot</th><th>Year</th><th>Open flux, 10²² Mx</th><th>Tilt of the sheet</th><th>Open area</th><th>Polar holes reach, N and S</th><th>Loops, median and 95%, MK</th><th>Their heat, and what of it they radiate above 0.3 MK, 10²⁷ erg s⁻¹</th></tr></thead><tbody>${rows.map(r =>
         `<tr>${r.map((v, i) => `<td${i ? '' : ' class="text"'}>${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
     const observed = `<table><thead><tr><th class="text">The observed Sun</th><th class="text">Value</th></tr></thead><tbody>${[
         ['Tilt of the current sheet (WSO, source surface at 2.5 R)', 'about 5–15° near the minima, 70–80° near the maxima'],
         ['Open flux from the interplanetary field', '4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 (Heinemann et al. 2024); PFSS models of observed magnetograms give about half of it (the open flux problem)'],
         ['Polar coronal holes at a minimum', 'reaching down to ~60° (the caps above 60° are 13% of the surface)'],
-        ['Temperatures of the corona', 'quiet Sun 1–1.5 MK, active regions 2–4 MK, their cores brighter in X-rays']
+        ['Temperatures of the corona', 'quiet Sun 1.1–1.6 MK, the cores of active regions 3–4 MK'],
+        ['Losses of the corona', 'the quiet Sun 3 × 10⁵ erg cm⁻² s⁻¹, active regions 10⁷ (Withbroe & Noyes 1977): 18 × 10²⁷ erg s⁻¹ for a wholly quiet Sun; of them radiated by plasma of 0.3–5 MK 6 × 10²⁷ at the minimum of 2010, 12–16 at the maximum of 2014 (Schonfeld et al. 2017, twice their hemisphere)']
     ].map(([a, b]) => `<tr><td class="text">${escape(a)}</td><td class="text">${escape(b)}</td></tr>`).join('')}</tbody></table>`;
 
     const views = snapshots.map(s => `<div class="panel"><h3>${escape(s.name)}, year ${format(s.t / year)}</h3>
@@ -57,7 +59,7 @@ export const coronaReport = ({ config, history, snapshots, seconds }) => {
         `<header><h1>The potential corona</h1><p>The field above the photosphere of stage 1 (the same config and seed), current-free out to a source surface at ${cfg.source} R where it turns radial (PFSS), on a grid of ${nr} × ${ns} × ${np} cells uniform in ln r, cos θ and φ; the source surface every ${cfg.every} days, the whole volume at the minima and maxima. ${records.length} coronae in ${format(seconds)} s.</p></header>`,
         figure('Open flux and the current sheet', 'The flux through the source surface, which the solar wind carries into the heliosphere, follows the axial dipole of the photosphere: largest near the minima, when the polar fields are strongest, and smallest at the reversals. The neutral line of the source surface, the base of the heliospheric current sheet, lies near the equator at the minima and swings to high latitudes at the maxima.',
             legend([['line s1', 'open flux'], ['zone', 'maximum']]) + open + legend([['line s3', 'axial dipole of the photosphere']]) + dipole + legend([['line s2', 'tilt of the current sheet']]) + tilt + table + observed),
-        figure('The corona at the minima and maxima', `Each panel: field lines from footpoints spread evenly over the photosphere out to the source surface, over the magnetogram of the disk (closed white; open orange from positive field and blue from negative); a synthetic image like the 193 Å band of AIA and one of soft X-rays out to 1.6 R, from ${cfg.hot.lines} loops whose temperature and density follow from the RTV scaling laws with a heating of ${cfg.hot.heating} (B̄/100 G)(L/100 Mm)⁻² erg cm⁻³ s⁻¹; the source surface (B_r, red positive and blue negative, the neutral line in black) and the photosphere with its open field tinted (orange positive, blue negative). The disks face longitude 0.`,
+        figure('The corona at the minima and maxima', `Each panel: field lines from footpoints spread evenly over the photosphere out to the source surface, over the magnetogram of the disk (closed white; open orange from positive field and blue from negative); a synthetic image like the 193 Å band of AIA and one of soft X-rays out to 1.6 R, from ${cfg.hot.lines} loops, each in the steady state that it has by ${described(config.heating, true)}, or, where it has none that lasts and evaporates, condenses and drains for ever, in the nearest to it on the way from heat spread evenly (${snapshots.map(s => `${format(100 * s.restless / s.temperature.loops)}%`).join(', ')} of the closed ones in turn); the source surface (B_r, red positive and blue negative, the neutral line in black) and the photosphere with its open field tinted (orange positive, blue negative). The disks face longitude 0.`,
             `<div class="panels wide">${views}</div>`)
     ].join('');
     return page('The potential corona', body);

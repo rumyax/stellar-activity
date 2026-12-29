@@ -5,6 +5,7 @@ import { chart, escape, format, logTicks } from './charts.js';
 import { encoder } from './encoder.js';
 import { demBins, goesClass } from './flare.js';
 import { write } from './font.js';
+import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
 
@@ -140,8 +141,7 @@ export const flareReport = ({ config, run, frames }) => {
     ];
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">Ruan et al. 2020</th><th class="text">Scaling laws, other models, observations</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-    const body = `<header><h1>The standard flare in 2.5D</h1><p>A vertical force-free current sheet of ${cfg.field} G over a chromosphere, in a corona that
-        conduction shapes, its reconnection set off by a blob of resistivity at ${cfg.trigger.height} Mm${reconnecting(cfg) ? `, with ${reconnecting(cfg)}` : ' and left to the grid after it'}; Spitzer conduction
+    const body = `<header><h1>The standard flare in 2.5D</h1><p>A vertical force-free current sheet of ${cfg.field} G over a chromosphere, in ${cfg.corona ? 'a corona that conduction shapes' : `the corona that a line of its field has by ${described(config.heating)}, or comes nearest to where it can have none`}, its reconnection set off by a blob of resistivity at ${cfg.trigger.height} Mm${reconnecting(cfg) ? `, with ${reconnecting(cfg)}` : ' and left to the grid after it'}; Spitzer conduction
         along the field, optically thin losses, gravity, in a box of ${cfg.width} × ${run.cells[1] > cfg.cells[1] ? cfg.reach : cfg.height} Mm${cfg.sides === 'wall' ? ' between walls' : ''} on ${run.cells.join(' × ')} cells (${cfg.columns ? `${(cfg.columns.cell * 1000).toFixed(0)} km wide at the sheet, wider away from it, and ${(cfg.height / cfg.cells[1] * 1000).toFixed(0)} km tall` : `${(cfg.width / run.cells[0] * 1000).toFixed(0)} km`}${run.cells[1] > cfg.cells[1] ? `, taller and taller above ${cfg.height} Mm` : ''}) for ${until.toFixed(0)} s,
         ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU. After Ruan, Xia &amp; Keppens (2020), without their electron beams${cfg.anomalous && !cfg.anomalous.thickness ? '' : ' and with another resistivity'}.</p></header>
         ${figure('Against others', 'The flare\'s numbers against the model of Ruan et al. (2020), the scaling laws of Yokoyama &amp; Shibata and observations', '', table)}

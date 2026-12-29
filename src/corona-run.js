@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Rsun } from './constants.js';
 import { corona, remap } from './corona.js';
@@ -7,6 +7,7 @@ import { coronaReport } from './corona-report.js';
 import { encoder } from './encoder.js';
 import { seeds, tracer } from './fieldlines.js';
 import { write } from './font.js';
+import { setup } from './setup.js';
 import { blit, synoptic } from './maps.js';
 import { photosphere } from './photosphere.js';
 import { png } from './png.js';
@@ -18,7 +19,7 @@ import { disk, magnetogram } from './render.js';
 // surface (the open flux, the tilt of the current sheet), and at the minima and maxima the whole volume, its field lines, the open
 // field and synthetic EUV and X-ray images. Writes runs/<start>-corona/: config.json, history.json, report.html, corona.mp4 (field
 // lines and the source surface over the cycles) and spin.mp4 (a turn of the star at the first maximum, field lines and EUV)
-const file = process.argv[2] ?? 'config.json', config = JSON.parse(readFileSync(file, 'utf8')), cfg = config.corona;
+const { config, cfg, law } = setup(process.argv[2] ?? 'config.json', 'corona');
 const sun = photosphere(config), { sphere, field, cycles, first, end } = sun, step = config.surface.step;
 const c = corona(cfg), br = new Float64Array(c.layer), top = new Float64Array(c.layer), rng = random(cfg.seed);
 
@@ -65,11 +66,12 @@ const snapshots = [];
 const snapshot = async (name, t, trace) => {
     const lines = fieldLines(trace), open = openField(trace, cfg.holes);
     const hot = seeds(br, c, cfg.hot.lines, cfg.hot.floor, rng).map(seed => ({ ...trace(seed.theta, seed.phi), flux: seed.flux }));
-    const glow = hotCorona(hot, { size, scale: near, inclination, ...cfg.hot }), [euv, xray] = glow.draw(0);
-    const temperatures = glow.temperatures.filter((_, n) => glow.closed[n]).sort((a, b) => a - b), median = temperatures[temperatures.length >> 1] ?? 0;
+    const glow = hotCorona(hot, { size, scale: near, inclination, law, ...cfg.hot }), [euv, xray] = glow.draw(0);
+    const temperatures = glow.temperatures.filter((T, n) => glow.closed[n] && T).sort((a, b) => a - b), median = temperatures[temperatures.length >> 1] ?? 0;
     const snap = {
         name, t, open: c.openFlux(top) * Rsun * Rsun, tilt: sheetTilt(top, c), share: open.share, north: open.north, south: open.south,
         temperature: { median, hot: temperatures[Math.floor(0.95 * temperatures.length)] ?? 0, loops: temperatures.length },
+        heat: glow.heat, light: glow.light, restless: glow.restless,
         lines: png(size, size, drawLines(lines, background(field, sphere.sample, 0), 0)).toString('base64'),
         euv, xray, // shaded at the end, on scales common to all snapshots
         source: png(2 * size, size, sourceMap(top, c, 2 * size, size)).toString('base64'),
@@ -136,6 +138,6 @@ for (const s of snapshots) {
 }
 
 const history = { records, first, end, cycleLength: cycles.length, maxima: Array.from({ length: config.surface.cycles.count + 1 }, (_, n) => cycles.maximum(n)) };
-writeFileSync(join(dir, 'history.json'), JSON.stringify(history));
+writeFileSync(join(dir, 'history.json'), JSON.stringify({ ...history, snapshots: snapshots.map(({ lines, euv, xray, source, holes, ...numbers }) => numbers) }));
 writeFileSync(join(dir, 'report.html'), coronaReport({ config, history, snapshots, seconds }));
 console.log(`\r${records.length} coronae over ${((end - first) / 365.25).toFixed(0)} years, ${snapshots.length} in full, in ${seconds.toFixed(0)} s → ${dir}`);

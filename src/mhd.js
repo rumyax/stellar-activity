@@ -653,6 +653,17 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         primitives();
     };
 
+    // another gas at rest in the field there is: ρ and p from arrays over the cells (those of the ghosts are not used)
+    const refill = (density, pressure) => {
+        each(...inner, c => {
+            rho[c] = density[c];
+            for (let q = 0; q < 3; q++) mom[q][c] = 0;
+            en[c] = eos.energy(density[c], pressure[c]) + 0.5 * (part[0][c] ** 2 + part[1][c] ** 2 + part[2][c] ** 2);
+        });
+        fill();
+        primitives();
+    };
+
     // optically thin radiation and heating over dt in each active cell, implicitly: e(T) − e₀ = dt (H − f n_e n_H Λ(T)) by Newton's
     // method kept within [floor, the temperature the heating alone would give]. radiation: { units, floor (K), heating, losses }:
     // heating { rate (erg cm⁻³ s⁻¹), scale (code lengths, 0 for none), axis }, H = rate e^(−x_axis / scale); or { profile, axis },
@@ -987,7 +998,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     return {
         n, h, g, N, s, at, active, widths, wide, middle, background, part, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, fall, weight, friction, radiation, conduction, heat, resistivity, ohm, eta, tally, open, share,
         diffuse, limit,
-        step, set, divergence, total, primitives, fill,
+        step, set, refill, divergence, total, primitives, fill,
         get time() { return time; },
         get etaMax() { return etaMax; }, // what bounds the next step
         resistivityAt, // η of every cell into `eta` for the state as it is (primitives up to date) at a time: { top (the largest), stiff (as etaMax) }

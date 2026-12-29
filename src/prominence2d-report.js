@@ -4,12 +4,14 @@ import { pathToFileURL } from 'node:url';
 import { chart, escape, format, logTicks } from './charts.js';
 import { encoder } from './encoder.js';
 import { write } from './font.js';
+import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
 
-// The page and the video of a run of the prominence in 2.5D (stage 5f): the temperature and the density with the field lines at a
-// few times; the prominence's mass, its extent and the dip of the field lines through it in time; the corona over the neutral
-// line; the numbers against Xia, Chen & Keppens (2012). `node src/prominence2d-report.js runs/<start>-prominence2d` draws them again
+// The page and the video of a run of the prominence in 2.5D (stage 5f): the temperature and the density with the field lines at a few
+// times; the prominence's mass, its extent and the dip of the field lines through it in time; the corona over the neutral line; the
+// numbers against Xia, Chen & Keppens (2012), or, for a channel heated by the law, against the Sun. `node src/prominence2d-report.js
+// runs/<start>-prominence2d` draws them again
 
 const dataUri = buffer => `data:image/png;base64,${buffer.toString('base64')}`;
 // ticks from 0 to max at 1, 2 or 5 times a power of ten, about five of them
@@ -23,18 +25,21 @@ const paint = (stops, f, image, p) => { const x = Math.min(Math.max(f, 0), 1) * 
 const scales = { T: [hot, [4, 6.4]], n: [viridis, [8, 11.5]] }; // log₁₀ T (K) and log₁₀ n (cm⁻³)
 const span = a => { let lo = Infinity, hi = -Infinity; for (const v of a) { lo = Math.min(lo, v); hi = Math.max(hi, v); } return hi - lo; }; // (arrays too long to spread)
 
+// how many times as wide as tall a cell of a run is, and the size of its picture with as many Mm to a pixel across as up, at `scale`
+// pixels or more a cell
+const wide = (cfg, { cells: [nx, ny] }) => cfg.width / nx / (cfg.height / ny);
+const size = ([px, py], ratio, scale) => [Math.round(px * scale * Math.max(1, ratio)), Math.round(py * scale * Math.max(1, 1 / ratio))];
+
 // a map of the whole picture's grid, `values` (log₁₀) from lo to hi in `stops`, with the field lines (contours of A_z every `step`)
-// in white, `scale` pixels a cell
-const map = (values, az, [px, py], stops, [lo, hi], step, scale = 1) => {
-    const w = px * scale, h = py * scale, image = Buffer.alloc(3 * w * h);
+// in white, of cells `ratio` times as wide as tall
+const map = (values, az, picture, stops, [lo, hi], step, ratio, scale = 1) => {
+    const [px, py] = picture, [w, h] = size(picture, ratio, scale), image = Buffer.alloc(3 * w * h);
     const A = (i, j) => 0.25 * (az[j * (px + 1) + i] + az[j * (px + 1) + i + 1] + az[(j + 1) * (px + 1) + i] + az[(j + 1) * (px + 1) + i + 1]);
-    for (let j = 0; j < py; j++) for (let i = 0; i < px; i++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = Math.floor((x + 0.5) * px / w), j = Math.floor((y + 0.5) * py / h), p = 3 * ((h - 1 - y) * w + x);
         const a = A(i, j), right = i + 1 < px ? A(i + 1, j) : a, up = j + 1 < py ? A(i, j + 1) : a, line = Math.floor(a / step) !== Math.floor(right / step) || Math.floor(a / step) !== Math.floor(up / step);
-        for (let b = 0; b < scale; b++) for (let c = 0; c < scale; c++) {
-            const p = 3 * ((h - 1 - (j * scale + b)) * w + i * scale + c);
-            paint(stops, (values[j * px + i] - lo) / (hi - lo), image, p);
-            if (line) for (let q = 0; q < 3; q++) image[p + q] += (255 - image[p + q]) * 0.5;
-        }
+        paint(stops, (values[j * px + i] - lo) / (hi - lo), image, p);
+        if (line) for (let q = 0; q < 3; q++) image[p + q] += (255 - image[p + q]) * 0.5;
     }
     return { image, w, h };
 };
@@ -49,7 +54,7 @@ export const prominenceReport = ({ config, run, frames }) => {
     const minutes = history.map(s => s.time / 60), first = minutes[0], last = minutes.at(-1);
     const nearest = t => history.reduce((best, s, k) => Math.abs(s.time / 60 - t) < Math.abs(history[best].time / 60 - t) ? k : best, 0);
     const xTicks = ticks(last, first);
-    const xAxis = { min: first, max: last, ticks: xTicks, format: v => String(v), label: 'time from the start of the heating at the feet, min' };
+    const xAxis = { min: first, max: last, ticks: xTicks, format: v => String(v), label: cfg.heating ? 'time from the start of the heating at the feet, min' : 'time, min' };
 
     // the onset: the first output with a prominence; the growth of its mass over its first ten minutes and after (a least-squares
     // line), g cm⁻¹ min⁻¹
@@ -66,8 +71,19 @@ export const prominenceReport = ({ config, run, frames }) => {
     const zero = history[nearest(0)], heated = history.filter(s => s.time > 0 && s.time <= 1800), hottest = heated.reduce((best, s) => !best || s.Tmax > best.Tmax ? s : best, null);
     const mature = history[nearest(xia.at)], end = history.at(-1);
     const onsetSpeed = onset ? Math.max(...history.filter(s => Math.abs(s.time - onset.time) <= 300).map(s => s.vmax)) : null;
+    // of a channel heated by the law: its prominence at its heaviest, and how long in all there was more than a tenth of that
+    const heaviest = history.reduce((best, s) => s.mass > best.mass ? s : best), lasted = history.reduce((sum, s, i) => sum + (i && Math.min(s.mass, history[i - 1].mass) > 0.1 * heaviest.mass ? s.time - history[i - 1].time : 0), 0) / 3600;
     const MK = v => `${(v / 1e6).toFixed(2)} MK`, cm3 = v => `${format(v, 2)} cm⁻³`, pair = (a, b, f) => a && b ? `${f(a)} / ${f(b)}` : '—';
-    const rows = [
+    const by = heaviest.base && heaviest.summit ? heaviest : null, sun = [
+        ['Corona at 20 Mm over the neutral line at the start', `${MK(zero.probe.T)}, ${cm3(zero.probe.n)}, β ${zero.probe.beta.toFixed(2)}, ${zero.probe.B.toFixed(1)} G`, 'the quiet Sun 1–1.5 MK, (1–5)·10⁸ cm⁻³'],
+        [`First condensation (denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm)`, onset ? `after ${(onset.time / 3600).toFixed(1)} h, at ${onset.densest[1].toFixed(0)} Mm` : 'none yet', ''],
+        ['The prominence at its heaviest: when, mass', onset ? `${(heaviest.time / 3600).toFixed(1)} h, ${format(heaviest.mass, 2)} g cm⁻¹` : '—', '10⁴–2·10⁵ g cm⁻¹ (10¹⁴–2·10¹⁵ g over 100 Mm, Labrosse et al. 2010); 3D models 10³ (Xia & Keppens 2016)'],
+        ['its body: bottom – top, width at mid-height', onset && heaviest.bottom !== null ? `${heaviest.touches ? 'the chromosphere' : `${heaviest.bottom.toFixed(0)} Mm`} – ${heaviest.top.toFixed(0)} Mm, ${heaviest.width.toFixed(1)} Mm` : '—', 'quiescent prominences 10–50 Mm high, a few Mm thick'],
+        ['its temperature, its densest 0.5 Mm inside its bottom / top', by ? `${(by.Tprom / 1e3).toFixed(1)} kK; ${pair(by.base, by.summit, s => cm3(s.n))}` : '—', '7–9 kK; 10¹⁰–10¹¹ cm⁻³ (Labrosse et al. 2010)'],
+        ['field and β there', by ? `${pair(by.base, by.summit, s => `${s.B.toFixed(1)} G`)}; ${pair(by.base, by.summit, s => s.beta.toFixed(2))}` : '—', '3–15 G in quiescent prominences (Mackay et al. 2010)'],
+        ['The field line through its middle, 3 Mm to either side', onset && heaviest.dip !== null ? `${heaviest.dip >= 0 ? 'dipped' : 'arched'}: ${Math.abs(heaviest.dip).toFixed(2)} Mm ${heaviest.dip >= 0 ? 'higher' : 'lower'} than in the prominence` : '—', ''],
+        ['How long, in all, there was more than a tenth of that mass', onset ? `${lasted.toFixed(1)} h${history.at(-1).mass > 0.1 * heaviest.mass ? ', and still at the end' : ''}` : '—', 'days to weeks, most of them in the dips of flux ropes'],
+    ], rows = !cfg.heating ? sun : [
         ['Relaxed corona at 20 Mm over the neutral line, t = 0', `${MK(zero.probe.T)}, ${cm3(zero.probe.n)}, β ${zero.probe.beta.toFixed(2)}`, `${MK(xia.relaxed.T)}, ${cm3(xia.relaxed.n)}, β ${xia.relaxed.beta}`],
         ['Fastest flow at t = 0', `${zero.vmax.toFixed(1)} km/s`, `${xia.relaxed.vmax} km/s`],
         ['Hottest corona once the feet are heated', hottest ? `${MK(hottest.Tmax)} at ${(hottest.time / 60).toFixed(0)} min` : '—', `${MK(xia.hottest.T)} at ~${xia.hottest.time} min`],
@@ -84,18 +100,20 @@ export const prominenceReport = ({ config, run, frames }) => {
         ['The field line through its middle, 3 Mm to either side', mature.dip !== null ? `${mature.dip >= 0 ? 'dipped' : 'arched'}: ${Math.abs(mature.dip).toFixed(2)} Mm ${mature.dip >= 0 ? 'higher' : 'lower'} than in the prominence` : '—', 'bent into dips by the mass'],
         ['Transition region over the neutral line', `${zero.tr?.toFixed(1) ?? '—'} Mm at t = 0, ${mature.tr?.toFixed(1) ?? '—'} Mm at ${(mature.time / 60).toFixed(0)} min`, `~${xia.tr} Mm`],
     ];
-    const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">Xia et al. (2012)</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="text">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">${cfg.heating ? 'Xia et al. (2012)' : 'The Sun'}</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="text">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
-    // the maps at five times: the start of the heating at the feet, halfway to the onset, the onset, three minutes on, and 143 min
-    const on = onset ? onset.time / 60 : last / 2, picks = [...new Set([0, on / 2, on, on + 3, Math.min(xia.at, last)].map(nearest))];
+    // the maps at five times: the start of the heating at the feet, halfway to the onset, the onset, three minutes on, and 143 min; or,
+    // of a channel, half an hour after the onset, at its heaviest, when half of that mass is gone, and at the end
+    const on = onset ? onset.time / 60 : last / 2, heavy = heaviest.time / 60, falling = history.find(s => s.time > heaviest.time && s.mass < 0.5 * heaviest.mass);
+    const picks = [...new Set((cfg.heating ? [0, on / 2, on, on + 3, Math.min(xia.at, last)] : onset ? [0, on + 30, (on + 30 + heavy) / 2, heavy, falling ? falling.time / 60 : (heavy + last) / 2, last] : [0, last / 2, last]).map(nearest))].sort((a, b) => a - b);
     const step = span(at(0, 2)) / 24;
-    const panels = q => picks.map(k => { const { image, w, h } = map(at(k, q), at(k, 2), picture, ...scales[q === 0 ? 'T' : 'n'], step); return `<div class="panel"><h3>t = ${(history[k].time / 60).toFixed(1)} min</h3><img class="map" alt="" src="${dataUri(png(w, h, image))}"></div>`; }).join('');
+    const panels = q => picks.map(k => { const { image, w, h } = map(at(k, q), at(k, 2), picture, ...scales[q === 0 ? 'T' : 'n'], step, wide(cfg, run)); return `<div class="panel"><h3>t = ${(history[k].time / 60).toFixed(1)} min</h3><img class="map" alt="" src="${dataUri(png(w, h, image))}"></div>`; }).join('');
 
     // the charts
     const massChart = chart({
         x: xAxis, y: { min: 0, max: Math.max(1, ...history.map(s => s.mass)) * 1.05, ticks: ticks(Math.max(1, ...history.map(s => s.mass)) * 1.05), format: v => format(v, 2), label: 'mass per cm along z, g cm⁻¹' },
         series: [{ name: 'prominence', slot: 1, points: history.map(s => [s.time / 60, s.mass]) },
-            ...(onset ? [{ name: `Xia et al.: ${xia.rates[1]} g cm⁻¹ min⁻¹`, slot: 'ref', points: [[onset.time / 60, onset.mass], [last, onset.mass + xia.rates[1] * (last - onset.time / 60)]] }] : [])],
+            ...(onset && cfg.heating ? [{ name: `Xia et al.: ${xia.rates[1]} g cm⁻¹ min⁻¹`, slot: 'ref', points: [[onset.time / 60, onset.mass], [last, onset.mass + xia.rates[1] * (last - onset.time / 60)]] }] : [])],
         hover: { columns: history.map(s => ({ x: s.time / 60, rows: [[null, `t = ${(s.time / 60).toFixed(1)} min`, ''], [1, format(s.mass, 3), 'g cm⁻¹'], [null, s.area.toFixed(2), 'area, Mm²']] })) },
         label: 'the prominence\'s mass in time',
     });
@@ -138,15 +156,16 @@ export const prominenceReport = ({ config, run, frames }) => {
     });
 
     const body = `<header><h1>A prominence in 2.5D</h1><p>A sheared arcade of ${cfg.field.strength} G (Low 1977, shear ${cfg.field.shear}) over a chromosphere of
-        ${(cfg.chromosphere.temperature / 1e3).toFixed(0)} kK in a corona heated as c₀B², relaxed for ${((cfg.relax ?? 0) / 60).toFixed(0)} min, then heated at the feet
-        (${cfg.heating.foot.rate} erg cm⁻³ s⁻¹), which evaporates the chromosphere until the tops of the loops condense; Spitzer conduction along the field with
-        TRAC, optically thin losses, gravity, 10:1 hydrogen and helium, on ${run.cells.join(' × ')} cells (${(cfg.width / run.cells[0] * 1000).toFixed(0)} km) to
-        ${(last).toFixed(0)} min, ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU. As Xia, Chen &amp; Keppens (2012) set it up.</p></header>
-        ${figure('Against Xia et al. (2012)', 'The numbers of the run against theirs, at their times after the heating at the feet starts', '', table)}
+        ${(cfg.chromosphere.temperature / 1e3).toFixed(0)} kK in ${cfg.heating ? `a corona heated as c₀B², relaxed for ${((cfg.relax ?? 0) / 60).toFixed(0)} min, then heated at the feet
+        (${cfg.heating.foot.rate} erg cm⁻³ s⁻¹), which evaporates the chromosphere until the tops of the loops condense` : `a corona heated by ${described(config.heating)}, each line starting from its steady state or, where it has
+        none that lasts, from the nearest to it${onset ? '; the tops of those without one condense by themselves' : ''}`}; Spitzer conduction along the field with
+        TRAC, optically thin losses, gravity, 10:1 hydrogen and helium, on ${run.cells.join(' × ')} cells (${[...new Set([cfg.width / run.cells[0], cfg.height / run.cells[1]].map(h => (h * 1000).toFixed(0)))].join(' × ')} km) to
+        ${(last).toFixed(0)} min, ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU.${cfg.heating ? ' As Xia, Chen &amp; Keppens (2012) set it up.' : ''}</p></header>
+        ${cfg.heating ? figure('Against Xia et al. (2012)', 'The numbers of the run against theirs, at their times after the heating at the feet starts', '', table) : figure('Against the Sun', 'The numbers of the run against what is observed', '', table)}
         ${figure('Temperature', 'log₁₀ T from 4 (black: 10 kK) to 6.4 (white: 2.5 MK), the field lines in the plane in white, the whole box', `<div class="panels">${panels(0)}</div>`)}
         ${figure('Density', 'log₁₀ n of hydrogen from 8 (dark blue) to 11.5 (yellow), cm⁻³', `<div class="panels">${panels(1)}</div>`)}
         <div class="pair">
-        ${figure('Mass', `The plasma denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm per cm along the neutral line; gray: the later rate of Xia et al. from the onset`, `${legend([['line s1', 'prominence'], ['line ref', 'Xia et al.']])}${massChart}`)}
+        ${figure('Mass', `The plasma denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm per cm along the neutral line${cfg.heating ? '; gray: the later rate of Xia et al. from the onset' : ''}`, `${legend([['line s1', 'prominence'], ...(cfg.heating ? [['line ref', 'Xia et al.']] : [])])}${massChart}`)}
         ${figure('Extent', 'The bottom and the top of the prominence\'s body (its dense cells joined together), and the top of the transition region over the neutral line (where 0.1 MK is first passed)', `${legend([['dot s1', 'top'], ['dot s2', 'bottom'], ['line s3', 'transition region']])}${extentChart}`)}
         ${figure('Temperatures', 'The hottest plasma, the corona 20 Mm over the neutral line, and the coolest plasma above 8 Mm, which drops as the loops condense', `${legend([['line s1', 'hottest'], ['line s2', 'at 20 Mm'], ['line s3', 'coolest above 8 Mm']])}${tempChart}`)}
         ${figure('Densities', 'The densest plasma above 8 Mm and the corona 20 Mm over the neutral line', `${legend([['line s1', 'densest above 8 Mm'], ['line s2', 'at 20 Mm']])}${densityChart}`)}
@@ -157,14 +176,14 @@ export const prominenceReport = ({ config, run, frames }) => {
 };
 
 // the video: the temperature and the density side by side with the field lines at every frame, labelled with the time
-export const writeVideo = async (dir, { run, frames }) => {
-    const { history, picture } = run, [px, py] = picture, per = 2 * px * py + (px + 1) * (py + 1), scale = px < 300 ? 2 : 1;
+export const writeVideo = async (dir, { config, run, frames }) => {
+    const { history, picture } = run, [px, py] = picture, per = 2 * px * py + (px + 1) * (py + 1), scale = px < 300 ? 2 : 1, ratio = wide(config.prominence2d, run), [mw, mh] = size(picture, ratio, scale);
     const step = span(frames.subarray(2 * px * py, per)) / 24, gap = 8;
-    const w0 = 2 * px * scale + gap, w = w0 + (w0 % 2), h = py * scale + (py * scale) % 2, video = encoder(join(dir, 'prominence2d.mp4'), w, h, 10), frame = Buffer.alloc(3 * w * h);
+    const w0 = 2 * mw + gap, w = w0 + (w0 % 2), h = mh + mh % 2, video = encoder(join(dir, 'prominence2d.mp4'), w, h, 10), frame = Buffer.alloc(3 * w * h);
     for (let k = 0; k < history.length; k++) {
         frame.fill(0);
         [0, 1].forEach(q => {
-            const { image, w: iw, h: ih } = map(frames.subarray(k * per + q * px * py, k * per + (q + 1) * px * py), frames.subarray(k * per + 2 * px * py, (k + 1) * per), picture, ...scales[q === 0 ? 'T' : 'n'], step, scale);
+            const { image, w: iw, h: ih } = map(frames.subarray(k * per + q * px * py, k * per + (q + 1) * px * py), frames.subarray(k * per + 2 * px * py, (k + 1) * per), picture, ...scales[q === 0 ? 'T' : 'n'], step, ratio, scale);
             for (let y = 0; y < ih; y++) image.copy(frame, 3 * (y * w + q * (iw + gap)), 3 * y * iw, 3 * (y + 1) * iw);
         });
         write(frame, w, `t = ${(history[k].time / 60).toFixed(1)} min`, 8, 8, 2);
@@ -177,7 +196,7 @@ export const writeReport = async dir => {
     const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')), run = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     const b = readFileSync(join(dir, 'frames.bin')), frames = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     writeFileSync(join(dir, 'report.html'), prominenceReport({ config, run, frames }));
-    await writeVideo(dir, { run, frames });
+    await writeVideo(dir, { config, run, frames });
 };
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await writeReport(process.argv[2]);

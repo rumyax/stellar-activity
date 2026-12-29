@@ -1,9 +1,12 @@
-import { Rsun, k as boltzmann } from './constants.js';
+import { Rsun } from './constants.js';
 import { blurrer } from './blur.js';
+import { upright } from './heating.js';
 import { diverging, grayLevel } from './maps.js';
+import { spread, steadyLine } from './steady.js';
+import { losses } from './thread.js';
 
 // Pictures of the corona (stage 2): field lines over the disk, the source-surface map with its neutral line, the map of the open
-// field, and synthetic EUV and X-ray images of loops whose temperature and density follow from the RTV scaling laws
+// field, and synthetic EUV and X-ray images of loops whose temperature and density follow from what the law of heating gives them
 
 // Projection of the star frame (axis z, longitude from x toward y) into a view like those of render.js: the axis leaning by
 // `inclination` from the line of sight, the star turned by `turn`, `scale` pixels per R. out = [px, py, depth toward the viewer,
@@ -157,39 +160,46 @@ export const openMap = ({ map, rows, columns }, field, { nTheta, nPhi }, width, 
     return image;
 };
 
-// Synthetic images of the hot corona. Each traced line stands for a flux tube of the flux of its seed; a closed one is a loop of
-// uniform pressure and temperature heated at E_H = heating (B̄ / 100 G)(L / 100 Mm)⁻² erg cm⁻³ s⁻¹ (the form Schrijver et al. 2004
-// found best), B̄ the mean field along it but no less than `quiet` G (the network, missing from the smooth transported field, heats
-// the quiet corona) and L its length, E_H at most `cap` (short loops of strong field would otherwise turn as dense as flares), so
-// the RTV scaling laws (Rosner, Tucker & Vaiana 1978) give its base pressure
-// p = (E_H l^5/6 / 9.8·10⁴)^6/7 and
-// T = 1400 (p l)^⅓, l = L/2; the density falls with height on the scale 50 Mm (T / MK). Open lines get 1 MK and a base density
-// `open` (cm⁻³), a few times below that of the quiet loops, so the coronal holes stay dark. The emission of a point is n² G(T) times
-// the tube's cross-section flux / |B|, G the response of a channel: one like the 193 Å band of AIA (Fe XII, a Gaussian in log T
-// around 1.6 MK) and one of soft X-rays (rising past 2.5 MK). The tubes are wider than a line, so the images are blurred by
-// `blur` pixels. Returns the temperature of each line and draw(turn) → two Float32Arrays of column emission (cm⁻⁵) on the image
-export const hotCorona = (lines, { size, scale, inclination, heating, cap, open, quiet, blur }) => {
-    const responses = [T => Math.exp(-((Math.log10(T) - 6.2) ** 2) / (2 * 0.15 ** 2)), T => 1 / (1 + (2.5e6 / T) ** 4)];
+// Synthetic images of the hot corona. Each traced line stands for a flux tube of the flux of its seed; a closed one is a loop heated by
+// the one law of heating (`law`, heating.js) and in its steady state (steady.js), or, where it has none that lasts, in the nearest to it:
+// such lines breathe and rain about it. Those shorter than 0.02 R stay in the chromosphere and the transition region. Open lines
+// get 1 MK and a base density `open` (cm⁻³) that falls with height on the scale of 50 Mm, a few times below that of the quiet loops,
+// so the coronal holes stay dark. The emission of a point is n² G(T) times the tube's cross-section flux / |B|, G the response of a
+// channel: one like the 193 Å band of AIA (Fe XII, a Gaussian in log T around 1.6 MK) and one of soft X-rays (rising past 2.5 MK).
+// The tubes are wider than a line, so the images are blurred by `blur` pixels. Returns draw(turn) → two Float32Arrays of column
+// emission (cm⁻⁵) on the image, the hottest temperature of each line, and the sums over the closed ones: their heat and what of it
+// they radiate above 0.3 MK (erg s⁻¹; the rest goes down into the transition regions), and how many of them have no steady state
+// that lasts
+export const hotCorona = (lines, { size, scale, inclination, law, open, blur }) => {
+    const responses = [T => Math.exp(-((Math.log10(T) - 6.2) ** 2) / (2 * 0.15 ** 2)), T => 1 / (1 + (2.5e6 / T) ** 4)], sums = { heat: 0, light: 0, restless: 0 };
     const loops = lines.map(line => {
-        const { points, flux } = line, count = points.length / 4;
-        let T = 1e6, n0 = open;
-        if (line.closed && line.length < 0.02) n0 = 0; // loops shorter than ~14 Mm stay in the chromosphere and the transition region
-        else if (line.closed) {
-            let mean = 0;
-            for (let n = 0; n < count; n++) mean += points[4 * n + 3] / count;
-            const L = line.length * Rsun, l = L / 2, E = Math.min(heating * (Math.max(mean, quiet) / 100) * (L / 1e10) ** -2, cap);
-            const p = (E * l ** (5 / 6) / 9.8e4) ** (6 / 7);
-            T = Math.min(Math.max(1400 * Math.cbrt(p * l), 5e5), 2e7);
-            n0 = p / (2 * boltzmann * T);
-        }
-        const H = 5e9 * T / 1e6, g = responses.map(G => G(T)), weights = new Float64Array(2 * count);
+        const points = Float64Array.from(line.points), count = points.length / 4, weights = new Float64Array(2 * count), tube = line.flux * Rsun * Rsun / (line.closed ? 2 : 1); // (Mx; a loop is drawn from both its feet: half of it to each)
+        const shine = (n, density, T, B = points[4 * n + 3]) => {
+            const emission = density * density * tube / Math.max(B, 0.1);
+            responses.forEach((G, q) => { weights[2 * n + q] = emission * G(T); });
+        }, high = n => (Math.hypot(points[4 * n], points[4 * n + 1], points[4 * n + 2]) - 1) * Rsun;
+        if (!line.closed) { for (let n = 0; n < count; n++) shine(n, open * Math.exp(-high(n) / 5e9), 1e6); return { points, weights, T: 1e6, closed: false }; }
+        if (line.length < 0.02) return { points, weights, T: 0, closed: true };
+        // the last step of the tracing ends under the photosphere: back to it along that step
+        const last = 4 * (count - 1), over = high(count - 2), part = over / (over - high(count - 1));
+        if (part > 0 && part < 1) for (let q = 0; q < 4; q++) points[last + q] = points[last - 4 + q] + part * (points[last + q] - points[last - 4 + q]);
+        const s = [0], B = [], z = [];
         for (let n = 0; n < count; n++) {
-            const r = Math.hypot(points[4 * n], points[4 * n + 1], points[4 * n + 2]), density = n0 * Math.exp(-(r - 1) * Rsun / H);
-            const emission = density * density * flux * Rsun * Rsun / Math.max(points[4 * n + 3], 0.1);
-            weights[2 * n] = emission * g[0];
-            weights[2 * n + 1] = emission * g[1];
+            if (n) s.push(s[n - 1] + Math.hypot(points[4 * n] - points[4 * n - 4], points[4 * n + 1] - points[4 * n - 3], points[4 * n + 2] - points[4 * n - 2]) * Rsun);
+            B.push(points[4 * n + 3]);
+            z.push(Math.max(high(n), 0));
         }
-        return { points, weights, T, closed: line.closed };
+        const through = [[0, 1], [count - 1, count - 2]].map(([a, b]) => B[a] * Math.min(1, Math.abs(high(b) - high(a)) / Math.abs(s[b] - s[a]))); // |B_r| at the feet, by the way the line goes
+        const stands = upright(s[count - 1], [B[0], B[count - 1]], through), { s: at, arrays: [slanting, height] } = spread(s, [B, z], 120), field = slanting.map((b, q) => stands(at[q], b)), { T, n: density, steady } = steadyLine({ s: at, B: field, z: height, H: law.along(at, field) });
+        for (let n = 0, q = 0; n < count; n++) {
+            while (q < at.length - 2 && at[q + 1] < s[n]) q++;
+            const f = (s[n] - at[q]) / (at[q + 1] - at[q]);
+            shine(n, density[q] + f * (density[q + 1] - density[q]), T[q] + f * (T[q + 1] - T[q]), stands(s[n], B[n]));
+        }
+        for (let q = 1; q < at.length; q++) sums.light += tube * (at[q] - at[q - 1]) / 2 * (density[q] ** 2 * losses(T[q]) / field[q] + density[q - 1] ** 2 * losses(T[q - 1]) / field[q - 1]);
+        sums.heat += tube * (law.power(field[0]) + law.power(field.at(-1)));
+        if (!steady) sums.restless++;
+        return { points, weights, T: Math.max(...T), closed: true };
     });
     const project = projector({ size, scale, inclination }), layer = canvas(size, 2, Float64Array), area = (Rsun / scale) ** 2, smooth = blurrer(size);
     const a = new Float64Array(4), b = new Float64Array(4), values = new Float64Array(2);
@@ -214,7 +224,7 @@ export const hotCorona = (lines, { size, scale, inclination, heating, cap, open,
         raw.forEach((image, c) => { smooth(image, image, blur); out[c].set(image); });
         return out;
     };
-    return { draw, temperatures: loops.map(l => l.T), closed: loops.map(l => l.closed) };
+    return { draw, temperatures: loops.map(l => l.T), closed: loops.map(l => l.closed), ...sums };
 };
 
 // a column emission image into RGB in a log scale from top/10^decades to top, through a palette of stops

@@ -1,11 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { axis } from './axis.js';
 import { births } from './births.js';
 import { G, Msun, Rsun, day, k, mp, year } from './constants.js';
 import { corona } from './corona.js';
+import { walker } from './feet.js';
 import { dips } from './filaments.js';
 import { friction } from './friction.js';
+import { heating, upright } from './heating.js';
 import { ropeFinder } from './ropes.js';
+import { setup } from './setup.js';
 import { add, condensing, shearing } from './shear.js';
+import { spread, steadyLine } from './steady.js';
 import { surface } from './surface.js';
 import { hydrostatic, thread } from './thread.js';
 import { ideal } from './eos.js';
@@ -424,6 +429,104 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         `${(Math.max(...slab) / 1e12).toFixed(2)} at most; isothermal shocks give ${(2 * front * 16 / 5e5).toFixed(1)} cells of ${(times / 10).toFixed(2)}·10¹²`);
 }
 
+// The one law of heating (heating.js) and what hangs on it. All that comes up the feet of a closed line must stay in it, whatever its
+// field does on the way, and along an open one what is left of it at a height; so it must on lines that come down at a slant and are made
+// `upright`; the steady state of a line (steady.js) must be the one that the hydrodynamics of stage 4 settles to within hours: an even
+// loop, an arch that widens twice to its top, heated by the law, one between feet of 50 and 20 G, along which the plasma flows, and one
+// whose feet lean; and where it finds none, in a longer arch that widens three times, the plasma must not come to rest but go round by
+// evaporation and condensation; on the loops of active regions measured by Xie
+// et al. (2017) it is to be compared with what they are; the ways to the feet through a box (feet.js) must have the lengths of the
+// lines of a potential arcade, in a plane and across a 3D box of unequal cells; what the law (atmosphere.js) leaves in all the cells
+// of an arcade must be what comes up through its base; the corona that it gives a sheared arcade must be alike on both sides of it and
+// stay where it is put, and that of the eruption, on coarse cells, whole and alike turned by half a turn about the vertical
+{
+    console.log('The one law of heating:');
+    const law = heating({ perFlux: 8e4, network: 3, within: 20, open: 490 }), Mm = 1e8, g0 = G * Msun / Rsun ** 2;
+    const arch = (L, B, top = L / Math.PI) => spread(Array.from({ length: 2001 }, (_, i) => i / 2000 * L * Mm), [B, x => top * Mm * Math.sin(Math.PI * x)].map(f => Array.from({ length: 2001 }, (_, i) => f(i / 2000))), 400);
+    const kept = ({ s, arrays: [B] }) => { const H = law.along(s, B), L = s.at(-1); let sum = 0; for (let i = 1; i < s.length; i++) sum += (s[i] - s[i - 1]) / 2 * (H[i] / B[i] + H[i - 1] / B[i - 1]); return sum / (law.power(B[0]) + law.power(B.at(-1))) - 1; };
+    const widening = by => x => 50 / (1 + (by - 1) * Math.sin(Math.PI * x)), leaning = x => 50 - 30 * x;
+    // lines that come down at a slant, |B_r| at their feet these shares of |B|, made upright: their feet, and what is left in them
+    const leant = (L, B, shares) => { const { s, arrays: [, z] } = arch(L, () => B), stands = upright(L * Mm, [B, B], shares.map(v => v * B)); return { s, arrays: [s.map(x => stands(x, B)), z] }; };
+    const lifted = [[20, 4, [0.3, 0.02]], [60, 4, [0.25, 0.25]], [300, 10, [0.005, 1]]].map(([L, B, shares]) => { const line = leant(L, B, shares), [first, last] = [line.arrays[0][0], line.arrays[0].at(-1)]; return [Math.max(Math.abs(first / B / shares[0] - 1), Math.abs(last / B / shares[1] - 1)), Math.abs(kept(line))]; });
+    let open = 0;
+    for (let q = 0; q < 1000; q++) open += law.rate(5, (q + 0.5) * Mm, 5, Infinity, 0) * Mm / (5 * law.power(5));
+    console.log(`  the heat left along a line over what came up its feet, less 1: ${[kept(arch(60, () => 100)), kept(arch(150, widening(5))), kept(arch(700, leaning))].map(v => v.toExponential(1)).join(', ')}; an open line keeps ${open.toFixed(4)} of it in 1000 Mm, by its scale ${(1 - Math.exp(-1000 / 490)).toFixed(4)}; lines that come down at a slant have |B_r| at their feet within ${Math.max(...lifted.map(v => v[0])).toExponential(1)} and keep all but ${Math.max(...lifted.map(v => v[1])).toExponential(1)} of what comes up there`);
+
+    const settled = (line, H, hours) => { // the same line by thread.js, on cells of 250 km, from its steady state with a fifth of the gas taken out
+        const { s, arrays: [B, z] } = line, L = s.at(-1), depth = 5e8, state = steadyLine({ s, B, z, H }), read = (a, x) => { let lo = 0, hi = s.length - 1; while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid] > x) hi = mid; else lo = mid; } return a[lo] + (a[hi] - a[lo]) * (x - s[lo]) / (s[hi] - s[lo]); };
+        const n = Math.round((L + 2 * depth) / 2.5e7), ds = (L + 2 * depth) / n, at = Float64Array.from({ length: n }, (_, i) => (i + 0.5) * ds - depth), inside = x => Math.min(Math.max(x, 0), L), height = x => x < 0 ? x : x > L ? L - x : read(z, x);
+        const geo = { ds, area: Float64Array.from({ length: n + 1 }, (_, i) => B[0] / read(B, inside(i * ds - depth))), gravity: at.map(x => -g0 / (1 + height(x) / Rsun) ** 2 * (height(x + ds / 2) - height(x - ds / 2)) / ds), heating: at.map(x => read(H, inside(x))) };
+        const T = at.map(x => x < 0 || x > L ? 2e4 : read(state.T, x)), middle = n >> 1, t = thread(geo);
+        t.set(hydrostatic(geo, T, 0.8 * read(state.p, L / 2), middle), T);
+        let coldest = Infinity, hottest = 0; // in the middle, in the second half of the time
+        while (t.time < hours * 3600) { t.step(hours * 3600 - t.time); if (t.time > hours * 1800) { coldest = Math.min(coldest, t.T[middle]); hottest = Math.max(hottest, t.T[middle]); } }
+        t.primitives();
+        if (!state.steady) return `none, and the middle goes between ${(coldest / 1e6).toFixed(2)} and ${(hottest / 1e6).toFixed(2)} MK`;
+        const top = t.T.reduce((b, v, i) => v > t.T[b] ? i : b, 0), mid = s.length >> 1;
+        return `${(Math.max(...state.T) / 1e6).toFixed(2)} MK and ${(state.n[mid] / 1e8).toFixed(2)}·10⁸ cm⁻³ in the middle against ${(t.T[top] / 1e6).toFixed(2)} and ${(t.rho[middle] / mp / 1e8).toFixed(2)}` + (state.mach > 1e-3 ? `, the flow there ${(state.flow * B[mid] / (state.n[mid] * mp) / 1e5).toFixed(1)} km/s against ${(t.velocity[middle] / 1e5).toFixed(1)}` : '');
+    };
+    const even = arch(100, () => 100), wide = arch(60, widening(2)), wider = arch(100, widening(3)), slanted = arch(150, leaning), lawful = line => law.along(line.s, line.arrays[0]);
+    console.log(`  the steady state of a line against its hydrodynamics: 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ ${settled(even, even.s.map(() => 1e-3), 2)}; by the law 60 Mm widening twice ${settled(wide, lawful(wide), 4)}; 150 Mm between 50 and 20 G ${settled(slanted, lawful(slanted), 4)}; 60 Mm of 4 G with |B_r| a quarter of it at both feet ${settled(...(line => [line, lawful(line)])(leant(60, 4, [0.25, 0.25])), 4)}; 100 Mm widening three times ${settled(wider, lawful(wider), 8)}`);
+
+    // the field falls from their feet e-fold in 7% of their length, as the figures there have it (4–9%)
+    const middle = values => { const v = [...values].sort((a, b) => a - b); return [0.16, 0.5, 0.84].map(q => v[Math.round(q * (v.length - 1))].toFixed(2)).join('/'); }, observed = JSON.parse(readFileSync('data/loops/xie2017.json')).loops;
+    const against = [0.5, 1, 2].map(times => {
+        const other = heating({ perFlux: 8e4 * times, network: 3, within: 20, open: 490 }), states = observed.map(([, L, h, east, top, west]) => {
+            const { s } = spread([0, L * Mm], []), fall = 0.07 * L * Mm, B = s.map(x => top + (east - top) * Math.exp(-x / fall) + (west - top) * Math.exp(-(L * Mm - x) / fall)), line = { s, B, z: s.map(x => h * Mm * Math.sin(Math.PI * x / L / Mm)), H: other.along(s, B) }, state = steadyLine(line, { swell: Infinity, sag: 1 });
+            return [state.T[s.length >> 1] / 1e6, state.n[s.length >> 1], state.steady, steadyLine(line).steady];
+        });
+        return `${times}c: T ${middle(states.map(([T], q) => T / observed[q][6]))}, n ${middle(states.map(([, n], q) => n / 10 ** observed[q][7]))} of the measured (16/50/84%), ${states.filter(v => v[2]).length} in balance, ${states.filter(v => v[3]).length} of them to last`;
+    });
+    console.log(`  the law on ${observed.length} warm loops of active regions against their measured tops; with a constant of ${against.join('; ')}`);
+
+    // a potential arcade B = B₀ (cos kx, 0, −sin kx) e^{−kz}: a line keeps cos(kx) e^{−kz} = C, so that from its foot at z₀ on one side of the
+    // middle to that on the other it is ∫ dx / cos kx = (2/k) artanh(sin kX) long, cos kX = C e^{kz₀}
+    const wave = Math.PI, base = 0.05, longest = (x, z) => { const X = Math.acos(Math.min(1, Math.cos(wave * x) * Math.exp(-wave * (z - base)))); return 2 / wave * Math.atanh(Math.sin(X)); };
+    const plane = mhd({ cells: [64, 48], extent: [1, 0.75], eos: ideal(), boundary: ['outflow', 'outflow', 'periodic'] }), rows = axis({ high: 0.75, zones: [{ to: 0.1, cell: 0.015 }] }), box = mhd({ cells: [32, 12, rows.length], widths: [undefined, undefined, rows], extent: [1, 0.4, 0.75], eos: ideal(), boundary: ['outflow', 'outflow', 'outflow'] });
+    plane.set(() => ({ rho: 1, p: 1 }), (x, y) => [0, 0, Math.cos(wave * (x - 0.5)) * Math.exp(-wave * y) / wave]);
+    box.set(() => ({ rho: 1, p: 1 }), (x, y, z) => [0, -Math.cos(wave * (x - 0.5)) * Math.exp(-wave * z) / wave, 0]);
+    const lengths = [[plane, 1], [box, 2]].map(([m, up]) => {
+        const [along, against] = walker(m, { up, base }).feet();
+        let worst = 0, count = 0, lost = 0;
+        for (let q = 0; q < m.n[2]; q++) for (let j = 0; j < m.n[1]; j++) for (let i = 0; i < m.n[0]; i++) {
+            const at = [m.g[0] + i, m.g[1] + j, m.g[2] + q], c = m.at(...at), x = m.middle[0][at[0]] - 0.5, z = m.middle[up][at[up]], exact = longest(x, z), X = Math.acos(Math.min(1, Math.cos(wave * x) * Math.exp(-wave * (z - base)))) / wave;
+            if (z <= base || X > 0.45) continue;
+            count++;
+            if (along.way[c] + against.way[c] < Infinity) worst = Math.max(worst, Math.abs((along.way[c] + against.way[c]) / exact - 1)); else lost++;
+        }
+        return `${m.n.filter(v => v > 1).join('×')}: within ${(100 * worst).toFixed(2)}% on ${count} cells, ${lost} lost`;
+    });
+    console.log(`  the lengths of the lines of an arcade by the ways to their feet from every cell, ${lengths.join('; ')}`);
+
+    const { atmosphere } = await import('./atmosphere.js'), eu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), kx = Math.PI / 10, foot = 0.25, whole = mhd({ cells: [48, 72], extent: [10, 15], eos: ideal({ T0: eu.temperature }), boundary: ['linetied', 'linetied', 'periodic'] });
+    whole.set(() => ({ rho: 1, p: 1 }), (x, y) => [0, 0, 50 / eu.field / kx * Math.sin(kx * x) * Math.exp(-kx * y)]);
+    const { heating: map } = atmosphere(whole, eu, law, { up: 1, base: foot * eu.length, chromosphere: 1e4, conduction: 1e-6 });
+    let left = 0, came = 0;
+    for (let j = 0; j < 72; j++) for (let i = 0; i < 48; i++) left += Math.min(1, Math.max(0, ((j + 1) * 15 / 72 - foot) * 72 / 15)) * map[whole.at(whole.g[0] + i, whole.g[1] + j, 0)] * (10 / 48) * (15 / 72) * eu.length ** 2;
+    for (let i = 0; i < 1000; i++) came += law.power(50 * Math.exp(-kx * foot)) * 50 * Math.exp(-kx * foot) * Math.abs(Math.cos(kx * (i + 0.5) / 100)) / 100 * eu.length;
+    console.log(`  the heat left in the cells of an arcade of 50 G, 100 Mm wide, over what comes up through its base: ${(left / came).toFixed(4)}`);
+
+    const { prominence2d } = await import('./prominence2d.js'), { cfg } = setup('config.json', 'prominence2d', true), { m, u, corona: made } = prominence2d({ ...cfg, heating: null, relax: 0, cells: [72, 48] }, { law });
+    let uneven = 0;
+    for (let j = 0; j < 48; j++) for (let i = 0; i < 36; i++) { const [a, b] = [i, 71 - i].map(q => m.rho[m.at(m.g[0] + q, m.g[1] + j, 0)]); uneven = Math.max(uneven, Math.abs(a / b - 1)); }
+    const over = () => { const c = m.at(m.g[0] + 36, m.g[1] + 24, 0); return [m.eos.temperature(m.rho[c], m.pr[c]) / 1e6, m.rho[c] * u.n0]; }, before = over();
+    while (m.time < 600 / u.time - 1e-12) m.step(600 / u.time - m.time);
+    let fastest = 0;
+    for (let j = 6; j < 48; j++) for (let i = 0; i < 72; i++) { const c = m.at(m.g[0] + i, m.g[1] + j, 0); fastest = Math.max(fastest, Math.hypot(...m.vel.map(v => v[c])) * u.velocity / 1e5); }
+    const after = over();
+    console.log(`  the arcade of Xia et al. (2012) in the corona of the law, on 72×48 cells, ${made.lines} lines, its two sides alike within ${uneven.toExponential(1)}: 20 Mm over the neutral line ${before[0].toFixed(3)} MK and ${(before[1] / 1e8).toFixed(2)}·10⁸ cm⁻³, after 10 minutes ${after[0].toFixed(3)} and ${(after[1] / 1e8).toFixed(2)}; the corona moves by ${fastest.toFixed(1)} km/s at most`);
+
+    const { eruption } = await import('./eruption.js'), { cfg: ecfg } = setup('config.json', 'eruption'), e = eruption({ ...ecfg, cells: { ...ecfg.cells, rope: 12, low: 2, growth: 0.3 } }, { law }), [nx, ny, nz] = e.m.n, unlike = [];
+    let broken = 0;
+    for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const [c, o] = [[i, j], [nx - 1 - i, ny - 1 - j]].map(([a, b]) => e.m.at(e.m.g[0] + a, e.m.g[1] + b, e.m.g[2] + k)), heated = e.m.radiation.heating.map[c];
+        if (!(e.m.pr[c] > 0 && e.m.rho[c] > 0 && heated > 0)) broken++;
+        unlike.push(Math.abs(e.m.pr[c] / e.m.pr[o] - 1));
+    }
+    unlike.sort((a, b) => a - b);
+    console.log(`  the eruption's corona by the law on ${nx}×${ny}×${nz} cells, ${e.corona.lines} lines: ${broken} cells without heat or gas; turned by half a turn its pressure is alike within ${unlike[Math.floor(0.9 * unlike.length)].toExponential(1)} in nine tenths of them, ${unlike[Math.floor(0.99 * unlike.length)].toExponential(1)} in all but a hundredth`);
+}
+
 // The MHD core (stage 5) on the standard tests: the shock tube of Brio & Wu (1988); circularly polarized Alfvén waves across the
 // grid at 30° and along (1, 1, 1) in 3D, which must come back after a period with an error falling as h²; the field loop of
 // Gardiner & Stone (2005) carried twice across the box; the Orszag–Tang vortex, conserving mass, momentum and energy and keeping
@@ -687,9 +790,10 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 }
 
 // the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against
-// steps four times shorter; and the flare's starting atmosphere as a column of 512 cells, which must hold with TRAC and the heating
-// of the corona alone (a heating that balanced the transition region's rows too boiled it off within ~100 s). And as the flare has
-// it, going on above its equal cells in widening ones, the atmosphere must stand still under gravity alone
+// steps four times shorter; and the flare's starting atmosphere as a column of 512 cells, that of Ruan et al. and that of the law,
+// which must hold with TRAC and the heating of the corona alone (a heating that balanced the transition region's rows too boiled it off
+// within ~100 s). And as the flare has it, going on above its equal cells in widening ones, the atmosphere of Ruan et al. must stand
+// still under gravity alone
 {
     const cu = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), ceos = ideal({ T0: cu.temperature });
     const layer = () => {
@@ -705,26 +809,28 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     for (let i = 0; i < 400; i++) apart = Math.max(apart, Math.abs(Math.log10(aware.value(aware.pr, i) / aware.value(aware.rho, i) / (short.value(short.pr, i) / short.value(short.rho, i)))));
 
     const { flare } = await import('./flare.js');
-    const fcfg = JSON.parse((await import('node:fs')).readFileSync('config.json', 'utf8')).flare;
-    const atmosphere = flare({ ...fcfg, reach: 0, cells: [4, 512] }, { relax: false }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
-    const column = mhd({ cells: [ny], extent: [fy * 1e8 / atmosphere.u.length], eos: atmosphere.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * atmosphere.u.length / atmosphere.u.velocity ** 2, 0, 0],
-        radiation: { units: atmosphere.u, floor: fcfg.chromosphere.temperature, heating: { profile: atmosphere.heating, axis: 0 } },
-        conduction: { units: atmosphere.u, coefficient: fcfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
-    column.set(x => { const j = Math.min(ny - 1, Math.floor(x / (fy * 1e8 / atmosphere.u.length / ny))); return { rho: atmosphere.density[j] / atmosphere.u.n0, p: atmosphere.density[j] / atmosphere.u.n0 * atmosphere.temperature[j] / atmosphere.u.temperature, bx: B }; });
-    const Tat = (m, y) => m.eos.temperature(m.value(m.rho, Math.floor(y / fy * ny)), m.value(m.pr, Math.floor(y / fy * ny)));
-    const before = [3, 5, 10].map(y => Tat(column, y));
-    while (column.time < 100 / atmosphere.u.time - 1e-12) column.step(100 / atmosphere.u.time - column.time);
-    const drift = Math.max(...[3, 5, 10].map((y, q) => Math.abs(Tat(column, y) / before[q] - 1)));
-    let tc = 0;
-    for (let j = 0; j < ny; j++) tc = Math.max(tc, column.value(column.cutoff, j));
-    const high = flare({ ...fcfg, cells: [4, 256], reach: 200, growth: 0.03 }, { relax: false }), hm = high.m, up = Array.from(hm.wide[1].subarray(hm.g[1], hm.g[1] + hm.n[1]));
+    const stands = paper => {
+        const { cfg: fcfg, law } = setup('config.json', 'flare', paper), atmosphere = flare({ ...fcfg, reach: 0, cells: [4, 512] }, { relax: false, law }), fy = fcfg.height, ny = 512, B = fcfg.field / atmosphere.u.field;
+        const column = mhd({ cells: [ny], extent: [fy * 1e8 / atmosphere.u.length], eos: atmosphere.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * atmosphere.u.length / atmosphere.u.velocity ** 2, 0, 0],
+            radiation: { units: atmosphere.u, floor: fcfg.chromosphere.temperature, heating: { profile: atmosphere.heating, axis: 0 } },
+            conduction: { units: atmosphere.u, coefficient: fcfg.conduction.coefficient, stages: 128, saturation: true, trac: true } });
+        column.set(x => { const j = Math.min(ny - 1, Math.floor(x / (fy * 1e8 / atmosphere.u.length / ny))); return { rho: atmosphere.density[j] / atmosphere.u.n0, p: atmosphere.density[j] / atmosphere.u.n0 * atmosphere.temperature[j] / atmosphere.u.temperature, bx: B }; });
+        const Tat = (m, y) => m.eos.temperature(m.value(m.rho, Math.floor(y / fy * ny)), m.value(m.pr, Math.floor(y / fy * ny)));
+        const before = [3, 5, 10].map(y => Tat(column, y));
+        while (column.time < 100 / atmosphere.u.time - 1e-12) column.step(100 / atmosphere.u.time - column.time);
+        const drift = Math.max(...[3, 5, 10].map((y, q) => Math.abs(Tat(column, y) / before[q] - 1)));
+        let tc = 0;
+        for (let j = 0; j < ny; j++) tc = Math.max(tc, column.value(column.cutoff, j));
+        return `${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK`;
+    };
+    const { cfg: fcfg } = setup('config.json', 'flare', true), high = flare({ ...fcfg, cells: [4, 256], reach: 200, growth: 0.03 }, { relax: false }), hm = high.m, up = Array.from(hm.wide[1].subarray(hm.g[1], hm.g[1] + hm.n[1]));
     const tall = mhd({ cells: [up.length], widths: [up], eos: high.eos, boundary: [['linetied', 'open']], gravity: [-fcfg.gravity * high.u.length / high.u.velocity ** 2, 0, 0] });
     tall.set(x => { let row = 0; while (row + 1 < up.length && x > tall.middle[0][tall.g[0] + row] + 0.4 * up[row]) row++; return { rho: high.density[row] / high.u.n0, p: high.density[row] / high.u.n0 * high.temperature[row] / high.u.temperature }; });
     while (tall.time < 100 / high.u.time - 1e-12) tall.step(100 / high.u.time - tall.time);
     let moving = 0;
     for (let j = 0; j < up.length; j++) moving = Math.max(moving, Math.abs(tall.value(tall.vel[0], j)) * high.u.velocity / 1e5);
     console.log(`  saturated conduction into a cold layer: steps aware of saturation within ${apart.toExponential(1)} dex of steps four times shorter (${steps} steps); ` +
-        `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${(drift * 100).toFixed(1)}% at most, T_c ${(tc * atmosphere.u.temperature / 1e6).toFixed(2)} MK; on 256 equal rows and ${up.length - 256} widening ones above, up to 200 Mm, under gravity alone: |v| ≤ ${moving.toExponential(1)} km/s`);
+        `the flare's atmosphere as a column of 512 cells with TRAC, after 100 s: the temperature at 3, 5 and 10 Mm moved by ${stands(true)} in the corona of Ruan et al., by ${stands(false)} in that of the law; on 256 equal rows and ${up.length - 256} widening ones above, up to 200 Mm, under gravity alone: |v| ≤ ${moving.toExponential(1)} km/s`);
 }
 
 // the radiation of the prominence in 2.5D (stage 5f): 10:1 hydrogen and helium, a share of the losses and heating maps. A uniform

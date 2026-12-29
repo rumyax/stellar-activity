@@ -1,22 +1,25 @@
+import { atmosphere, raised } from './atmosphere.js';
 import { mp } from './constants.js';
 import { ideal } from './eos.js';
 import { mhd } from './mhd.js';
 import { units } from './units.js';
 
-// A prominence formed in 2.5D by evaporation and condensation (stage 5f), set up as Xia, Chen & Keppens (2012) set theirs up: a
-// sheared arcade over a photospheric neutral line, the nonlinear force-free field of Low (1977),
+// A prominence formed in 2.5D by evaporation and condensation (stage 5f): a sheared arcade over a photospheric neutral line, the
+// nonlinear force-free field of Low (1977),
 //   B_x = 2B₀(ky + c)/f, B_y = −2B₀kx/f, B_z = 2B₀a/f, f = a² + k²x² + (ky + c)², a = 2μ/(1 + μ²), c = (1 − μ²)/(1 + μ²),
 // whose field lines in the plane are arcs of circles about a point c/k under the photosphere (A_z = (B₀/k) ln f), its shear μ
-// largest over the neutral line and falling off with height; rooted in an isothermal chromosphere under a corona whose
-// temperature a constant conductive flux shapes, T = (3.5 F_c (y − y_tr)/κ₀ + T_ch^{7/2})^{2/7}, in hydrostatic balance with
-// 10:1 hydrogen and helium. Heated by c₀B² (a coronal heating ∝ B², after Mandrini, Démoulin & Klimchuk 2000) and, over the
-// neutral line below 6 Mm, where the horizontal field cuts the transition region off from the corona's heat, by a share
-// w = ½ cos(πB_y/2B₀) (1 − tanh((y − y_h)/y_d)) of its own losses (here the losses left are 1 − w of themselves); relaxed under
-// that for `relax` seconds; then, from t = 0, heated at the feet as well, C₁ (B_y/B₀)² up to y_c and C₁ (B_y/B₀)² e^{−(y−y_c)²/λ}
-// above, which evaporates the chromosphere into the loops until their tops condense. The heating maps are fixed by the starting
-// field. Unlike Xia et al.: gravity uniform instead of falling off as 1/r², the losses of Klimchuk, Patsourakos & Cargill (2008)
-// instead of Colgan et al. (2008), TRAC along the field lines, the whole arcade instead of its half with a mirror, and λ = 30 Mm²
-// (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a, which reach 10 Mm, show).
+// largest over the neutral line and falling off with height, rooted in an isothermal chromosphere, with TRAC along the field lines.
+// Either every line is heated by the one law of the chain (heating.js) and starts from its steady state under it or, where it has none
+// that lasts, from the nearest to it (atmosphere.js): in an arcade as wide as a filament channel the long lines have none, and their
+// tops condense by themselves. Or as Xia, Chen & Keppens (2012) set theirs up (config.json `published`): under a corona whose
+// temperature a constant conductive flux shapes, T = (3.5 F_c (y − y_tr)/κ₀ + T_ch^{7/2})^{2/7}, in hydrostatic balance, heated by c₀B²
+// (a coronal heating ∝ B², after Mandrini, Démoulin & Klimchuk 2000) and, over the neutral line below 6 Mm, where the horizontal field
+// cuts the transition region off from the corona's heat, by a share w = ½ cos(πB_y/2B₀) (1 − tanh((y − y_h)/y_d)) of its own losses
+// (here the losses left are 1 − w of themselves); relaxed under that for `relax` seconds; then, from t = 0, heated at the feet as well,
+// C₁ (B_y/B₀)² up to y_c and C₁ (B_y/B₀)² e^{−(y−y_c)²/λ} above, which evaporates the chromosphere into the loops until their tops
+// condense. The heating maps are fixed by the starting field. Unlike Xia et al.: gravity uniform instead of falling off as 1/r², the
+// losses of Klimchuk, Patsourakos & Cargill (2008) instead of Colgan et al. (2008), TRAC, the whole arcade instead of its half with a
+// mirror, and λ = 30 Mm² (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a, which reach 10 Mm, show).
 //
 // Units: 10 Mm, 10⁹ hydrogen nuclei per cm³ and 1 MK with the helium. Coordinates of the core run from 0: x = 0 is the left side,
 // the neutral line stands at the middle; the time of the core starts at −relax
@@ -24,15 +27,17 @@ import { units } from './units.js';
 const Mm = 1e8;
 
 // cfg (config.json `prominence2d`): { cells: [nx, ny], width, height (Mm), field: { strength B₀ (G), shear μ, concentration k
-// (Mm⁻¹) }, chromosphere: { temperature (K), top (Mm), smoothing (Mm) }, corona: { flux F_c (erg cm⁻² s⁻¹), density (hydrogen,
-// cm⁻³) at a height `at` (Mm) }, helium (nuclei per hydrogen nucleus), conduction: { coefficient, saturation, stages, trac },
-// gravity (cm s⁻²), heating: { background c₀ (erg cm⁻³ s⁻¹ G⁻²), compensation: { below y_h, width y_d } (Mm), foot: { rate C₁
-// (erg cm⁻³ s⁻¹), top y_c (Mm), scale λ (Mm²) } }, relax (s), prominence: { density (cm⁻³), above, floor (Mm) } } → { m, u,
-// eos, the field (G) of a point, the maps }
-export const prominence2d = cfg => {
+// (Mm⁻¹) }, chromosphere: { temperature (K), top (Mm) }, helium (nuclei per hydrogen nucleus), conduction: { coefficient, saturation,
+// stages, trac }, gravity (cm s⁻²), alfven (km/s: the largest Alfvén speed, kept by adding mass where the gas has run off along lines that
+// end on the walls; or null), relax (s), prominence: { density (cm⁻³), above, floor (Mm) } } and the law, heating(…) (heating.js); or
+// with a heating of its own, { background c₀ (erg cm⁻³ s⁻¹ G⁻²), compensation: { below y_h, width y_d } (Mm), foot: { rate C₁ (erg cm⁻³
+// s⁻¹), top y_c (Mm), scale λ (Mm²) } }, and then also chromosphere.smoothing (Mm) and corona: { flux F_c (erg cm⁻² s⁻¹), density
+// (hydrogen, cm⁻³) at a height `at` (Mm) } → { m, u, eos, the field (G) of a point, the heating maps, corona: what atmosphere.js
+// tells, and `raised`, the share of the cells to which the largest Alfvén speed adds gas from the start }
+export const prominence2d = (cfg, { law = null } = {}) => {
     const helium = cfg.helium ?? 0, u = units({ length: 1e9, density: 1e9 * (1 + 4 * helium) * mp, temperature: 1e6, helium }), eos = ideal({ T0: u.temperature });
     const [nx, ny] = cfg.cells, width = cfg.width * Mm / u.length, height = cfg.height * Mm / u.length, [hx, hy] = [width / nx, height / ny];
-    const { temperature: Tch, top, smoothing } = cfg.chromosphere, { flux, density, at } = cfg.corona, kappa = cfg.conduction.coefficient;
+    const { temperature: Tch, top, smoothing } = cfg.chromosphere, kappa = cfg.conduction.coefficient, own = cfg.heating;
 
     // the field of Low (1977) in G at (X, Y) in Mm from the foot of the neutral line, and its flux function (G Mm)
     const { strength: B0, shear: mu, concentration: kk } = cfg.field, a = 2 * mu / (1 + mu * mu), c = (1 - mu * mu) / (1 + mu * mu);
@@ -40,28 +45,34 @@ export const prominence2d = cfg => {
     const field = (X, Y) => { const f = fOf(X, Y); return [2 * B0 * (kk * Y + c) / f, -2 * B0 * kk * X / f, 2 * B0 * a / f]; };
     const flux0 = (X, Y) => B0 / kk * Math.log(fOf(X, Y));
 
+    const g = -cfg.gravity * u.length / u.velocity ** 2, conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
+    const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? undefined, floor: cfg.alfven ? { rho: 1e-10, p: 1e-12, alfven: cfg.alfven * 1e5 / u.velocity } : undefined,
+        radiation: { units: u, floor: Tch }, conduction, start: -(cfg.relax ?? 0) / u.time });
+    const X = x => (x - width / 2) * u.length / Mm, Y = y => y * u.length / Mm;
+    const fill = gas => m.set((x, y) => { const [, , bz] = field(X(x), Y(y)); return { ...gas(y), bz: bz / u.field }; }, (x, y) => [0, 0, flux0(X(x), Y(y)) * Mm / (u.field * u.length)]);
+    if (!own) { // the gas after the field: the state of each line hangs on it
+        fill(() => ({ rho: 1, p: 1 }));
+        const { heating, rho, p, ...corona } = atmosphere(m, u, law, { up: 1, base: top * Mm, chromosphere: Tch, conduction: kappa });
+        m.refill(rho, p);
+        m.radiation.heating = { map: heating };
+        return { m, u, eos, field, maps: { base: heating }, corona: { ...corona, raised: raised(m, rho) } };
+    }
+
     // the temperature (K) at a height (Mm): the corona of constant conductive flux over the isothermal chromosphere, joined smoothly
-    const coronal = yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + Tch ** 3.5) ** (2 / 7);
+    const { flux, density, at } = cfg.corona, coronal = yMm => (3.5 * flux * Math.max(yMm - top, 0) * Mm / kappa + Tch ** 3.5) ** (2 / 7);
     const temperature = yMm => Tch + (coronal(yMm) - Tch) * 0.5 * (1 + Math.tanh((yMm - top) / smoothing));
 
     // the pressure of each row in the discrete hydrostatic balance of the core, p_{j+1} − p_j = (ρ_j + ρ_{j+1}) g h/2, from the
     // density asked for at the height `at`
-    const g = -cfg.gravity * u.length / u.velocity ** 2, theta = Array.from({ length: ny }, (_, j) => temperature((j + 0.5) * hy * u.length / Mm) / u.temperature);
+    const theta = Array.from({ length: ny }, (_, j) => temperature((j + 0.5) * hy * u.length / Mm) / u.temperature);
     const p = new Float64Array(ny), anchor = Math.min(ny - 1, Math.max(0, Math.floor(at * Mm / u.length / hy)));
     p[anchor] = density / u.n0 * theta[anchor];
     for (let j = anchor; j + 1 < ny; j++) p[j + 1] = p[j] * (1 + g * hy / (2 * theta[j])) / (1 - g * hy / (2 * theta[j + 1]));
     for (let j = anchor; j > 0; j--) p[j - 1] = p[j] * (1 - g * hy / (2 * theta[j])) / (1 + g * hy / (2 * theta[j - 1]));
-    const rho = Float64Array.from(p, (v, j) => v / theta[j]);
-
-    const conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
-    const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? undefined,
-        radiation: { units: u, floor: Tch }, conduction, start: -(cfg.relax ?? 0) / u.time });
-    const X = x => (x - width / 2) * u.length / Mm, Y = y => y * u.length / Mm;
-    m.set((x, y) => { const j = Math.min(ny - 1, Math.floor(y / hy)), [, , bz] = field(X(x), Y(y)); return { rho: rho[j], p: p[j], bz: bz / u.field }; },
-        (x, y) => [0, 0, flux0(X(x), Y(y)) * Mm / (u.field * u.length)]);
+    fill(y => { const j = Math.min(ny - 1, Math.floor(y / hy)); return { rho: p[j] / theta[j], p: p[j] }; });
 
     // the heating maps (erg cm⁻³ s⁻¹) and the share of the losses left, from the starting field at the cell centers
-    const { background, compensation, foot } = cfg.heating, base = new Float64Array(m.size), feet = new Float64Array(m.size), losses = new Float64Array(m.size).fill(1);
+    const { background, compensation, foot } = own, base = new Float64Array(m.size), feet = new Float64Array(m.size), losses = new Float64Array(m.size).fill(1);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
         const cell = m.at(m.g[0] + i, m.g[1] + j, 0), xm = X((i + 0.5) * hx), ym = Y((j + 0.5) * hy), [bx, by, bz] = field(xm, ym), share = (by / B0) ** 2;
         base[cell] = background * (bx * bx + by * by + bz * bz);

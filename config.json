@@ -9,6 +9,7 @@
             "frame": 25.38
         }
     },
+    "heating": { "perFlux": 8e4, "network": 3, "within": 20, "open": 490 },
     "spin": {
         "size": 512,
         "radius": 0.45,
@@ -49,7 +50,7 @@
         "every": 27,
         "lines": 1200,
         "holes": 90,
-        "hot": { "lines": 8000, "floor": 2, "heating": 2e-3, "cap": 0.02, "quiet": 6, "open": 4e7, "blur": 2 },
+        "hot": { "lines": 8000, "floor": 2, "open": 4e7, "blur": 2 },
         "views": { "size": 560, "inclination": 83, "saturation": 50 },
         "video": { "every": 54, "spin": 180 },
         "seed": 7
@@ -86,9 +87,6 @@
         "longest": 600,
         "cell": 250,
         "chromosphere": { "temperature": 20000, "depth": 10 },
-        "heating": { "background": 1.5e-5, "foot": 0.01, "share": 0.75, "scale": 10 },
-        "pressure": 0.05,
-        "ramp": 1000,
         "hours": 24,
         "every": 10,
         "points": 160,
@@ -106,10 +104,8 @@
         "field": 35,
         "sheet": 1.5,
         "chromosphere": { "temperature": 10000, "top": 2.543, "smoothing": 0.15 },
-        "corona": { "flux": 1.2e6, "base": 4.47e5, "density": 3.3e9, "at": 10 },
         "conduction": { "coefficient": 8e-7, "saturation": false, "stages": 128, "trac": true },
         "gravity": 27400,
-        "heating": { "from": 4.47e5 },
         "relax": 60,
         "top": { "above": 5e6, "scale": 20, "straight": true },
         "trigger": { "eta": 0.05, "height": 50, "radius": 2.4, "until": 31.2 },
@@ -121,25 +117,20 @@
         "save": 4
     },
     "prominence2d": {
-        "cells": [384, 256],
-        "width": 60,
-        "height": 40,
-        "field": { "strength": 4, "shear": 0.95, "concentration": 0.05 },
-        "chromosphere": { "temperature": 10000, "top": 2.7, "smoothing": 0.1 },
-        "corona": { "flux": 2e5, "density": 2e13, "at": 0 },
+        "cells": [256, 160],
+        "width": 100,
+        "height": 50,
+        "field": { "strength": 4, "shear": 0.95, "concentration": 0.008 },
+        "chromosphere": { "temperature": 10000, "top": 2.7 },
         "helium": 0.1,
         "conduction": { "coefficient": 1e-6, "saturation": false, "stages": 64, "trac": true },
         "gravity": 27400,
-        "heating": {
-            "background": 7.5e-6,
-            "compensation": { "below": 6, "width": 0.5 },
-            "foot": { "rate": 0.01, "top": 3, "scale": 30 }
-        },
-        "relax": 3600,
-        "prominence": { "density": 4.2e10, "above": 8, "floor": 4 },
-        "until": 9000,
-        "every": 60,
-        "save": 10
+        "alfven": 4000,
+        "relax": 0,
+        "prominence": { "density": 1e10, "above": 8, "floor": 4 },
+        "until": 43200,
+        "every": 300,
+        "save": 12
     },
     "tracLine": { "apex": 20, "cells": [39, 20, 10, 5], "trac": [true, false], "workers": 1, "every": 60 },
     "rope": {
@@ -163,12 +154,9 @@
         "rope": { "apex": 40, "depth": 0.375, "radius": 0.55, "spots": 1, "guide": 0, "strap": 20 },
         "box": { "side": 200, "top": 400 },
         "cells": { "rope": 3, "low": 0.5, "wide": 50, "long": 65, "high": 110, "deep": 5, "growth": 0.08 },
-        "chromosphere": { "temperature": 10000, "top": 2.5, "smoothing": 0.15 },
-        "corona": { "flux": 2e5, "base": 1e5, "density": 1e9, "at": 10 },
+        "chromosphere": { "temperature": 10000, "top": 2.5 },
         "conduction": { "coefficient": 1e-6, "saturation": true, "reach": 1000, "stages": 96 },
         "gravity": 27400,
-        "heating": { "from": 5e5 },
-        "relax": 200,
         "alfven": 16000,
         "calm": { "seconds": 30, "rate": 0.108 },
         "net": { "points": 96, "reach": 2 },
@@ -186,5 +174,35 @@
         "until": 40,
         "every": 1,
         "frames": [0, 10, 20, 30, 40]
+    },
+    "published": {
+        "prominence": {
+            "heating": { "background": 1.5e-5, "foot": 0.01, "share": 0.75, "scale": 10 },
+            "pressure": 0.05,
+            "ramp": 1000
+        },
+        "flare": {
+            "corona": { "flux": 1.2e6, "base": 4.47e5, "density": 3.3e9, "at": 10 },
+            "heating": { "from": 4.47e5 }
+        },
+        "prominence2d": {
+            "cells": [384, 256],
+            "width": 60,
+            "height": 40,
+            "field": { "strength": 4, "shear": 0.95, "concentration": 0.05 },
+            "chromosphere": { "temperature": 10000, "top": 2.7, "smoothing": 0.1 },
+            "corona": { "flux": 2e5, "density": 2e13, "at": 0 },
+            "heating": {
+                "background": 7.5e-6,
+                "compensation": { "below": 6, "width": 0.5 },
+                "foot": { "rate": 0.01, "top": 3, "scale": 30 }
+            },
+            "alfven": null,
+            "relax": 3600,
+            "prominence": { "density": 4.2e10, "above": 8, "floor": 4 },
+            "until": 9000,
+            "every": 60,
+            "save": 10
+        }
     }
 }

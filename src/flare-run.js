@@ -4,23 +4,26 @@ import { parseArgs } from 'node:util';
 import { flare, goesClass, measure, sheet } from './flare.js';
 import { writeReport } from './flare-report.js';
 import { mhdDevice } from './mhd-device.js';
+import { setup } from './setup.js';
 import { quickest, restore } from './state.js';
 
-// Stage 5e: the standard flare in 2.5D (flare.js) on the GPU, `npm run flare [-- config.json]`: every `every` seconds up to `until`
-// the measures of flare.js and pictures of the temperature, the density and the flux function (at most 512 × 512, averaged over
-// blocks of cells), written as they come; the whole state every `save` outputs, so that `npm run flare -- --resume runs/<dir>
-// [--until s] [--every s]` carries a run on (or looks closely into a stretch of it). Writes runs/<start>-flare/: config.json,
-// history.json, frames.bin (float32 per frame: log₁₀ T, log₁₀ n, A_z at the corners of the picture's grid), state.bin, then the
-// page and the video (flare-report.js). A run whose state goes non-finite stops with where it did in failure.json
+// Stage 5e: the standard flare in 2.5D (flare.js) on the GPU, `npm run flare [-- config.json] [--published]` (in the corona of Ruan et
+// al. 2020 instead of the law's): every `every` seconds up to `until` the measures of flare.js and pictures of the temperature, the
+// density and the flux function (at most 512 × 512, averaged over blocks of cells), written as they come; the whole state every `save`
+// outputs, so that `npm run flare -- --resume runs/<dir> [--until s] [--every s]` carries a run on (or looks closely into a stretch of
+// it). Writes runs/<start>-flare/: config.json, history.json, frames.bin (float32 per frame: log₁₀ T, log₁₀ n, A_z at the corners of
+// the picture's grid), state.bin, then the page and the video (flare-report.js). A run whose state goes non-finite stops with where it
+// did in failure.json
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' } } });
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' }, published: { type: 'boolean' } } });
+if (options.resume && options.published) throw new Error('a run carried on keeps the setup that it has: --published is for new ones');
 const resume = options.resume, file = resume ? join(resume, 'config.json') : positionals[0] ?? 'config.json';
-const config = JSON.parse(readFileSync(file, 'utf8')), cfg = config.flare, until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
+const { config, cfg, law } = setup(file, 'flare', options.published), until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');
 const dir = resume ?? join('runs', `${stamp}-flare`);
 if (!resume) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'config.json'), JSON.stringify(config, null, 4)); }
 
-const { m, u, density } = flare(cfg, { relax: !resume }), nx = m.n[0], ny = cfg.cells[1], [gx, gy] = m.g; // (a run carried on needs no relaxed atmosphere)
+const { m, u, density } = flare(cfg, { relax: !resume, law }), nx = m.n[0], ny = cfg.cells[1], [gx, gy] = m.g; // (a run carried on needs no relaxed atmosphere)
 let densityAtX = density[Math.max(0, density.findIndex((_, j) => (m.middle[1][gy + j] + m.wide[1][gy + j] / 2) * u.length / 1e8 > cfg.trigger.height))]; // the starting density where the X point is put
 
 // the picture: equal cells, at most 512 × 512 up to `height`, each the mean of what lies under it. Equal columns of the grid go into it

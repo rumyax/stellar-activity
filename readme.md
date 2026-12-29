@@ -10,20 +10,25 @@ what lifting it would take: [docs/limits.md](docs/limits.md).
 
 ![The corona of the model Sun at the maximum of a cycle: a synthetic EUV image of the potential corona (left) and the corona with currents, its field lines colored by their twist (right)](docs/images/corona.png)
 
-*Left: the potential corona of stage 2 at the maximum of the first cycle, a synthetic EUV image of 8000 heated loops. Right: the
-corona with currents of stage 3 a year after that maximum, after five years of driving: closed field lines from white (untwisted)
-to green (a turn or more), open ones in blue and orange by polarity.*
+*Left: the potential corona of stage 2 at the maximum of the first cycle, a synthetic EUV image of 8000 field lines, the closed ones
+heated by the one law of the whole chain. Right: the corona with currents of stage 3 a year after that maximum, after five years of
+driving: closed field lines from white (untwisted) to green (a turn or more), open ones in blue and orange by polarity.*
 
-**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. The corona with currents, over the rise and the
-maximum of a cycle and for four random draws of its active regions, keeps the hemispheric rule in 79 ± 3% of its filament channels, but
-not at the polar crowns; its free energy is 26 ± 2% of the potential one, and it lets a flux rope go every six days (on a finer grid,
-tried for one of the four, it holds a fifth more energy and lets one go every four). The MHD core of stage 5 (JS and WGSL, with gravity,
-radiation, conduction and resistivity, a pluggable equation of state) passes the standard tests and the GEM reconnection challenge. It
-runs the 2.5D standard flare with TRAC, reconnected by a resistivity that sets in where the sheet has thinned to a few cells (a C7 flare
-at 0.055–0.062 of B₀v_A, its soft X-rays as hot as those of Ruan et al. 2020), and by the grid alone on up to 2048² cells; the 2.5D
-prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on 1536 × 1024; and the eruption
-of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s, with a weak C flare under it. One law
-of heating for all links and then the global dynamic corona (stage 6) come next.
+**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. Since 28 December 2026 one law heats the corona of
+every link, 8·10⁴ erg/s for each maxwell at the foot of a line, 3 G of network that the maps lack included, left mostly within 20 Mm of
+it, its numbers from the literature: by it the star's corona radiates at the minima 1.2 times what the Sun's did in 2010, at the maxima
+1.4–2.2 times what it did in 2014. The corona with currents, over the rise and the maximum of a cycle and for four random draws of its
+active regions, keeps the hemispheric rule in 79 ± 3% of its filament channels, but not at the polar crowns; its free energy is 26 ± 2%
+of the potential one, and it lets a flux rope go every six days (on a finer grid, tried for one of the four, it holds a fifth more
+energy and lets one go every four). The MHD core of stage 5 (JS and WGSL, with gravity, radiation, conduction and resistivity, a
+pluggable equation of state) passes the standard tests and the GEM reconnection challenge. It runs the 2.5D standard flare with TRAC,
+reconnected by a resistivity that sets in where the sheet has thinned to a few cells (in the corona of Ruan et al. 2020 a C7 flare at
+0.055–0.062 of B₀v_A, its soft X-rays as hot as theirs; in the thinner one of the law at the same rate, in units of a v_A 1.3 times as
+high), and by the grid alone on up to 2048² cells; the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by
+evaporation and thermal instability, on 1536 × 1024, and a filament channel under the one law, whose sheet of cool gas condenses by
+itself and, for want of dips, slides off after some hours; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of
+3.0·10¹⁵ g whose top rises at 1560 km/s, with a weak C flare under it; in the denser corona of the law it starts more softly. The global
+dynamic corona (stage 6) comes next.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
 the MHD; ffmpeg for the videos. Each stage below ends with its commands; `npm run checks` and `npm run checks:gpu` test the
@@ -209,24 +214,41 @@ Ness 1969): B = −∇Φ, ∇²Φ = 0, B_r of the photosphere below, Φ = 0 on t
   coordinates) until they return to the photosphere or reach the source surface. Lines traced from 90 × 180 points on the
   photosphere map the open field (the coronal holes); the neutral line of B_r on the source surface is the base of the
   heliospheric current sheet, its highest latitude the sheet's tilt.
-- The hot corona: 8000 lines from footpoints drawn in proportion to |B_r|, each a flux tube of the flux it stands for. A closed one
-  is a loop heated at E_H = 2·10⁻³ (B̄ / 100 G)(L / 100 Mm)⁻² erg cm⁻³ s⁻¹ (the form Schrijver et al. 2004 found best; B̄ no less
-  than 6 G, standing for the network the smooth transported field lacks; E_H at most 0.02, so that short loops of strong field do
-  not turn as dense as flares), so the RTV scaling laws (Rosner, Tucker & Vaiana 1978) give its pressure and temperature; the
-  density falls with height on the scale 50 Mm × T/MK. Open tubes get 1 MK and 4·10⁷ cm⁻³. Each point shines n² G(T) times the
-  tube's cross-section, G like the 193 Å band of AIA (a Gaussian in log T around 1.6 MK) or soft X-rays (rising past 2.5 MK), and
-  the light is laid along the projected lines, hidden behind the disk, blurred by the width of the tubes, and shown in a log scale
-  common to all the snapshots.
+- The hot corona: 8000 lines from footpoints drawn in proportion to |B_r| + 2 G, each a flux tube of the flux it stands for. A closed
+  one is a loop in the steady state that `steady.js` finds for it under the law of heating below, along its own field and height and
+  with the flow between its unequal feet (some milliseconds a loop); where it finds none that lasts, in the nearest to it. Open tubes
+  get 1 MK and 4·10⁷ cm⁻³. Each point shines n² G(T) times the tube's cross-section, G like the 193 Å band of AIA (a Gaussian in log T
+  around 1.6 MK) or soft X-rays (rising past 2.5 MK), and the light is laid along the projected lines, hidden behind the disk, blurred
+  by the width of the tubes, and shown in a log scale common to all the snapshots.
+
+***The heating of the corona*** is one law for every link of the chain that has a corona (`heating` in `config.json`; until 28 December
+2026 each had its own). Through a unit of area at a foot of a field line goes
+
+F = c (B + B₀), c = 8·10⁴ erg s⁻¹ a maxwell, B₀ = 3 G,
+
+B the flux density there and B₀ that of the network, the small-scale field that the smooth maps of stage 1 lack; and along the line it
+is left behind with an e-folding length of 20 Mm, evenly for each maxwell but for that. The constant is the one that Schrijver et al.
+(2004) propose for long lines: what a coronal hole spends, 8·10⁵ erg cm⁻² s⁻¹, over the 10 G at its base, with which their images of the
+whole Sun on two days came out better. The losses of the quiet Sun and of active regions over their mean field give 8–10·10⁴, the waves
+that global models send up 7–11·10⁴ near a minimum, but 2–5·10⁴ in active years. B₀ is what the quietest Sun holds on pixels of 1–2″,
+3.0–3.9 G (Stenflo 2012; Toriumi & Airapetian 2022), less the 0.8 G of our maps then: 2.2–3.1 G, of which 3 is taken. The length is the
+least sure: 10 and 12 Mm are measured on warm loops of active regions, the widening of the loops included, 15–20 come out of one model
+of waves and 150–180 out of another, and on quiet lines it was never measured. A quiet square centimeter gets 3·10⁵ erg/s by it, as much
+as it loses (Withbroe & Noyes 1977). None of the three was moved to make this model come out right. Where they are from and what else
+was tried: [docs/architecture.md](docs/architecture.md), "The heating"; with whose numbers they were compared:
+[docs/references.md](docs/references.md).
 
 ***How good:***
-| | This model | Observed |
+| | This model | Observed, or modeled elsewhere |
 |---|---|---|
 | Tilt of the current sheet at the minima | 7°, 27°, 9° (the means over ±1 year 5°, 27°, 12°) | about 5–15° (WSO) |
-| Tilt at the maxima | 84° and 71° (the means over ±1 year 75° and 71°) | 70–80° (WSO) |
+| Tilt at the maxima | 84° and 73° (the means over ±1 year 75° and 71°) | 70–80° (WSO) |
 | Open flux, both signs | 3.2, 4.2 and 3.6 × 10²² Mx at the minima, down to 1.6 at the reversals | from the interplanetary field 4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 ([Heinemann et al. 2024](https://arxiv.org/abs/2402.12805)) |
 | Polar coronal holes at the minima reach down to | 58–63°, 58–65°, 64° | ~60° |
 | Open share of the photosphere | 10–16% at the minima, 4% and 13% at the maxima | |
-| Temperatures of the loops | median 1.4 MK at the minima, 1.4–1.5 MK at the maxima, the hottest 5% above 2.7–3.1 MK there | quiet Sun 1–1.5 MK, active regions 2–4 MK |
+| Temperatures at the tops of the loops | median 1.5–1.6 MK at the minima, 1.4–1.5 at the maxima; 2.1–2.4 MK in loops of 30–50 Mm between feet of 100 G | quiet Sun 1.1–1.6 MK, the cores of active regions 3–4 MK |
+| Heat that comes up all the feet | 1.9–2.1 × 10²⁸ erg/s at the minima, 4.2 and 3.8 at the maxima; up those of the closed lines 1.4–1.5, 3.9 and 3.3 | at a minimum 1.8 by the losses of the quiet Sun (Withbroe & Noyes 1977), 1.4–2.0 and 2.9 in global models (Evans et al. 2026; Lionello et al. 2009); at a maximum some 3, by the light of cycle 24, to 10 in cycle 22 (Peres et al. 2001) |
+| Light of the closed corona over 0.3 MK | 6.9–7.3 × 10²⁷ erg/s at the minima, 26 and 22 at the maxima | 6 × 10²⁷ in 2010, soon after the minimum, 12–16 at the maximum of 2014 ([Schonfeld et al. 2017](https://arxiv.org/abs/1706.09525), twice their hemisphere) |
 
 - At the minima the corona is a dipole: the streamer belt along the equator, open field from the poles, a flat current sheet;
   at the maxima the neutral line swings over all latitudes, the polar holes shrink to 3–22° around a pole or vanish and small
@@ -237,8 +259,22 @@ Ness 1969): B = −∇Φ, ∇²Φ = 0, B_r of the photosphere below, Φ = 0 on t
   thirds of the interplanetary values, at the reversals it falls to a third of them and less, and over the rise and the maximum of cycle
   1 it is 2.8 × 10²² Mx on average, about half: the potential fields of observed magnetograms fall as short (the open flux problem, Linker
   et al. 2017). The corona with currents of stage 3 opens 1.7 times as much.
-- The temperature of the quiet corona (1.4 MK) is set by the floor of 6 G in the heating; the X-ray images are faint at the minima
-  and show the cores of active regions at the maxima, as observed.
+- At the minima the corona radiates 1.2 times what the Sun's did in 2010. None of the three numbers of the law was fitted for that, but
+  it hangs on a choice: a foot takes the flux density through the surface, |B_r|, and not the field there, |B|, by which the whole star
+  would get half as much heat and radiate two thirds of what the Sun did. The network that feeds the lines stands upright in the
+  surface, which is the reason for it; but what drew attention to it was that the sum by |B| had come out too low.
+- At the maxima it is 1.4–2.2 times as bright as that of 2014, though the surface holds no more flux. Global models heated by waves take
+  a smaller constant for active years, as this one would need. Fits to the light of the Sun at a minimum and at a maximum do not find
+  one constant for both either, but ask for the larger one at the maximum ([Cranmer & Gilly 2026](https://arxiv.org/abs/2607.19225)).
+- For 61–69% of the closed loops at the minima and 55% at the maxima the solver finds no steady state that lasts: nearly all those under
+  100 Mm have one, hardly any over 400 Mm. So much of their heat is left near their feet that they evaporate, condense and drain for
+  ever, more than the Sun shows ([Klimchuk, Karpen & Antiochos 2010](https://arxiv.org/abs/0912.0953)). They are drawn in the nearest
+  state to one. For 56 of them the hydrodynamics of stage 4 gave the light of a day: in all plasma over 0.3 MK the state drawn has 1.2
+  times as much of it in the median at a maximum and 1.1 times at a minimum, in the 193 Å band 0.6 to 4 times as much. So drawing them
+  at rest adds about a tenth to the light at the maxima, and does not explain the excess there.
+- The quiet loops are as hot as the Sun's, the cores of active regions too cool: one steady law with one length for all lines makes no
+  extremes. (Until 28 December 2026 the heating fell with the length of a loop, which made the cores hotter, but left the whole star at
+  a minimum with a quarter of the heat that it loses.)
 
 ***Checks of the solver*** (`npm run checks`): a dipole on the photosphere against the exact PFSS solution, B_r on the source
 surface over that below 3/(2ρ³ + 1) = 0.093023: errors 0.014%, 0.003%, 0.001% with 24, 48, 96 cells in r (second order; cos θ is an
@@ -246,31 +282,34 @@ exact discrete eigenvector, so this tests the radial part); the photospheric B_r
 is ~10⁻⁷ of the flux through a face (single precision storage). Higher harmonics on the full grid: l = 2, m = 1 within 0.03%,
 l = 3, m = 2 within 0.03%, l = 6, m = 4 within 0.5%.
 
-***Limits:*** the potential field has no currents, so no sheared filament channels, no flux ropes, nothing to erupt: that is stage
-3. The source surface is a fixed sphere, while the real one bends with the streamers. The heating of the loops is a scaling with
-two parameters chosen to give the observed temperatures; the images, made of 8000 tubes, look combed where the real corona is
-smooth.
+***Limits:*** the potential field has no currents, so no sheared filament channels, no flux ropes, nothing to erupt: that is stage 3.
+The source surface is a fixed sphere, while the real one bends with the streamers. The constant of the law of heating is known within a
+factor of two at a minimum, less well for active years, and its length hardly at all; it is steady, where the Sun's heating comes in
+bursts, and loops without a steady state that lasts are drawn in one. The images, made of 8000 tubes, look combed where the real corona
+is smooth.
 
 ***`config.json`, `corona`:***
 - `grid` — cells in ln r, in cos θ (even), in φ (a power of two dividing the columns of the surface); `source` — R
 - `every` — days between the source-surface records; `lines` — field lines in the pictures; `holes` — rows of the open-field map
-- `hot` — `lines`, `floor` (G) of the footpoints' weights, `heating` and `cap` (erg cm⁻³ s⁻¹), `quiet` (G), `open` (cm⁻³ at the
-  base of open tubes), `blur` (pixels)
+- `hot` — `lines`, `floor` (G) of the footpoints' weights, `open` (cm⁻³ at the base of open tubes), `blur` (pixels)
 - `views` — `size` (pixels), `inclination`, `saturation` (G, of the magnetograms); `video` — `every` (days between frames of the
   cycle video) and `spin` (frames of a turn at the first maximum), or null; `seed`
 
+***`config.json`, `heating`,*** the law for all links: `perFlux` c (erg s⁻¹ Mx⁻¹), `network` B₀ (G), `within` and `open` — the e-folding
+length on closed and on open lines (Mm; the second waits for stage 6).
+
 ***A run*** goes into `runs/<start>-corona/`: `config.json`; `history.json` with a record every 27 days (open flux, tilt of the
-current sheet, axial dipole, polar fields, unsigned flux); `report.html`; `corona.mp4` (field lines over the disk with the source
-surface and the photosphere, every two rotations through the reported cycles); `spin.mp4` (a turn of the star at the first
-maximum, field lines and the 193 Å-like image).
+current sheet, axial dipole, polar fields, unsigned flux) and the numbers of the snapshots; `report.html`; `corona.mp4` (field lines
+over the disk with the source surface and the photosphere, every two rotations through the reported cycles); `spin.mp4` (a turn of the
+star at the first maximum, field lines and the 193 Å-like image).
 
 ***How to use:***
 ```bash
 npm run corona
 ```
 
-A run of 33 years with both videos takes 6 minutes on one thread (ffmpeg on another), its memory peaking at ~450 MB while the
-turn of the star is drawn.
+A run of 33 years with both videos takes 10 minutes on one thread (ffmpeg on another; measured beside other runs, about a third of it
+for the states of the loops), its memory peaking at ~450 MB while the turn of the star is drawn.
 
 ## :ribbon: Stage 3: the corona with currents
 
@@ -503,10 +542,10 @@ they take some 8 with the card to themselves. Runs side by side, by half-years, 
 ## :fire: Stage 4: the thermodynamics of prominences
 
 ***Model:*** the plasma along single field lines of the corona of stage 3, each a tube in 1D (Antiochos & Klimchuk 1991; Karpen
-et al. 2001; Luna, Karpen & DeVore 2012). Heated near its feet, a long tube has no static state: its chromosphere evaporates into
-the corona, the corona grows too dense to stay hot, cools by radiation faster than conduction can feed it, and condenses — thermal
-non-equilibrium. Where the line dips, the condensation slides into the dip and stays as a prominence thread, fed by the cycle;
-elsewhere it falls back as coronal rain, and the cycle starts again.
+et al. 2001; Luna, Karpen & DeVore 2012). Heated near its feet, a long tube has no steady state: its chromosphere evaporates into the
+corona, the corona grows too dense to stay hot, cools by radiation faster than conduction can feed it, and condenses — thermal
+non-equilibrium. Where the line dips, the condensation slides into the dip and stays as a prominence thread, fed by the cycle; elsewhere
+it falls back as coronal rain, and the cycle starts again.
 
 ```
 ∂(ρA)/∂t + ∂(ρvA)/∂s = 0
@@ -516,10 +555,15 @@ elsewhere it falls back as coronal rain, and the cycle starts again.
 
 - The tubes: field lines through the dips of the filaments of a stage-3 corona (its `state.bin`), the largest filaments first,
   a few dozen lines from each, followed both ways down to the photosphere; closed lines of 50–600 Mm. Along each: the cross-section
-  A ∝ 1/B, gravity along the line, 10 Mm of chromosphere at 2·10⁴ K standing vertically under each foot as the reservoir of mass.
-  Fully ionized hydrogen; optically thin losses Λ(T) of Klimchuk, Patsourakos & Cargill (2008); Spitzer conduction.
-- The heating of Luna, Karpen & DeVore (2012): 1.5·10⁻⁵ erg cm⁻³ s⁻¹ everywhere and 10⁻² at one foot (three quarters of that at the
-  other, which foot at random), falling off over 10 Mm, switched on over 1000 s on a 1 MK corona in hydrostatic balance.
+  A ∝ 1/B (at its feet, where the lines of the global field come down at a slant, a tube is as wide as the surface that its flux comes
+  out of, over the lowest 1.5 Mm, and some 5 Mm higher as its own field has it), gravity along the line, 10 Mm of chromosphere at 2·10⁴
+  K standing vertically under each foot as the reservoir of mass. Fully ionized hydrogen; optically thin losses Λ(T) of Klimchuk,
+  Patsourakos & Cargill (2008); Spitzer conduction.
+- The heating is the one law of all links (stage 2), by the flux density through the surface at each foot of the line. It is there from
+  the start, and the line begins in the steady state that it would give it, or, where `steady.js` finds none that lasts, as for all but
+  two of these lines, in the nearest to one. `--published` heats the lines as Luna, Karpen & DeVore (2012) do: 1.5·10⁻⁵ erg cm⁻³ s⁻¹
+  everywhere and 10⁻² at one foot (three quarters of that at the other, which foot at random), falling off over 10 Mm, switched on over
+  1000 s on a 1 MK corona in hydrostatic balance.
 - Finite volumes on cells of 250 km: HLLC fluxes between limited linear states, the pressure rebuilt about the local hydrostatic
   balance so that a stratified atmosphere stays exactly at rest, SSP-RK2; conduction implicitly (a tridiagonal system a step) and
   radiation with heating implicitly in each cell, so that only the sound speed sets the step. TRAC (Johnston & Bradshaw 2019):
@@ -531,33 +575,47 @@ elsewhere it falls back as coronal rain, and the cycle starts again.
   condensation is followed from sample to sample (by where it was or was heading); one living two hours or more to the end is a
   thread, one that falls or merges a blob.
 
-***How good*** (120 lines through 12 filaments of the corona of stage 3 at year 16.5, the first of its four Suns, 476 Mm long on
-average, for 24 hours; 2.2 hours on 8 rented cores):
-| | This model | Observed or modeled elsewhere |
-|---|---|---|
-| Lines that condense | all 120 | all 125 tubes of Luna et al. (2012) |
-| First condensation | after 3.4 h (1.8–15 h), later on longer lines: 2.7 h on three under 300 Mm, 3–4 h at 400–600 Mm | 2 h in the first of their tubes, 218 Mm long on average |
-| Lines holding a thread at the end | 76; 44 of the 50 lines with a dip of 1 Mm or more, the rest on nearly horizontal tops | 47 of 125, in deep dips; nearly horizontal tubes hold extended condensations (Karpen et al. 2006) |
-| Threads at the end | 37 Mm long (5–72 Mm), n ≈ 1.7·10¹¹ cm⁻³ | 26–57 Mm after 28 h (Luna et al. 2012); 5–40 Mm long, n 10¹⁰–10¹¹ cm⁻³ (Lin et al. 2005; Labrosse et al. 2010) |
-| Blobs | 427, living 0.7 h, falling at 20 km/s (up to 132) | 17–92 km/s (Luna et al. 2012); coronal rain at 10–70 km/s (Antolin et al. 2015) |
-| Threads moving | at 47 km/s at most (5–163), swinging into the dips and coming to rest | 8–84 km/s (Luna et al. 2012) |
-| Cycles of evaporation and condensation where no thread stays | every 2.7 h (0.3–20 h), 41 lines | 2.5–18 h (Luna et al. 2012); EUV pulsations of 3–16 h (Froment et al. 2015) |
-| Mass | 2.7·10¹³ g for the 76 threads 200 km across; 9·10¹⁴–9·10¹⁶ g if the dips of the 12 filaments were filled 0.1–10% at that density | 10¹⁴–2·10¹⁵ g for a prominence (Labrosse et al. 2010) |
+***How good*** (the same 120 lines through 12 filaments of the corona of stage 3 at year 16.5, the first of its four Suns, 476 Mm long
+on average: by the law for two days on cells of 500 km, heated as Luna et al. for one day on cells of 250):
+| | By the law, after one day / two | Heated as Luna et al. (2012), one day | Observed or modeled elsewhere |
+|---|---|---|---|
+| Heat up the feet, erg cm⁻² s⁻¹ | 5·10⁵ through the surface in the median, 2.6·10⁵–7·10⁶; 1.2·10⁶ across the tube | 10⁷ and 7.5·10⁶ across the tube | the quiet Sun loses 3·10⁵, active regions 10⁷ (Withbroe & Noyes 1977) |
+| Lines that condense | 112 of 120 | all 120 | all 125 tubes of Luna et al. (2012) |
+| First condensation | after 3.5 h (1.8–10) | after 3.4 h (1.8–15) | 2 h in the first of their tubes, 218 Mm long on average; on 525 Mm some 4–10 h, the later the weaker the heat, 4·10⁶ or 5·10⁵ at a foot ([Schmit et al. 2013](https://arxiv.org/abs/1311.2382)) |
+| Lines holding a thread, cool gas two hours old or older | 88 / 86: all 50 with a dip of 1 Mm or more, 12 / 11 of the 13 with a lesser one, 26 / 25 of the 57 without any | 76; 44 of those 50 | 47 of 125, in deep dips; on lines of 466–635 Mm only with a dip, and feet heated nearly alike ([Pelouze et al. 2022](https://arxiv.org/abs/2110.09975)) |
+| The threads: length, density | 31 / 44 Mm, 1.9 / 2.3·10¹⁰ cm⁻³ | 37 Mm (5–72), 1.7·10¹¹ | 26–57 Mm after 28 h (Luna et al. 2012); 5–40 Mm, 10¹⁰–10¹¹ (Lin et al. 2005; Labrosse et al. 2010) |
+| Their mass along the line | 1.1 / 2.2·10⁻⁴ g cm⁻² | 1.4·10⁻³ | (1–11)·10⁻⁵ in threads fitted to the Lyman lines of prominences, in 4–7 G ([Gunár et al. 2011](https://doi.org/10.1051/0004-6361/201117429) and others) |
+| Their weight over the strongest pull of their own line, B²/2π on a unit of area | 0.6 / 1.2 in the median; over 1 for 7 of 88 / 45 of 86 | 5; over 1 for 60 of 76 | from 0.25 up a line gives way under them ([Zhou et al. 2018](https://arxiv.org/abs/1803.03385)) |
+| Blobs | 192 in two days, living 3 h, falling at 10 km/s (up to 34) | 427, living 0.7 h, at 20 km/s (up to 132) | 17–92 km/s (Luna et al. 2012); coronal rain at 10–70 km/s (Antolin et al. 2015) |
+| Threads moving | at 8 km/s at most (2–31) | at 47 km/s (5–163), swinging into the dips and coming to rest | 8–84 km/s (Luna et al. 2012); 5–20 km/s observed (Zirker et al. 1998) |
+| Cycles of evaporation and condensation where no thread stays | every 7.8 h (2–22 h), 21 lines | every 2.7 h (0.3–20 h), 41 lines | 10–30 h on such lines weakly heated (Pelouze et al. 2022); EUV pulsations of 3–16 h (Froment et al. 2015) |
+| Mass | 6·10¹² g for the threads of the 86 lines, 200 km across; 1.2·10¹⁴–1.2·10¹⁶ g if the dips of the 12 filaments were filled 0.1–10% at that density | 2.7·10¹³ g; 9·10¹⁴–9·10¹⁶ g | 10¹⁴–2·10¹⁵ g for a prominence (Labrosse et al. 2010) |
 
-- The dipped lines hold the prominences: a condensation forms off the bottom, nearer the more weakly heated foot, slides into the
-  dip with damped swings and grows there to the end of the run, by 7·10⁻⁵ g an hour for each cm² of the foot in the median: at 24 hours
-  it has twice the mass it had at 12. Lines without dips cycle: blobs form near their tops and drain down either leg. The filaments at
-  ±20° hold threads on 36 of their 38 lines, the larger ones at −39° and 27° on 33 of 48.
+- For each maxwell the lines get a seventh of the heat that Luna et al. give them, and nearly all still condense, and nearly as soon:
+  that is decided by where the heat is left, within 20 Mm of the feet of lines 300–600 Mm long. How much of it there is decides the
+  mass: after a day a maxwell of them holds nine times less cool gas, line by line in the median.
+- The dipped lines hold the prominences: each of the 50 has a thread, from its first condensation on for nearly all the time. A
+  condensation forms off the bottom of the dip, slides into it with damped swings and grows there. A dip of less than 1 Mm is enough for
+  11 of 13 more. On the 57 lines without any the cool gas gathers not at the top but low on one leg, some 7 Mm up, where the line runs
+  nearly level, slides slowly down and falls, and the cycle starts again: at any time 18–30 of them hold gas that condensed over two
+  hours before. Ten kept one and the same for more than a day, two of these to the end. Eight never condense, among them the two for
+  which `steady.js` finds a state that lasts: one is at rest in it, the other goes round every 5.4 hours, and gas low on one of its legs
+  cools to some 10⁵ K each time without condensing. The filaments at 17–27° hold threads on 41 of their 49 lines, that at −39° on 15 of
+  24.
+- For the first day the threads are as heavy as real ones, at its end as the heaviest of them, in 5.6 G in the median, where 3–15 G are
+  measured in quiescent prominences ([Mackay et al. 2010](https://arxiv.org/abs/1001.1635)). At its end 81 of 88 still weigh less than
+  the strongest pull of their line, but two thirds are past the quarter of it from which up lines give way in 3D. (With the heating of
+  Luna et al. they were five times too heavy.) And in the dips they grow steadily, by 6·10⁻⁶ g an hour for each cm², so that after two
+  days half of all have passed the whole pull, for here the lines are rigid and a thread at rest loses nothing. Real ones do lose: a
+  prominence seen forming in the loops of an active region drained nearly as fast as it condensed ([Liu, Berger & Low
+  2012](https://arxiv.org/abs/1201.0811)). That needs more than single lines, so the mass still belongs to an hour.
+- How many lines condense and how much hangs on the length within which their heat is left, which nobody has measured on such lines:
+  with 10, 20 and 40 Mm 38, 33 and 23 of 40 of them do within a day (on cells of 1000 km), and those that hold cool gas at its end have
+  15, 11 and 6·10⁻⁵ g cm⁻² of it along the line in the median.
 - The condensed plasma sits at the floor of the model, 2·10⁴ K: below it the radiation of real prominences is optically thick
   and their hydrogen partly neutral, which this model leaves out.
 - How many threads a real prominence holds the 1D model cannot say, so its mass is given per thread (200 km across, as Luna et
   al. take them) and per filling factor of the dips of stage 3, whose coarse cells bound the volume from above.
-- The field at the threads is as strong as measured: 5.6 G in the median and 1.6–17 G from filament to filament, where 3–15 G are found
-  in quiescent prominences ([Mackay et al. 2010](https://arxiv.org/abs/1001.1635)). (In the run of 21 December 2026 it was 2.1 G in the
-  median, in a corona of other regions on finer cells that had lost much of its twist to the scheme, and with a fifth of its lines in
-  polar crowns, at 0.8 G, of which this run has none.) Yet four threads of five are heavier than it can hold: they weigh more than the
-  strongest pull of their own line, B²/2π on a unit of area, 5 times more in the median (13 then); only the 18 in the filament with 17 G
-  stay about within it. So these masses are those of a heating and an hour, not yet of this star.
 
 ***Checks*** (`npm run checks`, on tubes of constant cross-section over 10 Mm of chromosphere): a chromosphere under a 1 MK corona in
 hydrostatic balance held for an hour moves by |v| ≤ 10⁻⁸ cm/s; a loop of 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ settles at 2.70 MK and
@@ -566,17 +624,17 @@ Rosner, Tucker & Vaiana (1978), which use an older Λ(T); a line of 250 Mm with 
 2.9 h and keeps its thread in the dip. On that line, cells of 250 km give the mass of the thread of 125 km within 1.4% after 10 h.
 
 ***Limits:*** each line on its own, the field fixed: the threads neither bend the field nor push one another, and nothing erupts;
-the field is that of one moment of stage 3; one heating for every line, not tied to its field and as strong as in an active region,
-so that every line condenses is put in with it; the cool plasma optically thin and at 2·10⁴ K; nothing drains, and the masses of
-whole filaments rest on an assumed filling of their dips.
+the field is that of one moment of stage 3; the heating steady, and how low the lines leave it not known; the cool plasma optically thin
+and at 2·10⁴ K; a thread at rest never drains, and the masses of whole filaments rest on an assumed filling of their dips.
 
 ***`config.json`, `prominence`:***
 - `from` — the magnetofriction run whose corona to use, or null for the newest; `lines`, `perFilament` — how many lines, at most
   from each filament; `shortest`, `longest` — their lengths (Mm)
-- `cell` (km); `chromosphere` — `temperature` (K), `depth` (Mm); `heating` — `background`, `foot` (erg cm⁻³ s⁻¹), `share` (of the
-  heating at the other foot), `scale` (Mm); `pressure` (dyn cm⁻², of the starting corona in the middle of the line)
-- `ramp` (s, over which the heating of the feet comes on); `hours`; `every` (minutes between samples); `points` (along each line in
-  the pictures); `courant`; `cool` (K, the condensed plasma); `workers` (threads); `seed` (the lines and the stronger feet)
+- `cell` (km); `chromosphere` — `temperature` (K), `depth` (Mm); `hours`; `every` (minutes between samples); `points` (along each line
+  in the pictures); `courant`; `cool` (K, the condensed plasma); `workers` (threads); `seed` (the lines and the stronger feet)
+- the heating is that of all links (`heating`, stage 2). `--published` lays `published.prominence` over this block, the heating of Luna
+  et al. (2012): `heating` — `background`, `foot` (erg cm⁻³ s⁻¹), `share` (of the heating at the other foot), `scale` (Mm); `pressure`
+  (dyn cm⁻², of the starting corona in the middle of the line); `ramp` (s, over which the heating of the feet comes on)
 
 ***A run*** goes into `runs/<start>-prominence/`: `config.json`; `history.json` (each line: its filament, length, dip, top, the
 field at its feet, and every `every` minutes the hottest temperature, the hot mass and its condensations); `pictures.bin` (T and n
@@ -588,9 +646,10 @@ along each line in time, float32 log10); `final.bin` (each line's points in spac
 npm run prominence
 ```
 
-The 60 lines of `config.json` for 24 hours take about 2 hours on 4 free threads of the laptop (a line of ~400 Mm about 7 minutes
-on a core); 120 lines take 55 minutes on a rented 32-core machine for $1.1 (docs/running.md). The page and the video of
-a run again from its files: `node src/prominence-report.js runs/<start>-prominence`.
+The 60 lines of `config.json` for 24 hours take some 3 hours on 4 threads of the laptop beside other runs, and so did, on 5, the 120
+lines above for two days on cells twice as long; heated as Luna et al., 120 lines for a day took 55 minutes on a rented 32-core machine
+for $1.1 (docs/running.md). The page and the video of a run again from its files: `node src/prominence-report.js
+runs/<start>-prominence`.
 
 ## :zap: Stage 5: the MHD core and local flares
 
@@ -750,17 +809,18 @@ saturated as a variant) with TRAC along every field line, so that the transition
 losses; a heating that holds the corona row by row, none in the transition region and the chromosphere, which the conductive flux
 from above and the losses' floor hold; the atmosphere relaxed for 60 s as a column of the same cells before the flare; and at the
 open top, where hotter than 5 MK, the temperature falling off over 20 Mm into the boundary, as Ruan et al. let the jet's heat out.
-Reconnection starts from a blob of resistivity at 50 Mm (6.4·10¹⁴ cm² s⁻¹ within 2.4 Mm, for 31 s) and goes on by itself, by a
-resistivity that sets in where the sheet has thinned to δ = 0.8 Mm on either side of its middle, about four cells: where the
-current |J| passes B₀/δ it grows as s v_A δ (|J| δ/B₀ − 1), s = 0.3, to at most 4.9·10¹⁵ cm² s⁻¹ (v_A = 2030 km/s beside the sheet
-at 50 Mm). On the Sun a sheet thins to some meters before the collisionless motions of electrons and ions reconnect it; this
-stands in for them on the scale of the cells, after Yokoyama & Shibata ([docs/architecture.md](docs/architecture.md), "The
-flare"). The run measures, as it goes, the reconnected flux through the principal X point and how much of it the resistivity
-gives, the plasmoids (the O points of the flux function along the sheet), the inflow beside the sheet and, below 100 Mm, the
-outflows, the evaporation (upflows faster than 50 km/s in plasma over 2 MK between 3 and 15 Mm, more than 1 Mm from the sheet: the
-fastest and the mass-weighted mean), the density of the loops over 5 MK, the emission measure over temperature (DEM) and the two
-GOES channels, from the thermal free-free emission of the box taken 100 Mm deep along the sheet, as Druett et al. (2024) take
-theirs.
+(This is their corona, and the numbers below are of flares in it: `npm run flare -- --published`. By default the flare now stands in the
+corona that the one law of heating gives, told after the rest.) Reconnection starts from a blob of resistivity at 50 Mm (6.4·10¹⁴ cm²
+s⁻¹ within 2.4 Mm, for 31 s) and goes on by itself, by a resistivity that sets in where the sheet has thinned to δ = 0.8 Mm on either
+side of its middle, about four cells: where the current |J| passes B₀/δ it grows as s v_A δ (|J| δ/B₀ − 1), s = 0.3, to at most 4.9·10¹⁵
+cm² s⁻¹ (v_A = 2030 km/s beside the sheet at 50 Mm). On the Sun a sheet thins to some meters before the collisionless motions of
+electrons and ions reconnect it; this stands in for them on the scale of the cells, after Yokoyama & Shibata
+([docs/architecture.md](docs/architecture.md), "The flare"). The run measures, as it goes, the reconnected flux through the principal X
+point and how much of it the resistivity gives, the plasmoids (the O points of the flux function along the sheet), the inflow beside the
+sheet and, below 100 Mm, the outflows, the evaporation (upflows faster than 50 km/s in plasma over 2 MK between 3 and 15 Mm, more than 1
+Mm from the sheet: the fastest and the mass-weighted mean), the density of the loops over 5 MK, the emission measure over temperature
+(DEM) and the two GOES channels, from the thermal free-free emission of the box taken 100 Mm deep along the sheet, as Druett et al.
+(2024) take theirs.
 
 ![The standard flare at 150 s: the temperature (left) and the density (right) around the current sheet, with the field lines](docs/images/flare.png)
 
@@ -769,12 +829,12 @@ the temperature (left, from 0.6 MK in black to 50 MK in white) and the density (
 yellow), the field lines in white. The X point stands at 95 Mm, above the picture: the hot column is the jet that comes down from
 it. A plasmoid has come down on the reconnected loops, which fill with plasma evaporated from the chromosphere.*
 
-| Cells below 100 Mm; the sheet held at | 512² (195 km); δ = 0.8 Mm, the default | columns of 98 km at the sheet; 0.8 Mm | columns of 98 km at the sheet; 0.4 Mm | 2048² (49 km); by the grid alone | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
+| Cells below 100 Mm; the sheet held at | 512² (195 km); δ = 0.8 Mm, the default cells | columns of 98 km at the sheet; 0.8 Mm | columns of 98 km at the sheet; 0.4 Mm | 2048² (49 km); by the grid alone | Ruan et al. (2020), 48 km | Scaling laws, other models, observations |
 |---|---|---|---|---|---|---|
 | Reconnected flux by 60, 125, 150 s, 10¹⁰ Mx cm⁻¹ | 1.91, 4.44, 5.30 | 1.89, 4.73, – | 1.66, 4.30, 5.26 | 1.39, 3.88, 4.82 | | |
 | Mean rate of reconnection over 60–125 s | 0.055 B₀v_A | 0.062 | 0.057 | 0.054 | | by such a resistivity 0.06 (Yokoyama & Shibata 2001) |
 | Inflow beside the X point, median from 35 s on | 149 km/s, 0.07 of the Alfvén speed there | 178 km/s, 0.10 | 160 km/s, 0.09 | | | by such a resistivity 0.035–0.06 (Færder et al. 2024); observed 0.001–0.07 (Isobe et al. 2005; Narukage & Shibata 2006) |
-| Hottest plasma below the X point | 31 MK | 30 MK | 45 MK | 39 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 37 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³ and L = 69 Mm, the median height of the X point in the default run |
+| Hottest plasma below the X point | 31 MK | 30 MK | 45 MK | 39 MK | 30 MK below the termination shock | Yokoyama & Shibata: T_max ≈ 37 MK for B₀ = 35 G, n₀ = 1.4·10⁹ cm⁻³ and L = 69 Mm, the median height of the X point in the run of the first column |
 | Temperature of the GOES ratio, at most and at 150 s | 18.8, 14.3 MK | 18.6 MK, 15.5 at 125 s | 18.3, 16.7 MK | 18.4, 15.3 MK | loops ~20 MK, SXR spectrum 17 MK | T_max/3 ≈ 12 MK (Shibata & Yokoyama 2002) |
 | Reconnection outflows, up / down | 2370 / 1920 km/s | 2430 / 1840 km/s | 2370 / 2210 km/s | 2570 / 2390 km/s | up to 1600 km/s | |
 | Evaporation, fastest / mass-weighted | 900 / 283 km/s | 950 / 290 km/s | 930 / 292 km/s | 855 / 295 km/s | ~500 km/s at ~10¹⁰ cm⁻³ | blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009) |
@@ -837,28 +897,57 @@ it. A plasmoid has come down on the reconnected loops, which fill with plasma ev
   1024² broke down at 138 s; a face now holds at most 2.86 times what its cell does
   ([docs/architecture.md](docs/architecture.md)).
 
+***The flare in the corona of the one law of heating*** (`npm run flare -- --until 100`, on the default 512²). A line of 35 G that
+leaves through the top of the box and comes down as far beyond it, 600 Mm long, gets 3·10⁶ erg cm⁻² s⁻¹ at each foot. It has no steady
+state that lasts, and starts in the nearest to one, with 1.7·10⁹ cm⁻³ and 1.44 MK at 10 Mm, 8.2·10⁸ and 1.97 MK at 50: half the density
+of the corona of Ruan et al. or little more, and 3–22% cooler there, a third cooler at 100 Mm. (Over an active region at the limb Fe
+XIII shows 1.3·10⁹ and 7·10⁸ cm⁻³ at 10 and 50 Mm, [Gupta 2017](https://arxiv.org/abs/1612.09551).) What a flare makes of it:
+
+| 512², δ = 0.8 Mm, to 100 s | In the corona of the law | In that of Ruan et al. |
+|---|---|---|
+| Density and Alfvén speed beside the sheet at 50 Mm | 8.2·10⁸ cm⁻³, 2670 km/s | 1.4·10⁹ cm⁻³, 2030 km/s |
+| Reconnected flux by 60, 100 s, 10¹⁰ Mx cm⁻¹ | 2.85, 4.93 | 1.91, 3.49 |
+| Mean rate of reconnection over 60–100 s | 0.056 B₀v_A | 0.056 B₀v_A |
+| Inflow beside the X point, median over 35–100 s | 206 km/s, 0.085 of the Alfvén speed there | 162 km/s, 0.081 |
+| Hottest plasma below the X point | 39 MK | 31 MK |
+| Temperature of the GOES ratio, at most | 20.5 MK | 18.8 MK |
+| Reconnection outflows, up / down, at most | 2990 / 2490 km/s | 2370 / 1920 km/s |
+| Evaporation, fastest / mass-weighted, at most | 1070 / 410 km/s | 900 / 280 km/s |
+| Loops over 5 MK, at most | 1.5·10¹⁰ cm⁻³ | 1.8·10¹⁰ cm⁻³ |
+| GOES 1–8 Å (continuum only) at 50, 60, 100 s | C1.1, C2.3, C4.1 | B3.0, B8.2, C2.7 |
+
+- The thinner corona changes the pace and not the rate: in units of B₀v_A the sheet reconnects as before, and v_A is 1.32 times higher.
+  All of it is still the resistivity's (100% within 0.1%).
+- So the flare runs ahead of the other: by 9 s in the flux when that is at 40 s and by 28 when it is at 100, by 6 to 26 s in the soft
+  X-rays. Its flows are 1.2–1.5 times faster. Its soft X-rays are three to four times as strong at 45–55 s and 1.1–1.5 times from 70 s
+  on. The loops fill to about the same density, for the pressure of the field sets that.
+- The hottest plasma, at 39 MK, is as hot as the scaling law of [Shibata & Yokoyama (2002)](https://arxiv.org/abs/astro-ph/0206016) has
+  it for this density and height of the X point. The flare in the other corona stays under that law, at 31 MK for 35; why is open. Both
+  let the electrons carry more heat than they can in so thin and hot a plasma (saturated conduction, above).
+
 ***Limits of the flare*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): the resistivity stands in
 for what electrons and ions do on some meters, and the hottest plasma below the X point still hangs on the thickness at which it
-holds the sheet; no electron beams (Ruan et al. found conduction alone evaporates the chromosphere too); GOES from the continuum
-only, a lower bound (the DEM kept at every output lets an instrument's full response be applied later); uniform gravity, an
-isothermal chromosphere of fully ionized hydrogen, the losses of Klimchuk, Patsourakos & Cargill (2008); 150 s only, the gradual
-phase out of reach of the cost of conduction (and a longer run needs a higher top still); 2.5D, so the plasmoids are islands,
-not flux ropes.
+holds the sheet; no electron beams (Ruan et al. found conduction alone evaporates the chromosphere too); conduction beyond what the
+electrons can carry, as theirs; GOES from the continuum only, a lower bound (the DEM kept at every output lets an instrument's full
+response be applied later); uniform gravity, an isothermal chromosphere of fully ionized hydrogen, the losses of Klimchuk, Patsourakos &
+Cargill (2008); 150 s only (100 in the corona of the law), the gradual phase out of reach of the cost of conduction (and a longer run
+needs a higher top still); 2.5D, so the plasmoids are islands, not flux ropes.
 
 ***`config.json`, `flare`:*** `cells` — across the box and up to `height`; `width`, `height` (Mm); `columns` — if given, instead
 of equal ones, `cell` (Mm) wide `within` (Mm) of the sheet and wider by `growth` of the way from there; `reach` (Mm) — the top of
 the box, above `height` in rows that widen by `growth` of the way up (without `reach` the box ends at `height`); `sides` — open
 ("outflow", the default) or walls ("wall"); `field` B₀ (G), `sheet` w (Mm); `chromosphere` — `temperature` (K), `top`, `smoothing`
-(Mm); `corona` — `flux` F_c (erg cm⁻² s⁻¹), `base` T_tr (K), `density` (cm⁻³) `at` a height (Mm); `conduction` — `coefficient` κ₀,
-`saturation`, `stages` (the most stages of conduction a step), `trac`; `gravity` (cm s⁻²); `heating` — `from` (K): the starting
-temperature from which up the rows are heated; `relax` (s): how long the column relaxes before the flare; `top` — `above` (K),
-`scale` (Mm): the hot open top, `straight`: the field leaves it at right angles; `courant`, if given — the share of a cell that
-the fastest signal may cross in a step (0.7); `trigger` — `eta` (code units), `height`, `radius` (Mm), `until` (s); `anomalous` —
-`thickness` δ (Mm; four cells of the sheet's columns or more), `strength` s; or, as Ruan et al. have it, α (v_d/v_c − 1) where the
-drift speed v_d = |J|/ρ passes v_c, once the trigger is over: `coefficient` α, `threshold` v_c, `max` (code units), `scale` (Mm,
-the Gaussian in height); or null; `uniform` (cm² s⁻¹), if given — a resistivity everywhere; `follow` (s) — how often the X point
-is looked up between the outputs; `depth` along the sheet for GOES (Mm); `until`, `every` (s); `save` — the state every so many
-outputs.
+(Mm); `conduction` — `coefficient` κ₀, `saturation`, `stages` (the most stages of conduction a step), `trac`; `gravity` (cm s⁻²);
+`relax` (s): how long the column relaxes before the flare; `top` — `above` (K), `scale` (Mm): the hot open top, `straight`: the field
+leaves it at right angles; `courant`, if given — the share of a cell that the fastest signal may cross in a step (0.7); `trigger` —
+`eta` (code units), `height`, `radius` (Mm), `until` (s); `anomalous` — `thickness` δ (Mm; four cells of the sheet's columns or more),
+`strength` s; or, as Ruan et al. have it, α (v_d/v_c − 1) where the drift speed v_d = |J|/ρ passes v_c, once the trigger is over:
+`coefficient` α, `threshold` v_c, `max` (code units), `scale` (Mm, the Gaussian in height); or null; `uniform` (cm² s⁻¹), if given — a
+resistivity everywhere; `follow` (s) — how often the X point is looked up between the outputs; `depth` along the sheet for GOES (Mm);
+`until`, `every` (s); `save` — the state every so many outputs. The corona and its heating are those of the law for all links
+(`heating`, stage 2); `--published` lays `published.flare` over this block, the corona of Ruan et al.: `corona` — `flux` F_c (erg cm⁻²
+s⁻¹), `base` T_tr (K), `density` (cm⁻³) `at` a height (Mm); `heating` — `from` (K): the starting temperature from which up the rows are
+heated.
 
 ***A run*** goes into `runs/<start>-flare/`: `config.json`; `history.json` (at each output the measures above, the energies, what
 the resistivity has reconnected, its largest value and its area, and the work done so far); `frames.bin` (log T, log n and A_z at
@@ -871,31 +960,37 @@ state in `failure.bin`.
 npm run flare
 ```
 ```bash
+npm run flare -- --published
+```
+```bash
 npm run flare -- --resume runs/<start>-flare --until 200
 ```
 ```bash
 node src/flare-report.js runs/<start>-flare
 ```
 
-The default 512² takes 37 minutes on the laptop's integrated GPU with nothing else on it, with columns of 98 km at the sheet
-(`columns`: { "cell": 0.098, "within": 4, "growth": 0.02 }, 316 of them) and δ = 0.4 Mm an hour and a half. Past 150 s the open
-top at 300 Mm begins to be felt: raise `reach` for longer runs. The 2048² run of the table (the code and the `config.json` of
-commit 86e85a2 with `cells` [2048, 2048], `every` 2.5, `save` 8) took 5 hours on a rented RTX 4090, the first 1.6 of them beside
-other runs (docs/running.md); conduction holds its step at 0.5–1 ms once the loops are hot.
+The default 512² takes three quarters of an hour to 100 s on the laptop's integrated GPU with nothing else on it, and to 150 s by
+estimate one to two hours more, for conduction in the thin hot plasma holds the step down; in the corona of Ruan et al. it takes 37
+minutes to 150 s, and there with columns of 98 km at the sheet (`columns`: { "cell": 0.098, "within": 4, "growth": 0.02 }, 316 of them)
+and δ = 0.4 Mm an hour and a half. Past 150 s (in the thinner corona of the law, by estimate, past 140) the open top at 300 Mm begins to
+be felt: raise `reach` for longer runs. The 2048² run of the table (the code and the `config.json` of commit 86e85a2 with `cells` [2048,
+2048], `every` 2.5, `save` 8) took 5 hours on a rented RTX 4090, the first 1.6 of them beside other runs (docs/running.md); conduction
+holds its step at 0.5–1 ms once the loops are hot.
 
-***The prominence in 2.5D*** (`npm run prominence2d`), set up as Xia, Chen & Keppens (2012) set theirs: a sheared arcade over a
-photospheric neutral line, the nonlinear force-free field of Low (1977) with B₀ = 4 G and the shear μ = 0.95 (at 20 Mm the field
-makes 45° with the line), its field lines in the plane arcs of circles; a chromosphere of 10⁴ K up to 2.7 Mm under a corona shaped
-by a conductive flux of 2·10⁵ erg cm⁻² s⁻¹, 2·10¹³ hydrogen nuclei per cm³ at the bottom, 10:1 hydrogen and helium; heated by c₀B²
-(c₀ = 7.5·10⁻⁶ erg cm⁻³ s⁻¹ G⁻²) and, over the neutral line below 6 Mm, by a share of its own losses, as theirs is, and relaxed
-under that for an hour; then, from t = 0, heated at the feet as well, 10⁻² (B_y/B₀)² erg cm⁻³ s⁻¹ up to 3 Mm and falling off as
-e^{−(y−3 Mm)²/30 Mm²} above (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a show). Spitzer
-conduction along the field (κ₀ = 10⁻⁶) with TRAC, the losses of Klimchuk, Patsourakos & Cargill (2008) down to 10⁴ K, uniform
-gravity, in a box of 60 × 40 Mm holding the whole arcade, tied on all four sides. `prominence2d.js` measures, as the run goes, the
-corona 20 Mm over the neutral line, the fastest flow and the hottest plasma; the prominence as Xia et al. count it, the plasma
-denser than 4.2·10¹⁰ cm⁻³ above 8 Mm: its mass per cm along the line and its mean temperature; its body, its dense cells joined
-together: bottom, top, width, where its middle stands and how far it leans, and its density, field and β near its ends; how much
-higher the field line through its middle lies 3 Mm to either side (the dip); the top of the transition region over the line.
+***The prominence in 2.5D*** comes in two setups: a filament channel in the corona of the one law of heating, the default, told further
+down, and before it (`npm run prominence2d -- --published`) the arcade of Xia, Chen & Keppens (2012): a sheared arcade over a
+photospheric neutral line, the nonlinear force-free field of Low (1977) with B₀ = 4 G and the shear μ = 0.95 (at 20 Mm the field makes
+45° with the line), its field lines in the plane arcs of circles; a chromosphere of 10⁴ K up to 2.7 Mm under a corona shaped by a
+conductive flux of 2·10⁵ erg cm⁻² s⁻¹, 2·10¹³ hydrogen nuclei per cm³ at the bottom, 10:1 hydrogen and helium; heated by c₀B² (c₀ =
+7.5·10⁻⁶ erg cm⁻³ s⁻¹ G⁻²) and, over the neutral line below 6 Mm, by a share of its own losses, as theirs is, and relaxed under that for
+an hour; then, from t = 0, heated at the feet as well, 10⁻² (B_y/B₀)² erg cm⁻³ s⁻¹ up to 3 Mm and falling off as e^{−(y−3 Mm)²/30 Mm²}
+above (their λ = 3 in units of 10 Mm, as the contours of the heating in their Figure 1a show). Spitzer conduction along the field (κ₀ =
+10⁻⁶) with TRAC, the losses of Klimchuk, Patsourakos & Cargill (2008) down to 10⁴ K, uniform gravity, in a box of 60 × 40 Mm holding the
+whole arcade, tied on all four sides. `prominence2d.js` measures, as the run goes, the corona 20 Mm over the neutral line, the fastest
+flow and the hottest plasma; the prominence as Xia et al. count it, the plasma denser than 4.2·10¹⁰ cm⁻³ above 8 Mm (in the channel,
+which hardly gets so dense, from 10¹⁰ up): its mass per cm along the line and its mean temperature; its body, its dense cells joined
+together: bottom, top, width, where its middle stands and how far it leans, and its density, field and β near its ends; how much higher
+the field line through its middle lies 3 Mm to either side (the dip); the top of the transition region over the line.
 
 ![The prominence at 143 minutes on 1536 × 1024 cells: the temperature (left) and the density (right) of a vertical sheet over the neutral line, the field lines bent into dips around it](docs/images/prominence.png)
 
@@ -998,22 +1093,65 @@ km cells without TRAC in the table is from this restart, the rest of the table f
 39 and 20 km cells, with TRAC and without, and that on 10 km without it come out the same in every digit, and on 5 km it would
 have acted in no cell in the two minutes before the shells met.
 
+***A filament channel under the one law of heating*** (`npm run prominence2d`): an arcade of the same kind six times as wide, its lines
+100–370 Mm long, 7–8 G over the neutral line and at 12° to it at 20 Mm, in a box of 100 × 50 Mm on 256 × 160 cells (391 × 313 km). Every
+line is heated by the law of all links (stage 2), here steadily with some 9·10⁵ erg cm⁻² s⁻¹ along the field at each foot, a seventh to
+a ninth of what comes up the feet of the arcade above; nothing is switched on. The corona starts in the steady states of its lines, or
+in the nearest to them where there is none that lasts, as on all but the short ones, at 1.4 MK and 3.2·10⁸ cm⁻³ 20 Mm over the neutral
+line.
+
+![The channel at 2.4, 5, 8.2 and 8.6 hours: the temperature (top) and the density (bottom), a sheet of cool gas that grows over the neutral line, leans and slides down one side](docs/images/channel.png)
+
+*The channel at 2.4, 5, 8.2 and 8.6 hours: the temperature (top, black under 10 kK, white over 2.5 MK) and the density (bottom, from 10⁸
+cm⁻³ in dark blue to 3·10¹¹ in yellow), the field lines in white, the whole box.*
+
+| | The channel | The Sun and other models |
+|---|---|---|
+| First condensation | after 2.1 h, 16 Mm over the neutral line | 1.4–2.7 h in arcades heated 5–20 times as strongly at the feet ([Keppens & Xia 2014](https://arxiv.org/abs/1405.3419) and others) |
+| The sheet at 5 h (from 10¹⁰ cm⁻³ up): bottom – top, width | 7 – 46 Mm, 0.8 Mm wide; by 7 h it stands on the chromosphere, and thinner cool gas goes on up to the lid of the box at 50 | filaments on average 42 Mm high and 6.6 Mm thick (surveys quoted by Anzer 1969) |
+| Its density, temperature, β | (1–4)·10¹⁰ cm⁻³, 12 kK, 0.02–0.05 | 10¹⁰–10¹¹ cm⁻³, 7–9 kK (Labrosse et al. 2010); β 0.5–1.1 in one ([Hillier et al. 2012](https://arxiv.org/abs/1211.0742)) |
+| Mass: in the first hour, later, at the most | 280, then 60 g cm⁻¹ min⁻¹; 3.7·10⁴ g cm⁻¹ at 8.5 h | 80–200 g cm⁻¹ min⁻¹ condense in a 3D box that heats itself ([Zessner et al. 2026](https://arxiv.org/abs/2605.00102)); some (0.5–2)·10⁵ g cm⁻¹ by the columns of six quiescent prominences (Schwartz et al. 2015) |
+| How long it stands | upright to 6.5 h; then it leans, 20° at 8 h, and by 9 h it has slid down one side | days to weeks, in dips that were there before |
+
+- With so little heat, left near the feet, the long lines of a channel condense by themselves within hours, and the gas gathers into a
+  vertical sheet as dense as observed ones and several times thinner. It fills the box up to its lid, so its height says nothing.
+- But it does not stay. Its weight bends the lines under it by 0.4–1 Mm within 3 Mm, and these dips move along with it, so that nothing
+  brings it back: once it is off the middle it goes on, e times as far every half hour. It has to be so. Sheets condensed at the tops of
+  arched lines are unstable to such a slide ([Drake, Mok & Van Hoven 1993](https://doi.org/10.1086/173009)). What may hold them, if they
+  are light, is the gas that they press together under them ([Adrover-González et al. 2021](https://arxiv.org/abs/2103.11756)); by that
+  measure this one is too heavy above 30 Mm after some three hours, and lower down later. From then on nothing but the evenness of the
+  box keeps it upright, and rounding decides to which side it goes, and when: two more runs that started from somewhat other states of
+  the lines, one with a corona 11% off in its temperature in the median, the other the same in six cells of seven, had it at its
+  heaviest after 7.4 and 10.2 hours, with 3.2 and 4.2·10⁴ g cm⁻¹. (On cells twice as wide it gathers half as much and is gone two hours
+  sooner: neither its mass nor its time has settled.) Of 9000 runs along single lines none without a dip kept its cool gas ([Pelouze et
+  al. 2022](https://arxiv.org/abs/2110.09975)), and whole arcades of this kind rain ([Fang et al.
+  2015](https://arxiv.org/abs/1507.00882)). The sheet of Xia et al. was held in its place by a mirror over the neutral line; ours in the
+  same arcade, whole, leans as well.
+- After it has fallen the arcade heats up to 1.4 MK, fills and cools again, and after 13.3 h, eleven hours after the first time, it
+  condenses anew (`--until 50400`). But by then its two sides are no longer alike: the gas comes 12 Mm off the middle and moves down at
+  once, and at 14 h there is a fifth of the mass of the first sheet.
+- So a prominence that lasts needs dips that are there before the gas: a flux rope, or a channel whose shear changes along it. Stage 3
+  makes such lines, and stage 4 fills them; a box that holds both has to be in 3D.
+
 ***Limits of the prominence*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): 2.5D, a sheet whose
 field lines all lie in the plane (no plumes, bubbles or threads side by side, no flux rope); the condensed plasma at the losses'
-floor of 10⁴ K, optically thin and fully ionized; the heating put in as Xia et al. put theirs and never switched off, so no
-drainage; uniform gravity; the losses of Klimchuk et al., not Colgan et al.; a closed box.
+floor of 10⁴ K, optically thin and fully ionized; the heating steady, that of Xia et al. never switched off, so that nothing drains from
+their arcade; uniform gravity; the losses of Klimchuk et al., not Colgan et al.; a closed box, a third of whose corona in the channel
+lies on lines that come down outside it.
 
 ***`config.json`, `prominence2d`:*** `cells`, `width`, `height` (Mm); `field` — `strength` B₀ (G), `shear` μ, `concentration` k
-(Mm⁻¹); `chromosphere` — `temperature` (K), `top`, `smoothing` (Mm); `corona` — `flux` F_c (erg cm⁻² s⁻¹), `density` (of
-hydrogen, cm⁻³) `at` a height (Mm); `helium` (nuclei per hydrogen nucleus); `conduction` — `coefficient` κ₀, `saturation`,
-`stages`, `trac`; `gravity` (cm s⁻²); `heating` — `background` c₀ (erg cm⁻³ s⁻¹ G⁻²), `compensation` — `below`, `width` (Mm), and
-`foot` — `rate` C₁ (erg cm⁻³ s⁻¹), `top` (Mm), `scale` λ (Mm²); `relax` (s before t = 0); `prominence` — `density` (cm⁻³) and
-`above` (Mm), what counts as the prominence, and `floor` (Mm), how far down its body is followed; `until`, `every` (s); `save` —
-the state every so many outputs.
+(Mm⁻¹); `chromosphere` — `temperature` (K), `top` (Mm); `helium` (nuclei per hydrogen nucleus); `conduction` — `coefficient` κ₀,
+`saturation`, `stages`, `trac`; `gravity` (cm s⁻²); `alfven` (km/s, the largest Alfvén speed, kept by adding mass, or null: it is at
+work under the lid of the channel once the sheet has slid off); `relax` (s before t = 0); `prominence` — `density` (cm⁻³) and `above`
+(Mm), what counts as the prominence, and `floor` (Mm), how far down its body is followed; `until`, `every` (s); `save` — the state every
+so many outputs. The heating is that of all links (`heating`, stage 2); `--published` lays `published.prominence2d` over this block, the
+arcade of Xia et al. in its box and on its cells, with its times and `smoothing` (Mm) of the chromosphere's top, `corona` — `flux` F_c
+(erg cm⁻² s⁻¹), `density` (of hydrogen, cm⁻³) `at` a height (Mm) — and `heating` — `background` c₀ (erg cm⁻³ s⁻¹ G⁻²), `compensation` —
+`below`, `width` (Mm), and `foot` — `rate` C₁ (erg cm⁻³ s⁻¹), `top` (Mm), `scale` λ (Mm²).
 
 ***`config.json`, `tracLine`:*** `apex` (Mm), `cells` (km), `trac` (with, without or both), `workers` (threads, a run each),
-`every` (s); the rest from `prominence2d`. A check goes into `runs/<start>-trac-line/`: `config.json`, `history.json`,
-`report.html`.
+`every` (s); the rest from the arcade of Xia et al. (`published.prominence2d`). A check goes into `runs/<start>-trac-line/`:
+`config.json`, `history.json`, `report.html`.
 
 ***A run*** goes into `runs/<start>-prominence2d/`: `config.json`; `history.json` (at each output the measures above, the
 energies and the work done so far); `frames.bin` (log T, log n and A_z on square blocks of cells, at most ~400 across, float32);
@@ -1024,7 +1162,10 @@ energies and the work done so far); `frames.bin` (log T, log n and A_z on square
 npm run prominence2d
 ```
 ```bash
-npm run prominence2d -- --resume runs/<start>-prominence2d --until 12000
+npm run prominence2d -- --published
+```
+```bash
+npm run prominence2d -- --resume runs/<start>-prominence2d --until 50400
 ```
 ```bash
 node src/prominence2d-report.js runs/<start>-prominence2d
@@ -1033,10 +1174,10 @@ node src/prominence2d-report.js runs/<start>-prominence2d
 npm run trac-line -- --cells 39,20 --workers 2
 ```
 
-The default 384 × 256 (156 km) takes 22 minutes on the laptop's integrated GPU. The runs on 1536 × 1024 (39 km, `cells` [1536,
-1024]) took about 2 hours each, two side by side on one rented RTX 4090, $2.05 with the 768 × 512 run (docs/running.md). The check
-takes 4.5 minutes a run on 39 km cells on a core and about (39/n)² times that on n km: the runs on 5 km took 5 hours on rented
-cores.
+The channel takes an hour and a half for its 12 on the laptop's integrated GPU, the arcade of Xia et al. on 384 × 256 cells (156 km) 22
+minutes by itself. Its runs on 1536 × 1024 (39 km, `cells` [1536, 1024] in `published.prominence2d`) took about 2 hours each, two side
+by side on one rented RTX 4090, $2.05 with the 768 × 512 run (docs/running.md). The check takes 4.5 minutes a run on 39 km cells on a
+core and about (39/n)² times that on n km: the runs on 5 km took 5 hours on rented cores.
 
 ***When a flux rope lets go*** (`npm run rope`): a flux rope, a bundle of twisted field lines arched over the photosphere, carries
 a current that pushes itself outward, and the field of the sunspots beside it pulls it back. Where that field falls off with
@@ -1117,6 +1258,8 @@ gravity that falls with the height, Spitzer conduction with its flux saturated a
 box is 400 Mm on each side, on 186 × 212 × 187 cells, 1 Mm wide about the rope and 0.3 Mm high in the low atmosphere; the
 photosphere holds the feet of the lines, the sides and the top are open. The rope settles under friction for 30 s; at t = 0 it is
 let go, and nothing pushes it.
+(That corona is of the runs in the picture and in the table; since 28 December 2026 the rope stands by default in the one that the law
+of heating gives it, denser above, told after them.)
 
 ![The eruption of the flux rope on 1 Mm cells at 0, 210 and 290 s: its field lines over the magnetogram (top) and the light of the plasma (bottom)](docs/images/eruption.png)
 
@@ -1127,7 +1270,7 @@ the same side, gold around 1.6 MK, blue around 11 MK, white where both are brigh
 rope, then the arcade that the reconnection leaves and, high above it, the dense core of the ejecta. The sheet between the two, at
 80 MK and more, is too hot for either color.*
 
-| | 1 Mm (7.4 million cells) | 2 Mm (1.2 million) | 3 Mm (0.5 million), the default | 1 Mm, by lines | The Sun |
+| | 1 Mm (7.4 million cells) | 2 Mm (1.2 million) | 3 Mm (0.5 million), the default cells | 1 Mm, by lines | The Sun |
 |---|---|---|---|---|---|
 | The plasma that began at the top of the rope's axis, from 150 to 300 Mm | 1560 km/s | 1550 km/s | 1170 km/s | 1220 km/s | |
 | The axis itself (where the field across it turns) from 150 to 250 Mm | 950 km/s | 1020 km/s | 910 km/s | 760 km/s | |
@@ -1168,16 +1311,16 @@ rope, then the arcade that the reconnection leaves and, high above it, the dense
 - The field of the spots sets nearly everything. On 3 Mm cells, all else the same but the time of the settling and the largest
   Alfvén speed, which go with the field, 10, 20 and 40 G at the rope give 560, 1170 and 2170 km/s between 150 and 300 Mm;
   1.5·10³⁰, 7.6·10³⁰ and 2.95·10³¹ erg of motion in 2.6, 3.3 and 4.4·10¹⁵ g; and flares of A6.6, C2.4 and M6.6 (this one still
-  rising as the run ends). The speed goes about as the field, for the Alfvén speed sets the pace, the energy of the motion as its
-  square or a little faster, the soft X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et
-  al. 2024).
+  rising as the run ends). The speed goes about as the field, as the Alfvén speed does, the energy of the motion as its square or a
+  little faster, the soft X-rays as its fifth power (as the fourth between 20 and 65 G in the 2.5D flares of Druett et al. 2024).
 - Against the Sun the ejecta are of the stronger kind, twice as heavy as the mean and, by their energy, at the upper edge of the
   middle two thirds. The start is harder than that of any of the 95 ejections of Bein et al., who found it the harder the lower
-  and the more compact the source: 10.9 km/s² even over 150 s, against 6.8 at most; at 10 G it is 3.3. What sets the pace is the
-  Alfvén time over the height of the rope, 4.6 s at 81 G and 40 Mm. In that unit it starts more softly than the thin ropes above do
-  near their threshold: over ten of them it gains 0.009 h/τ_A², they 0.014–0.021. That it is let go far inside the unstable range
-  matters less: a thin rope on h/16 passes 2.5 h at 0.34 v_A with the spots at L = 1, at 0.24 with L = 1.35, on h/32 near its
-  threshold at 0.22. A field along the rope from outside and a prominence in it, neither of them here, would hold it back too.
+  and the more compact the source: 10.9 km/s² even over 150 s, against 6.8 at most; at 10 G it is 3.3. Its Alfvén time over the height
+  of the rope is short, 4.6 s at 81 G and 40 Mm. In that unit it starts more softly than the thin ropes above do near their threshold:
+  over ten of them it gains 0.009 h/τ_A², they 0.014–0.021 (in the corona of the law, below, where the time is twice as long, 0.014).
+  That it is let go far inside the unstable range matters less: a thin rope on h/16 passes 2.5 h at 0.34 v_A with the spots at L = 1, at
+  0.24 with L = 1.35, on h/32 near its threshold at 0.22. A field along the rope from outside and a prominence in it, neither of them
+  here, would hold it back too.
 - The flare is weak for what reconnects. The flares from C1 up, nine in ten of them C flares, take (5.4–21)·10²⁰ Mx under their
   ribbons, both signs together, in the middle three fifths (Kazachenko et al. 2017, whose Table 3 prints 10²¹, against its own
   areas, fields and shares); this one, a C1.7, takes 4.5·10²¹, two fifths of what their X2.2 took. What differs is the field: 55 G
@@ -1199,6 +1342,33 @@ rope, then the arcade that the reconnection leaves and, high above it, the dense
   sink by the errors of the grid, too, and rise after a small push). With the spots at 80 Mm and after 30 s it rises by itself, on
   3 Mm cells even when pushed down at 200 km/s.
 
+***The eruption in the corona of the one law of heating*** (`npm run eruption`, on the default 3 Mm cells). The law gives the rope 2.2
+MK and two to three times the gas, by how far down one counts it, and the lines high over it 1.7–1.8 MK and ever less of a surplus:
+1.6·10⁹ cm⁻³ at the top of its axis for 4·10⁸, 5·10⁸ at 100 Mm for 1.9·10⁸, 5.7·10⁷ at 300 for 5·10⁷. So the Alfvén speed at the top of
+the rope is 4500 km/s for 8600, and its time over the height of the rope 9.0 s for 4.6. (In a loop of 81 G [Brooks, Warren & Landi
+(2021)](https://arxiv.org/abs/2106.10884) measure 1.6·10⁹ cm⁻³ and 4500 km/s. Before hundreds of ejections [Aschwanden
+(2016)](https://arxiv.org/abs/1605.04952) finds 1.8 ± 0.3 MK and at most (1.3 ± 0.6)·10⁹. At 100 Mm over the limb Fe XIII shows 3.5·10⁸,
+Gupta 2017.) The same rope in the two:
+
+| 3 Mm cells | In the corona of the law | In the one heated in its rows | The Sun |
+|---|---|---|---|
+| The plasma that began at the top of the rope's axis, from 150 to 300 Mm; at most | 1170; 1310 km/s | 1170; 1550 km/s | |
+| The axis itself from 150 to 250 Mm | 880 km/s | 910 km/s | |
+| The acceleration of that plasma, at most over 20 s / over 150 s | 8.4 / 6.0 km/s² | 14.8 / 8.9 | peaks of 0.02–6.8 km/s² (Bein et al. 2011), 0.24–10 by the dimming ([Aschwanden 2017](https://arxiv.org/abs/1704.01993)) |
+| Ejecta (rising faster than 100 km/s): mass, kinetic energy | 4.1·10¹⁵ g, 9.6·10³⁰ erg | 3.3·10¹⁵ g, 7.6·10³⁰ erg | 1.55·10¹⁵ g, 1.96·10³⁰ erg in the geometric mean, within factors of 3 and 4.5 either way (Vourlidas et al. 2010) |
+| Soft X-rays at their peak, the temperature by the ratio of the channels | C1.4–1.5 from 440 s to the end, 9 MK | C2.4 at 430 s, 9.9 MK | |
+| Free energy when let go; spent by 300 s; by the time that plasma reaches the top of the box | 7.9·10³¹ erg; 13%; 39% at 501 s | 7.9·10³¹ erg; 16%; 43% at 489 s | some 30% in large events (Emslie et al. 2012) |
+| Reconnected flux by 300 s, by 600 s, both signs together | 2.3, 4.4·10²¹ Mx | 2.9, 4.8·10²¹ | |
+
+- The start is softer: the speed grows e-fold in 76 s for 60, and the hardest 20 seconds have little more than half of the acceleration.
+  That is about what the same forces would leave with two to three times the gas in the rope. So on these cells it lies now at the edge
+  of what is seen on the Sun, and no longer beyond it. (In the other corona the start was a third harder on 1 Mm than on 3.)
+- Between 150 and 300 Mm the rope is as fast on average as before, if 15% slower at its fastest: high up the two coronae differ little,
+  and the box over 62 Mm holds 1.06 times as much gas, though over the middle of the rope it is 2.4 times. The ejecta have 1.2 times the
+  mass and the energy. They are 2.6 times as heavy as the mean of those observed and carry five times its energy, a little more than the
+  middle two thirds do.
+- The flare under it is fainter and later, for less has reconnected by the same time: 0.8 times the flux by 300 s, 0.9 times by 600.
+
 ***Limits of the eruption*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): the rope is put in by a
 formula, already past its threshold, so nothing is said of what brought it there; two equal spots, everything the same after half
 a turn; nothing over the rope but the field of its own spots, 0.6 G at 200 Mm, where the corona of stage 3 has a horizontal field of
@@ -1217,11 +1387,13 @@ height and by sinking; `sample` (τ_A).
 ***`config.json`, `eruption`:*** `rope` — `apex` (Mm, the height of the ring's axis), `depth`, `radius`, `spots`, `guide` (in
 apexes), `smooth` (as in `rope`), `strap` (G, the field of the spots at the ring); `box` — `side`, half its width, and `top` (Mm);
 `cells` — `rope` and `low` (Mm: about the rope, in the low atmosphere), `wide`, `long`, `high` and `deep` (Mm: how far these reach
-across the rope, along it and up), `growth`; `chromosphere`, `corona`, `conduction` (and its `reach`, Mm: the longest way over
-which the temperature is taken to fall off where the flux saturates), `gravity`, `heating`, `relax` as for the flare; `alfven`
-(km/s, the largest Alfvén speed); `calm` — `seconds` and `rate` (s⁻¹) of the friction; `net` — the grid of the photosphere whose
-lines are followed to their ends, `points` on a side, `reach` in distances of a spot; `until`, `every`, `sample` (s); `trace`,
-`save` — the net and the state every so many outputs.
+across the rope, along it and up), `growth`; `chromosphere`, `conduction` (and its `reach`, Mm: the longest way over which the
+temperature is taken to fall off where the flux saturates), `gravity` as for the flare; `corona`, `heating`, `relax` and
+`chromosphere.smoothing` (Mm), if given, a corona heated in its rows, as the flare has them by Ruan et al. (`flare`, `published.flare`;
+the runs of the table had { "flux": 2e5, "base": 1e5, "density": 1e9, "at": 10 }, { "from": 5e5 }, 200 and 0.15), else all that heats it
+is the law for all links (`heating`, stage 2); `alfven` (km/s, the largest Alfvén speed); `calm` — `seconds` and `rate` (s⁻¹) of the
+friction; `net` — the grid of the photosphere whose lines are followed to their ends, `points` on a side, `reach` in distances of a
+spot; `until`, `every`, `sample` (s); `trace`, `save` — the net and the state every so many outputs.
 
 ***A run*** of the ropes goes into `runs/<start>-rope/`: `config.json`, `runs.jsonl` (a line a rope: its case, the height and the
 speed of its top in time, the energy of its field at the start, at the end of the friction and at the end; one whose run failed
@@ -1246,9 +1418,9 @@ node src/eruption-report.js runs/<start>-eruption
 ```
 
 The default ropes, five of them on cells of 1/16 of their height, take 29 minutes on the laptop's integrated GPU, the default
-eruption, 74 × 82 × 84 cells of 3 Mm, 69 by itself. The ropes of the table, on cells of 1/32 and followed for up to 160 τ_A, took
-4–36 minutes each on a rented RTX 4090, with up to nine other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1,
-`low` 0.3, `growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
+eruption, 74 × 82 × 84 cells of 3 Mm, some 90. The ropes of the table, on cells of 1/32 and followed for up to 160 τ_A, took 4–36
+minutes each on a rented RTX 4090, with up to nine other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1, `low` 0.3,
+`growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
 
 ## :books: Citing, license and support
 
