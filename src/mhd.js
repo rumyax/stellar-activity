@@ -1,6 +1,7 @@
 import { ideal } from './eos.js';
-import { alphas, chis, tops } from './thread.js';
+import { alphas, chis, losses, tops } from './thread.js';
 import { k as boltzmann } from './constants.js';
+import { bend, foot, footing, halfway, reaching, sinks } from './transition.js';
 
 // The MHD core (stage 5), the reference in JS: ideal MHD on a Cartesian grid in 1, 2 or 3 dimensions, in units with p_B = B²/2,
 // an axis cut into equal cells or into cells of given `widths` (smoothly stretched: the reconstruction goes from cell to cell). A
@@ -49,10 +50,13 @@ export const quartic = (A, B, D, E, bound = 4) => {
     return Math.min(Math.max(v, Math.min(0, D, flat), Math.min(0, back, steep)), Math.max(0, D, flat), Math.max(0, back, steep));
 };
 
+// the ends that a field is tied to
+const tied = kind => kind === 'linetied' || kind === 'foot';
+
 export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary = ['periodic', 'periodic', 'periodic'], limiter = 'mp5', courant = limiter === 'mp5' ? 0.7 : 0.4, floor = { rho: 1e-10, p: 1e-12 }, gravity = [0, 0, 0], fall = 0, radiation = null, conduction = null, resistivity = 0, open = null, start = 0, share = 0.125, background = null, friction = null, passive = false }) => {
     const n = [cells[0], cells[1] ?? 1, cells[2] ?? 1], L = [0, 1, 2].map(d => widths[d] ? widths[d].reduce((a, b) => a + b, 0) : extent[d] ?? 1);
     const fifth = limiter === 'mp5', reach = fifth ? 3 : 2; // the cells on either side of a face that its states are made from
-    if (n.some((v, d) => v > 1 && v < ([].concat(boundary[d]).includes('linetied') ? 3 : reach))) throw new Error(`an axis needs ${reach} cells or more (three with a tied end), or a single one`);
+    if (n.some((v, d) => v > 1 && v < ([].concat(boundary[d]).some(tied) ? 3 : reach))) throw new Error(`an axis needs ${reach} cells or more (three with a tied end), or a single one`);
     const active = n.map(v => v > 1), g = active.map(a => a ? reach : 0), N = n.map((v, d) => v + 2 * g[d]);
     const h = n.map((v, d) => widths[d] ? Math.min(...widths[d]) : L[d] / v); // the width of a cell, on a stretched axis of its narrowest
     const s = [1, N[0] + 1, (N[0] + 1) * (N[1] + 1)], size = s[2] * (N[2] + 1);
@@ -123,9 +127,19 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // it at right angles (Ruan et al. 2020): its part along the end, in the plane of the grid, is turned over in the ghosts, so
     // that its pressure falls off toward the end and drives plasmoids out
     // A boundary is one kind for both ends of its axis, or [low, high] (periodic only on both)
-    const stratified = kind => kind === 'hydrostatic' || kind === 'linetied' || kind === 'open';
-    const conducting = kind => kind === 'wall' || kind === 'linetied'; // no tangential E on it
+    const stratified = kind => kind === 'hydrostatic' || tied(kind) || kind === 'open';
+    const conducting = kind => kind === 'wall' || tied(kind); // no tangential E on it
     const ends = boundary.map(b => Array.isArray(b) ? b : [b, b]);
+    // A fourth kind of them, `foot`, is the top of the transition region under a corona whose cells are too wide to hold that region and
+    // a chromosphere (transition.js). The field is tied to it, and across the field it is as closed as `linetied`; along the field the
+    // corona conducts its heat into it, T₁ = 0.3 MK there, and the plasma goes up or down through it as the balance of that heat and of
+    // what the region radiates has it (`rise`, `pour`). It takes the place of TRAC
+    const feet = active.map((a, d) => [0, 1].map(e => a && ends[d][e] === 'foot')), rooted = feet.some(f => f[0] || f[1]);
+    if (rooted && !(conduction && radiation)) throw new Error('a corona stands on a `foot` by its conduction and its losses');
+    if (rooted && conduction.trac) throw new Error('a `foot` takes the place of TRAC');
+    if (rooted && !eos.gamma) throw new Error('a `foot` knows the ideal gas alone');
+    const region = rooted && foot(conduction.units, conduction.coefficient, eos.gamma);
+    const stands = (d, i) => (feet[d][0] && i === g[d]) || (feet[d][1] && i === g[d] + n[d] - 1); // whether the i-th cell along d stands on one
     // beyond a tied wall the field along it goes on by its slope between the last two cells, none where it turns there and at most
     // twice that of the two before (`lean`), and so does the pressure where it departs from the hydrostatic balance (`balance`):
     // the q-th cell beyond, `last` the cell at the wall and `sd` the way out. With copies of the last cell the limiter saw no slope
@@ -156,7 +170,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                     // the field leaves an open end `straight`: its part along the end, in the plane of the grid, turned over beyond it
                     if (open?.straight) for (let e = 0; e < 3; e++) if (e !== d && active[e]) { if (low === 'open') B[e][lo] = -B[e][base + (2 * gd - 1 - q) * sd]; if (high === 'open') B[e][hi] = -B[e][base + (gd + nd - 1 - q) * sd]; }
                 }
-                for (const side of [-1, 1]) if (ends[d][side < 0 ? 0 : 1] === 'linetied') for (let e = 0; e < 3; e++) if (e !== d) {
+                for (const side of [-1, 1]) if (tied(ends[d][side < 0 ? 0 : 1])) for (let e = 0; e < 3; e++) if (e !== d) {
                     const last = base + (side < 0 ? gd : gd + nd - 1) * sd;
                     for (let q = 1; q <= gd; q++) B[e][last + side * q * sd] = beyond(B[e], last, side * sd, q);
                 }
@@ -168,7 +182,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
 
     // the low (side −1) or high (+1) end of axis d of the column at `base`, the atmosphere continued through the ghosts in the
     // trapezoidal hydrostatic balance at the temperature (p/ρ) of the last active cell; the velocity of the mirror cell with its
-    // normal part reversed (hydrostatic) or all of it (linetied), or that of the last cell (open)
+    // normal part reversed (hydrostatic) or all of it (linetied; at a foot all but the part along the field), or that of the last cell (open)
     const balance = (base, d, side) => {
         const sd = s[d], gd = g[d], nd = n[d], edge = base + (side < 0 ? gd : gd + nd - 1) * sd, kind = ends[d][side < 0 ? 0 : 1];
         const bb = q => { let sum = 0; for (let e = 0; e < 3; e++) sum += (active[e] ? 0.5 * (B[e][q] + B[e][q + s[e]]) : B[e][q]) ** 2; return sum; };
@@ -178,7 +192,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         // the field of the q-th ghost: its normal faces are copies of the wall's, the rest copies of the last cell's, at a tied wall
         // carried on from there, or at a `straight` open end the image of the q-th cell from it (worked out anew: the ghosts of the next
         // column, whose faces this one shares, may not be filled yet)
-        const along = (e, c, q) => { const v = c => kind === 'linetied' ? beyond(B[e], c, side * sd, q) : B[e][c]; return (active[e] ? 0.5 * (v(c) + v(c + s[e])) : v(c)) ** 2; };
+        const along = (e, c, q) => { const v = c => tied(kind) ? beyond(B[e], c, side * sd, q) : B[e][c]; return (active[e] ? 0.5 * (v(c) + v(c + s[e])) : v(c)) ** 2; };
         const ghostField = q => { let sum = B[d][base + (side < 0 ? gd : gd + nd) * sd] ** 2; for (let e = 0; e < 3; e++) if (e !== d) sum += along(e, kind === 'open' && open?.straight && active[e] ? edge - side * (q - 1) * sd : edge, q); return sum; };
         // an open end hotter than open.above lets the temperature of its ghosts fall off as θ (1 − s/open.scale) (at most by half), so
         // that conduction carries heat out through it (Ruan et al. 2020 at their top); otherwise the ghosts keep the edge's
@@ -189,7 +203,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         // at a tied wall the pressure's departure from the balance goes on as the field does: where the two share in it, a field that
         // went on alone would push on the last cell
         let more = 0;
-        if (kind === 'linetied') {
+        if (tied(kind)) {
             const inward = o => edge - side * o * sd, own = o => o ? eos.pressure(rho[inward(o)], en[inward(o)] - kinetic(inward(o)) - 0.5 * bb(inward(o))) : p0, last = side < 0 ? gd : gd + nd - 1, weigh = o => rho[inward(o)] * weight[d][last - side * o] * wide[d][last - side * o];
             const off = o => own(o) - own(o + 1) - side * (weigh(o) + weigh(o + 1)) / 2; // of the o-th cell from the wall against the next one
             more = lean(off(0), off(1));
@@ -200,7 +214,12 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             still *= (1 + k(at(q - 1))) / (1 - k(at(q)));
             const p = more ? Math.max(still + q * more, 0.1 * p0) : still;
             rho[ghost] = p / at(q);
-            for (let e = 0; e < 3; e++) mom[e][ghost] = (kind === 'linetied' || (kind === 'hydrostatic' && e === d) ? -1 : 1) * mom[e][mirror] / rho[mirror] * rho[ghost];
+            for (let e = 0; e < 3; e++) mom[e][ghost] = (tied(kind) || (kind === 'hydrostatic' && e === d) ? -1 : 1) * mom[e][mirror] / rho[mirror] * rho[ghost];
+            if (kind === 'foot') { // but the flow along the field goes on through a foot
+                const b = [0, 1, 2].map(e => (active[e] ? 0.5 * (B[e][mirror] + B[e][mirror + s[e]]) : B[e][mirror]) + (background ? steady.center[e][mirror] : 0)), b2 = b[0] ** 2 + b[1] ** 2 + b[2] ** 2;
+                const along = b2 > 0 ? 2 * (mom[0][mirror] * b[0] + mom[1][mirror] * b[1] + mom[2][mirror] * b[2]) / b2 / rho[mirror] * rho[ghost] : 0;
+                for (let e = 0; e < 3; e++) mom[e][ghost] += along * b[e];
+            }
             en[ghost] = eos.energy(rho[ghost], p) + kinetic(ghost) + 0.5 * ghostField(q);
         }
     };
@@ -331,7 +350,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         }
         const v = plain ? 0 : 0.5 * limit2(own[1] - behind[1], ahead[1] - own[1]) * -way; // how fast the faces close in on the middle
         if (v > 0 && held(c, way * s[d], part[d], own, ahead, behind, v)) w[1] = own[1];
-        if (!(w[0] > 0 && w[4] > 0)) w.set(own);
+        if (!(w[0] > 0.25 * own[0] && w[4] > 0)) w.set(own); // (less than a quarter of the density on a face would carry waves twice as fast as the step allows for: heat came out of nothing in strong fields)
         w[5] += f1; w[6] += f2;
     };
     // What a scheme takes from the field it takes by the jumps between the two sides of the faces, and the heat it leaves there goes
@@ -339,6 +358,53 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // rope, where the field drops within a cell, some jumps ran the other way and took heat out, up to all that a plasma of low β
     // had, while the next cells got it. So the jump of the field is kept between none and that difference; ENO reconstructions have
     // this property by themselves, others have not (Fjordholm, Mishra & Tadmor 2013)
+    //
+    // The field on the face of a foot, the c-th normal to d: its direction, up from the foot into the corona (`way` 1 at a low end, −1 at
+    // a high one), into `lean3`, and the share of the normal in it; and the heat that comes down along it to the top of the region under
+    // the foot, from the cell that stands there, at the temperature T (in T₀) in its middle, the way h along the field from the wall: q₀ =
+    // (2/7) κ₀ (T^(7/2) − T₁^(7/2))/h if nothing were lost on the way (saturated as in `conduct`), and with nothing going through the foot
+    // more by what the lower half of the cell is heated with and less by what it radiates (transition.js, `halfway`), the more so the
+    // nearer to the wall; `rest` may come out below zero, and then gas has to fall and bring the heat. `warm` is what a gram that comes up
+    // takes to be warmed, and one that falls gives, over its enthalpy at T₁
+    const lean3 = new Float64Array(3);
+    const aim = (c, d, way) => {
+        const m = c - s[d];
+        lean3[d] = B[d][c];
+        for (let e = 0; e < 3; e++) { if (e !== d) lean3[e] = 0.5 * (part[e][m] + part[e][c]); if (background) lean3[e] += steady.face[d][e][c]; }
+        const size2 = Math.hypot(lean3[0], lean3[1], lean3[2]) * (lean3[d] * way < 0 ? -1 : 1);
+        if (size2) for (let e = 0; e < 3; e++) lean3[e] /= size2;
+        return size2 ? lean3[d] * way : 0;
+    };
+    const pour = (c, d, way, T, up) => { // { rest, warm, sink: how fast it can cool its way down (transition.js), plain: q₀, part: of it lost }
+        const own = way > 0 ? c : c - s[d], at = [own % s[1], Math.floor(own / s[1]) % (N[1] + 1), Math.floor(own / s[2])], h = 0.5 * wide[d][at[d]] / up, T1 = region.T / heat.T0;
+        let plain = heat.kappa * 2 / 7 * Math.max(0, T ** 3.5 - T1 ** 3.5) / h; // (none comes up into colder gas)
+        if (heat.saturation) { const Tf = 0.5 * (T + T1); plain /= 1 + (plain + (heat.reach ? heat.kappa * Tf ** 3.5 / heat.reach : 0)) / heat.saturated(rho[own] * T / Tf, Tf); }
+        const [heating, cooling] = sources(own, ...at, ahead), light = cooling * losses(T * heat.T0), lost = h * light * halfway(T * heat.T0)[0], part = Math.min(0.5, plain > 0 ? lost / plain : 0);
+        let net = h * 0.5 * heating - lost * (1 + bend[0] * part);
+        if (net < 0 && lost > plain) net *= 1 - Math.min(1, heating / light) * (1 - Math.sqrt(plain / lost)); // (on so long a way gas that its heating holds in balance takes no part but near the wall)
+        const rest = plain + net;
+        return { rest, warm: 5 / 7 * Math.max(0, T / T1 - 1), plain, part, sink: region.settle * sinks(T * heat.T0) * h };
+    };
+    // and what passes it: across the field nothing, by the mirror image; along it the mass that the region under it sends up or lets
+    // down, with the enthalpy of T₁ (or of the gas, where it is colder), its pressure and its momentum. What goes through it over the heat
+    // that reaches it, and the most of it that the region takes, are kept for `conduct`
+    const passed = rooted && [0, 1, 2].map(d => feet[d][0] || feet[d][1] ? { through: working(), spends: working() } : null);
+    let ahead = 0; // the time at the end of the step
+    const rise = (c, d, way, w, f) => { // w: the state of the corona on the face
+        const t1 = (d + 1) % 3, t2 = (d + 2) % 3, own = way > 0 ? c : c - s[d], up = aim(c, d, way);
+        const [bn, b1, b2] = [lean3[d], lean3[t1], lean3[t2]], u = w[1] * bn + w[2] * b1 + w[3] * b2;
+        w[1] -= u * bn; w[2] -= u * b1; w[3] -= u * b2;
+        return () => {
+            f.b[t1][c] = 0; f.b[t2][c] = 0; f.v[c] = 0;
+            if (!up) return;
+            const { rest, warm, sink } = pour(c, d, way, eos.temperature(rho[own], pr[own]) / heat.T0, up), [p, J, through, spends] = footing(region, w[0], u, w[4], Math.sqrt(eos.sound2(w[0], w[4])), rest, warm, sink);
+            const theta = J < 0 && w[4] < region.theta * w[0] ? w[4] / w[0] : region.theta, v = J / (J < 0 ? w[0] : p / region.theta), more = p + J * v - w[4], share = way * up;
+            f.rho[c] += share * J; f.m[d][c] += share * more * bn; f.m[t1][c] += share * more * b1; f.m[t2][c] += share * more * b2;
+            f.en[c] += share * J * (region.hot / region.theta * theta + 0.5 * v * v);
+            f.v[c] = share * J * theta / (J < 0 ? w[4] : p); f.e[c] = region.hot / region.theta * theta - theta; // (the volume that goes with that enthalpy)
+            passed[d].through[c] = through; passed[d].spends[c] = spends;
+        };
+    };
     const cross = (c, d, at, plain) => { // the flux through the face on the low side of the cell c, the at-th along d
         const t1 = (d + 1) % 3, t2 = (d + 2) % 3, f = F[d], sd = s[d];
         if (background) { fn = steady.face[d][d][c]; f1 = steady.face[d][t1][c]; f2 = steady.face[d][t2][c]; }
@@ -346,8 +412,9 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         rebuild(c - sd, d, at - 1, reach - 1, 1, wl, plain); rebuild(c, d, at, reach, -1, wr, plain);
         // on a tied wall the state beyond is the mirror image of the one within, so that nothing passes it, to the rounding: neither
         // mass nor heat, nor in 1D and 2D the field along the other axes. The cells beyond only give the last ones their slopes
-        if (at === g[d] && ends[d][0] === 'linetied') { wl.set(wr); for (let q = 1; q < 4; q++) wl[q] = -wr[q]; }
-        if (at === g[d] + n[d] && ends[d][1] === 'linetied') { wr.set(wl); for (let q = 1; q < 4; q++) wr[q] = -wl[q]; }
+        const below = feet[d][0] && at === g[d], over = feet[d][1] && at === g[d] + n[d], through = below ? rise(c, d, 1, wr, f) : over ? rise(c, d, -1, wl, f) : null;
+        if (at === g[d] && tied(ends[d][0])) { wl.set(wr); for (let q = 1; q < 4; q++) wl[q] = -wr[q]; }
+        if (at === g[d] + n[d] && tied(ends[d][1])) { wr.set(wl); for (let q = 1; q < 4; q++) wr[q] = -wl[q]; }
         if (fifth && !plain) for (let q = 5; q < 7; q++) {
             const D = around[reach][q] - around[reach - 1][q], jump = wr[q] - wl[q], kept = Math.min(Math.max(jump, Math.min(D, 0)), Math.max(D, 0)), middle = 0.5 * (wl[q] + wr[q]);
             if (kept !== jump) { wl[q] = middle - kept / 2; wr[q] = middle + kept / 2; }
@@ -360,6 +427,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         f.rho[c] = out[0]; f.m[d][c] = out[1]; f.m[t1][c] = out[2]; f.m[t2][c] = out[3]; f.en[c] = out[4];
         f.b[t1][c] = out[5]; f.b[t2][c] = out[6]; f.b[d][c] = 0;
         f.v[c] = v; f.e[c] = eos.energy(up[0], up[4]) / up[0];
+        if (through) through();
     };
     const faces = d => widened(1, d).map((r, q) => q === d ? [r[0], r[1] + 1] : r);
     const fluxes = d => each(...faces(d), (c, i, j, k) => cross(c, d, pick(d, i, j, k), false));
@@ -577,7 +645,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
             each(...inner, (c, i, j, k) => {
                 let sum = 0, T = temperature[c];
-                for (let d = 0; d < 3; d++) if (active[d]) { sum += 1 / wide[d][pick(d, i, j, k)] ** 2; T = Math.max(T, temperature[c - s[d]], temperature[c + s[d]]); }
+                for (let d = 0; d < 3; d++) if (active[d]) { sum += (stands(d, pick(d, i, j, k)) ? 1.5 : 1) / wide[d][pick(d, i, j, k)] ** 2; T = Math.max(T, temperature[c - s[d]], temperature[c + s[d]]); }
                 const k0 = heat.kappa * (trac ? Math.max(T, cutoff[c]) : T) ** 2.5;
                 let rate = 2 * k0 / capacity(rho[c], temperature[c]) * sum;
                 if (heat.saturation) {
@@ -609,6 +677,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         if (passive) throw new Error('a passive core makes no steps');
         if (!begun) { begun = true; if (ohm.anomalous) etaMax = Math.max(etaMax, resistivityAt(time).stiff); } // (no step before the first tells how steep the resistivity is)
         const dt = Math.min(dtMax, limit());
+        ahead = time + dt;
         rho0.set(rho); en0.set(en);
         for (let q = 0; q < 3; q++) { mom0[q].set(mom[q]); B0[q].set(B[q]); }
         turns.forEach((_, turn) => stage(dt, turn));
@@ -676,12 +745,21 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
         const heating = (map ? map[c] : profile ? profile[at - g[axis]] : scale > 0 ? rate * Math.exp(-middle[axis][at] / scale) : rate) + (added && when >= added.from ? added.map[c] : 0);
         return [heating / u.rate, (u.ne ?? 1) * n * n * (losses ? losses[c] : 1) / u.rate];
     };
+    // what a cell that stands on a foot radiates over what its mean temperature gives (transition.js, `halfway`), as far as heat comes down
+    // through it: where the field lies along the wall none does, and nothing makes the gas near the wall colder than that above
+    const steeper = (c, at, cooling) => {
+        const T = eos.temperature(rho[c], pr[c]);
+        if (T <= 1.02 * region.T || !(cooling > 0)) return 1;
+        let down = 0, part = 0;
+        for (let d = 0; d < 3; d++) for (const way of [1, -1]) if (feet[d][way > 0 ? 0 : 1] && at[d] === (way > 0 ? g[d] : g[d] + n[d] - 1)) { const face = way > 0 ? c : c + s[d], up = aim(face, d, way); if (up) { const w = pour(face, d, way, T / heat.T0, up); down += w.plain * up / wide[d][at[d]]; part = Math.max(part, w.part); } }
+        return 1 + (halfway(T)[1] * (1 + bend[1] * part * part) - 1) * Math.min(1, down / (cooling * losses(T)));
+    };
     const radiate = dt => {
         const { floor: Tfloor = 2e4 } = radiation, when = time + dt; // (the time at the end of the step, as on the GPU)
         each(...inner, (c, i, j, k) => {
             const r = rho[c], kinetic = 0.5 * (mom[0][c] ** 2 + mom[1][c] ** 2 + mom[2][c] ** 2) / r;
             const magnetic = 0.5 * (part[0][c] ** 2 + part[1][c] ** 2 + part[2][c] ** 2), e0 = en[c] - kinetic - magnetic;
-            const [heating, cooling] = sources(c, i, j, k, when), heat = heating * dt, cool = cooling * dt;
+            const [heating, cooling] = sources(c, i, j, k, when), heat = heating * dt, cool = cooling * dt * (rooted && [i, j, k].some((at, d) => stands(d, at)) ? steeper(c, [i, j, k], cooling) : 1);
             const Tc = trac ? cutoff[c] * trac.T0 : 0; // TRAC: H − n²Λ scaled by (T/T_c)^{5/2} below the cutoff
             const f = T => {
                 let q = 0;
@@ -815,15 +893,16 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
     // plasma around it, some five times hotter if it is one cell wide, ten to fifteen if two or three, may still fall under that
     // in a step of an unlucky length, and comes back in the next ones)
     const capacity = (r, T) => (eos.energyT(r, heat.T0 * T * 1.000001) - eos.energyT(r, heat.T0 * T)) / (T * 1e-6); // c_v per volume, for T in T₀
-    const sent = workings(), gain = working(), bears = working();
+    const sent = workings(), gain = working(), bears = working(), bare = working();
     const conduct = (stage, w) => {
         fill();
+        for (let c = 0; c < size; c++) bare[c] = Math.max(rho[c], floor.rho); // (what the Alfvén floor adds to a ghost must not cool it: the cells have it already)
         primitives();
-        for (let c = 0; c < size; c++) temperature[c] = eos.temperature(rho[c], pr[c]) / heat.T0;
+        for (let c = 0; c < size; c++) temperature[c] = eos.temperature(bare[c], pr[c]) / heat.T0;
         each(...widened(1, -1), (c, i, j, k) => {
             let sum = 0;
-            for (let d = 0; d < 3; d++) if (active[d]) sum += 1 / wide[d][pick(d, i, j, k)] ** 2;
-            bears[c] = capacity(rho[c], temperature[c]) / (2 * spare * w * sum);
+            for (let d = 0; d < 3; d++) if (active[d]) sum += (stands(d, pick(d, i, j, k)) ? 1.5 : 1) / wide[d][pick(d, i, j, k)] ** 2; // (half the way to a foot)
+            bears[c] = capacity(bare[c], temperature[c]) / (2 * spare * w * sum);
         });
         each(...inner, c => { gain[c] = 0; });
         for (let d = 0; d < 3; d++) {
@@ -831,6 +910,16 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
             const sd = s[d], others = [0, 1, 2].filter(e => e !== d && active[e]), range = inner.map((r, q) => q === d ? [r[0], r[1] + 1] : r);
             each(range[0], range[1], range[2], (c, ci, cj, ck) => {
                 const m = c - sd, T = temperature, b = [0, 0, 0], own = pick(d, ci, cj, ck);
+                if ((feet[d][0] && own === g[d]) || (feet[d][1] && own === g[d] + n[d])) { // into a foot
+                    const way = own === g[d] ? 1 : -1, cell = way > 0 ? c : m, up = aim(c, d, way), width = wide[d][way > 0 ? own : own - 1];
+                    if (!up) { sent[d][c] = 0; return; }
+                    const { rest, warm } = pour(c, d, way, T[cell], up), q = Math.min(reaching(rest, warm, passed[d].through[c])[0], passed[d].spends[c]), above = T[cell] - region.T / heat.T0;
+                    const down = Math.min(q * up, bears[cell] * 2 * Math.abs(above) / width * up * up), room = stage * width * capacity(rho[cell], T[cell]) * Math.max(0, T[cell] - (radiation.floor ?? 2e4) / heat.T0); // (no more than the stages carry, nor than what the cell has)
+                    const Q = way * Math.max(way * (stage > 1 ? sent[d][c] : 0) - (2 * stage - 1) * w * down, -room);
+                    sent[d][c] = Q;
+                    gain[cell] += way * Q / stage / width;
+                    return;
+                }
                 b[d] = B[d][c];
                 for (let e = 0; e < 3; e++) { if (e !== d) b[e] = 0.5 * (part[e][m] + part[e][c]); if (background) b[e] += steady.face[d][e][c]; }
                 const size2 = Math.hypot(b[0], b[1], b[2]);
@@ -843,7 +932,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
                 const Tf = 0.5 * (T[m] + T[c]), across = b[d] / size2 * along; // (of the gradient along the field what points across the face)
                 const most = Math.min(bears[m], bears[c]);
                 let k = heat.kappa * (trac ? Math.max(Tf, cutoff[m], cutoff[c]) : Tf) ** 2.5;
-                if (heat.saturation) k /= 1 + k * (Math.abs(along) + (heat.reach ? Tf / heat.reach : 0)) / heat.saturated(0.5 * (rho[m] + rho[c]), Tf); // (the flux along the field saturates, whatever part of it the face sees)
+                if (heat.saturation) k /= 1 + k * (Math.abs(along) + (heat.reach ? Tf / heat.reach : 0)) / heat.saturated(0.5 * (bare[m] + bare[c]), Tf); // (the flux along the field saturates, whatever part of it the face sees)
                 let Q = (stage > 1 ? sent[d][c] : 0) - (2 * stage - 1) * w * Math.min(k, most) * across;
                 if (Q * across > 0 && Math.abs(along) * gap[d][own] > Tf / 5 && k < most) Q = 0;
                 sent[d][c] = Q;
@@ -997,6 +1086,7 @@ export const mhd = ({ cells, extent = [], widths = [], eos = ideal(), boundary =
 
     return {
         n, h, g, N, s, at, active, widths, wide, middle, background, part, rho, mom, en, B, cb, vel, pr, eos, boundary, courant, limiter, floor, size, gravity, fall, weight, friction, radiation, conduction, heat, resistivity, ohm, eta, tally, open, share,
+        foot: region || null, // the transition region under a `foot`, if the corona stands on one
         diffuse, limit,
         step, set, refill, divergence, total, primitives, fill,
         get time() { return time; },

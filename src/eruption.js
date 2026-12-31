@@ -2,7 +2,7 @@ import { atmosphere, raised } from './atmosphere.js';
 import { axis } from './axis.js';
 import { mp } from './constants.js';
 import { ideal } from './eos.js';
-import { demBins, freeFree, goesBands, goesTemperature } from './flare.js';
+import { demBin, demBins, goes } from './goes.js';
 import { mhd } from './mhd.js';
 import { titovDemoulin } from './rope.js';
 import { alphas, chis, tops } from './thread.js';
@@ -106,8 +106,8 @@ const footEnergy = m => {
 // against gravity — of the field the part that can be spent, for the spots' own never changes, what they share with the rope's is
 // fixed by the flux through the photosphere, and what that flux itself needs (`bound`) is taken off; the hottest and the fastest
 // plasma; the ejecta, what rises at more than 100 km/s above the place where the rope started, its mass (g), kinetic energy and
-// mean speed (km/s); GOES's two channels (erg s⁻¹ from the whole box), the temperature their ratio gives, the emission measure
-// over 5 MK and its distribution over temperature (flare.js; cm⁻³)
+// mean speed (km/s); GOES's two channels (goes.js; erg s⁻¹ from the whole box), the emission measure over 5 MK and its
+// distribution over temperature (cm⁻³)
 export const measure = ({ m, u, side, bound }, cfg, time) => {
     const [nx, ny, nz] = m.n, [gx, gy, gz] = m.g, L3 = u.length ** 3, dem = new Float64Array(demBins.count), apex = cfg.rope.apex * Mm / u.length, slow = 1e7 / u.velocity;
     let free = 0, kinetic = 0, thermal = 0, height = 0, Tmax = 0, hottest = null, fastest = 0, long = 0, short = 0, em = 0, mass = 0, moving = 0, momentum = 0, all = 0;
@@ -119,9 +119,9 @@ export const measure = ({ m, u, side, bound }, cfg, time) => {
             if (T > Tmax) { Tmax = T; hottest = [m.middle[0][gx + i] - side, m.middle[1][gy + j] - side, z]; }
             fastest = Math.max(fastest, v2);
             if (z > apex && m.vel[2][c] > slow) { mass += r * dV; moving += 0.5 * r * v2 * dV; momentum += r * m.vel[2][c] * dV; }
-            if (T > 1e6) { long += freeFree(n, T, goesBands.long) * dV; short += freeFree(n, T, goesBands.short) * dV; }
+            if (T > 1e6) { const [l, h] = goes(T); long += n * n * l * dV; short += n * n * h * dV; }
             if (T > 5e6) em += n * n * dV;
-            dem[Math.min(demBins.count - 1, Math.max(0, Math.floor((Math.log10(T) - demBins.lo) / demBins.width)))] += n * n * dV;
+            dem[demBin(T)] += n * n * dV;
         }
     }
     const erg = u.pressure * L3;
@@ -129,7 +129,7 @@ export const measure = ({ m, u, side, bound }, cfg, time) => {
         time, free: (free - bound) * erg, kinetic: kinetic * erg, thermal: thermal * erg, lifted: height * erg, mass: all * u.density * L3,
         Tmax, hottest: hottest.map(x => +(x * u.length / Mm).toFixed(1)), fastest: Math.sqrt(fastest) * u.velocity / 1e5,
         ejecta: { mass: mass * u.density * L3, kinetic: moving * erg, speed: mass ? momentum / mass * u.velocity / 1e5 : 0 },
-        long: long * L3, short: short * L3, goesT: long > 0 && short > 0 ? goesTemperature(short / long) : 0, em: em * L3, dem: Array.from(dem, v => +(v * L3).toPrecision(5)),
+        goes: [long * L3, short * L3], em: em * L3, dem: Array.from(dem, v => +(v * L3).toPrecision(5)),
     };
 };
 

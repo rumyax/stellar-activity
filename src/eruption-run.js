@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { deflateSync } from 'node:zlib';
 import { axisHeight, eruption, measure, middleLine } from './eruption.js';
-import { goesClass } from './flare.js';
+import { goesClass } from './goes.js';
 import { follower } from './lines3d.js';
 import { mhdDevice } from './mhd-device.js';
 import { setup } from './setup.js';
@@ -98,7 +98,7 @@ const look = (seconds, work) => {
     store(row);
     frame(seconds);
     if ((history.length - 1) % (cfg.trace ?? 4) === 0) writeFileSync(join(dir, 'ends', `${name(seconds)}.bin`), Buffer.from(endsNow().buffer));
-    console.log(`  ${seconds.toFixed(0)} s: the top at ${row.height.toFixed(1)} Mm, ${row.speed.toFixed(0)} km/s; free energy ${row.free.toExponential(3)}, motion ${row.kinetic.toExponential(2)} erg; the hottest ${(row.Tmax / 1e6).toFixed(1)} MK at ${row.hottest}; ${goesClass(row.long / (4 * Math.PI * 1.496e13 ** 2) / 1e3)}` + (work ? `; ${work.steps} steps in ${work.seconds.toFixed(0)} s, ${work.stages.toFixed(0)} stages` : ''));
+    console.log(`  ${seconds.toFixed(0)} s: the top at ${row.height.toFixed(1)} Mm, ${row.speed.toFixed(0)} km/s; free energy ${row.free.toExponential(3)}, motion ${row.kinetic.toExponential(2)} erg; the hottest ${(row.Tmax / 1e6).toFixed(1)} MK at ${row.hottest}; ${goesClass(row.goes[0] / (4 * Math.PI * 1.496e13 ** 2) / 1e3)}` + (work ? `; ${work.steps} steps in ${work.seconds.toFixed(0)} s, ${work.stages.toFixed(0)} stages` : ''));
 };
 if (!resume) look(time);
 const whole = file => writeFileSync(join(dir, file), Buffer.concat(arrays.map(a => Buffer.from(Float32Array.from(a).buffer))));

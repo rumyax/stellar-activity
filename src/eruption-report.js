@@ -4,8 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { chart, escape, format, logTicks } from './charts.js';
 import { encoder } from './encoder.js';
-import { demBins, goesClass } from './flare.js';
 import { write } from './font.js';
+import { goesClass, xrays, xraysContinuum } from './goes.js';
 import { follower } from './lines3d.js';
 import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
@@ -35,7 +35,7 @@ export const load = dir => {
     // the grid alone as lines3d.js takes it, lengths in Mm
     const space = follower({ g: [0, 0, 0], n: grid.cells, s: [1, nx, nx * ny], middle: grid.middles, wide: grid.widths, cb: null });
     const config = read('config.json'), cfg = config.eruption, whole = readFileSync(join(dir, 'track.csv'), 'utf8').trim().split('\n').slice(1).map(l => l.split(',').map(Number)), gone = whole.findIndex(t => t[1] > cfg.box.top - 5);
-    return { config, cfg, history: read('history.json'), grid, space, track: gone < 0 ? whole : whole.slice(0, gone), // (the plasma followed, until it leaves the box)
+    return { config, cfg, history: read('history.json').map(s => ({ ...s, ...xrays(s) })), grid, space, track: gone < 0 ? whole : whole.slice(0, gone), // (the plasma followed, until it leaves the box)
         frames: names('frames'), frame, ends: names('ends').map(name => ({ time: +name.slice(0, 6) / 10 - (cfg.calm?.seconds ?? 0), data: () => { const b = readFileSync(join(dir, 'ends', name)); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); } })) };
 };
 
@@ -134,7 +134,7 @@ export const eruptionReport = run => {
         ['Speed of the plasma that began at the top of the rope\'s axis', `${v.toFixed(0)} km/s at most`], ['Speed of the axis itself', rise.length ? `${Math.max(...rise).toFixed(0)} km/s at most, over 20 s` : '—'], ['Acceleration of that plasma', `${Math.max(...gain).toFixed(1)} km/s² at most, over 20 s`],
         ['Ejecta (rising faster than 100 km/s above the start)', `${format(best.ejecta.mass, 2)} g at ${best.ejecta.speed.toFixed(0)} km/s, ${format(best.ejecta.kinetic, 2)} erg`],
         ['Free energy of the field', `${format(start.free, 3)} erg, of which ${(100 * (1 - last.free / start.free)).toFixed(0)}% spent by ${until.toFixed(0)} s`],
-        ['Soft X-rays (continuum only)', `${goesClass(goes(peak)[0])} at ${peak.time.toFixed(0)} s, ${(peak.goesT / 1e6).toFixed(1)} MK by the ratio of the channels`],
+        ['Soft X-rays', `${goesClass(goes(peak)[0])} at ${peak.time.toFixed(0)} s, ${(peak.goesT / 1e6).toFixed(1)} MK by the ratio of the channels; ${goesClass(goes(xraysContinuum(peak))[0])} by the continuum alone`],
         ['Reconnected flux of one sign (twice that for both together)', cutLoose ? `${format(cutLoose.flux.at(-1)[1], 2)} Mx; the lines of ${format(cutLoose.flux.at(-1)[2], 2)} have left the box` : '—'],
     ];
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -144,7 +144,7 @@ export const eruptionReport = run => {
         ${figure('The field', 'Lines from the same places of the photosphere at six times: the core of the rope (orange), its inside (yellow) and outside (teal), the arcade over it (gray), over the magnetogram', `<div class="panels">${scenes.join('')}</div>`)}
         ${figure('Its light', 'The same view: plasma around 1.6 MK (gold, as the 193 Å band of AIA) and around 11 MK (blue, as the hot line of the 131 Å band), summed along the line of sight, logarithmic; the responses are plain Gaussians in log T', `<div class="panels">${lights.join('')}</div>`)}
         <div class="pair">${figure('Height', `The plasma that began at the top of the rope's magnetic axis${turned.length ? ', and the axis itself: the highest place over the middle where the field across it turns' : ''}`, `${legend([['line s1', 'the plasma'], ...(turned.length ? [['line s2', 'the axis']] : [])])}${heightChart}`)}${figure('Speed', 'Of that plasma', speedChart)}
-        ${figure('GOES', 'The two channels at Earth from thermal free-free emission of the whole box', `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}${figure('Temperatures', 'The hottest plasma and what the ratio of the channels gives', `${legend([['line s1', 'hottest'], ['line s2', 'GOES ratio']])}${tempChart}`)}
+        ${figure('GOES', 'The two channels at Earth, as GOES 15 reads a plasma of photospheric abundances, from the whole box', `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}${figure('Temperatures', 'The hottest plasma and what the ratio of the channels gives', `${legend([['line s1', 'hottest'], ['line s2', 'GOES ratio']])}${tempChart}`)}
         ${figure('Energies', 'What the field has spent beyond the spots\' own energy, and where it went', `${legend(parts.map(([name, slot]) => [`line s${slot}`, name]))}${energyChart}`)}${cutLoose ? figure('Reconnected flux', 'The flux of the positive photosphere whose lines come down elsewhere on it than at the start, or did before they left the box; and the flux of all the lines that have left it', `${legend([['line s1', 'reconnected'], ['line s2', 'has left the box']])}${fluxChart}`) : ''}</div>
         ${ribbons}
         ${figure('Temperature across the rope', `The plane across the middle, ${(2 * reach).toFixed(0)} × ${up.toFixed(0)} Mm; log₁₀ T from 5.5 (black) to 7.5 (white)`, `<div class="panels">${acrossT.join('')}</div>`)}

@@ -1,8 +1,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { flare, goesClass, measure, sheet } from './flare.js';
+import { flare, measure, sheet } from './flare.js';
 import { writeReport } from './flare-report.js';
+import { goesClass, xrays } from './goes.js';
 import { mhdDevice } from './mhd-device.js';
 import { setup } from './setup.js';
 import { quickest, restore } from './state.js';
@@ -97,7 +98,7 @@ const record = () => {
     write();
     console.log(`t ${s.time.toFixed(1)} s: flux ${s.flux.toExponential(2)} Mx/cm, ${s.resistive.toExponential(2)} by the resistivity, at the X point at ${s.principal?.toFixed(1) ?? '–'} Mm, ${s.plasmoids} plasmoids; η up to ${s.eta.toExponential(1)} cm²/s over ${s.resistiveArea.toFixed(2)} Mm²; ` +
         `T_max ${(s.Tmax / 1e6).toFixed(1)} MK at (${s.hottest.map(v => v.toFixed(1)).join(', ')}) Mm; outflows ${s.up.toFixed(0)}/${s.down.toFixed(0)} km/s; evaporation ${s.evaporation.toFixed(0)} km/s, ` +
-        `loops ${s.loopDensity.toExponential(1)} cm⁻³; GOES ${goesClass(s.long * cfg.depth * 1e8 / (4 * Math.PI * 1.496e13 ** 2) * 1e-3)} (depth ${cfg.depth} Mm), ${(s.goesT / 1e6).toFixed(1)} MK`);
+        `loops ${s.loopDensity.toExponential(1)} cm⁻³; GOES ${goesClass(xrays(s).long * cfg.depth * 1e8 / (4 * Math.PI * 1.496e13 ** 2) * 1e-3)} (depth ${cfg.depth} Mm), ${(xrays(s).goesT / 1e6).toFixed(1)} MK`);
 };
 if (!resume) { record(); save(0); }
 for (let k = Math.floor(start / every + 1e-3) + 1; k * every <= until + 1e-9; k++) {

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chart, escape, format, logTicks } from './charts.js';
 import { encoder } from './encoder.js';
-import { demBins, goesClass } from './flare.js';
 import { write } from './font.js';
+import { demBins, goesClass, xrays, xraysContinuum } from './goes.js';
 import { described } from './heating.js';
 import { figure, legend, page } from './page.js';
 import { png } from './png.js';
@@ -132,11 +132,11 @@ export const flareReport = ({ config, run, frames }) => {
         ['Hottest plasma below the X point', `${(tmax / 1e6).toFixed(1)} MK`, '30 MK below the termination shock', `Yokoyama & Shibata: T_max ≈ ${(ys / 1e6).toFixed(0)} MK for B = ${cfg.field} G, n₀ = ${format(n0, 2)} cm⁻³ and L = ${xHeight.toFixed(0)} Mm, the median height of the X point`],
         ['Flare temperature (GOES ratio)', `${(peak.goesT / 1e6).toFixed(1)} MK at the peak`, 'loops ~20 MK; SXR spectrum 17 MK', `T ≈ T_max/3 ≈ ${(ys / 3e6).toFixed(0)} MK (Shibata & Yokoyama 2002)`],
         ...(share === null ? [] : [['Reconnected by the resistivity', `${(100 * share).toFixed(0)}% of the flux after the trigger`, 'not given', 'the rest is the work of the grid']]),
-        ...(after.length && after[0].mach !== undefined ? [['Inflow beside the X point', `${median('inflow').toFixed(0)} km/s, ${median('mach').toFixed(3)} of the Alfvén speed there (medians after the trigger)`, '—', 'mostly 0.01–0.07 of an Alfvén speed, uncertain by factors of a few to 50 (Isobe et al. 2005; Narukage & Shibata 2006)']] : []),
+        ...(after.length && after[0].mach !== undefined ? [['Inflow beside the X point', `${median('inflow').toFixed(0)} km/s, ${median('mach').toFixed(3)} of the Alfvén speed there (medians after the trigger)`, '—', 'mostly 0.01–0.07 of an Alfvén speed, uncertain by factors of a few to 50 (Isobe et al. 2005; Narukage & Shibata 2006), but 0.20 falling to 0.055 in one flare (Takasao et al. 2012)']] : []),
         ['Reconnection outflows', `${Math.max(...history.map(s => s.up)).toFixed(0)} up, ${Math.max(...history.map(s => -s.down)).toFixed(0)} down (km/s)`, 'up to 1600 km/s', ''],
         ['Evaporation', `${Math.max(...history.map(s => s.rising ?? 0)).toFixed(0)} km/s mass-weighted at most, the fastest ${Math.max(...history.map(s => s.evaporation)).toFixed(0)}`, '~500 km/s, n ~ 10¹⁰ cm⁻³', 'blueshifts of 100–400 km/s in Fe XXIII–XXIV (Milligan & Dennis 2009)'],
         ['Loop density (over 5 MK)', `${format(Math.max(...history.map(s => s.loopDensity)), 2)} cm⁻³`, '~10¹⁰ cm⁻³', '10¹⁰–10¹¹ cm⁻³ in flare loops'],
-        ['GOES peak (continuum only)', `${goesClass(goes(peak)[0])} at ${peak.time.toFixed(0)} s for ${cfg.depth} Mm along z`, '—', 'Druett et al. 2024: B1.5–M2.3 for B₀ = 20–65 G, 100 Mm along z'],
+        ['GOES peak', `${goesClass(goes(peak)[0])} at ${peak.time.toFixed(0)} s for ${cfg.depth} Mm along z${history[0].dem ? `; ${goesClass(goes(xraysContinuum(peak))[0])}` : ''} by the continuum alone`, '—', 'Druett et al. 2024, by the continuum alone: B1.5–M2.3 for B₀ = 20–65 G, 100 Mm along z'],
         ['Plasmoids along the sheet', `up to ${Math.max(...history.map(s => s.plasmoids))}`, '—', 'Druett et al. 2024: in the stronger flares'],
     ];
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">Ruan et al. 2020</th><th class="text">Scaling laws, other models, observations</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td class="text wrap">${escape(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
@@ -148,7 +148,7 @@ export const flareReport = ({ config, run, frames }) => {
         ${figure('Temperature', `log₁₀ T from 5.8 (black: 0.6 MK and below) to 7.7 (white: 50 MK), the field lines in white, |x| ≤ ${view.x} Mm, y ≤ ${view.y} Mm`, `<div class="panels">${panels(0, hot, [5.8, 7.7])}</div>`)}
         ${figure('Density', 'log₁₀ n from 8.5 (dark blue) to 11.5 (yellow), cm⁻³', `<div class="panels">${panels(1, viridis, [8.5, 11.5])}</div>`)}
         <div class="pair">
-        ${figure('GOES', `The two channels at Earth from thermal free-free emission only (lines and recombination would add), for ${cfg.depth} Mm along the sheet`, `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}
+        ${figure('GOES', `The two channels at Earth, as GOES 15 reads a plasma of photospheric abundances, for ${cfg.depth} Mm along the sheet`, `${legend([['line s1', '1–8 Å'], ['line s2', '0.5–4 Å']])}${goesChart}`)}
         ${figure('Temperatures', 'The hottest plasma and the temperature of the ratio of the two channels', `${legend([['line s1', 'hottest'], ['line s2', 'GOES ratio']])}${tempChart}`)}
         ${figure('Reconnection', `The rate at the principal X point, dΦ/dt over B₀ v_A (v_A of ${format(vA / 1e5, 3)} km/s at the starting density there); ${followed ? 'below it what the resistivity gives of it, the rest being the grid\'s; ' : ''}dots: the plasmoids along the sheet, a hundredth of their number`, `${legend([['line s1', 'rate'], ...(followed ? [['line s2', 'by the resistivity']] : []), ['dot s3', 'plasmoids / 100']])}${rateChart}`)}
         ${figure('Outflows and evaporation', 'The fastest flows along the sheet (within 1 Mm), and the evaporation: the mass-weighted mean of the upflows faster than 50 km/s in plasma over 2 MK between 3 and 15 Mm, more than 1 Mm from the sheet', `${legend([['line s1', 'upward outflow'], ['line s2', 'downward outflow'], ['line s3', 'evaporation']])}${speedChart}`)}
@@ -175,6 +175,7 @@ export const writeVideo = async (dir, { config, run, frames }) => {
 
 export const writeReport = async dir => {
     const config = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')), run = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
+    for (const s of run.history) Object.assign(s, xrays(s));
     const b = readFileSync(join(dir, 'frames.bin')), frames = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
     if (run.history.every(s => s.time === 0)) run.history.forEach((s, k) => { s.time = k * config.flare.every; }); // (the first runs kept no time)
     writeFileSync(join(dir, 'report.html'), flareReport({ config, run, frames }));

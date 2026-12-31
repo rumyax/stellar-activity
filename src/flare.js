@@ -1,6 +1,7 @@
 import { axis } from './axis.js';
-import { k, mp } from './constants.js';
+import { mp } from './constants.js';
 import { ideal } from './eos.js';
+import { demBin, demBins, goes } from './goes.js';
 import { mhd } from './mhd.js';
 import { thinSheets } from './resistivity.js';
 import { spread, steadyLine } from './steady.js';
@@ -127,21 +128,6 @@ export const flare = (cfg, { relax = true, law = null } = {}) => {
     return { m, u, eos, temperature: Array.from(rho, (r, j) => eos.temperature(r, pressure[j])), density: Array.from(rho, v => v * u.n0), heating };
 };
 
-// GOES's two channels, 1–8 Å and 0.5–4 Å (keV), and the thermal free-free emission of fully ionized hydrogen into a band, erg cm⁻³
-// s⁻¹: the spectrum 6.8·10⁻³⁸ n_e n_i T^{−1/2} e^{−hν/kT} ḡ per Hz (Rybicki & Lightman 1979, 5.14b) integrated over the band,
-// 1.42·10⁻²⁷ ḡ √T n² (e^{−ε₁/kT} − e^{−ε₂/kT}), with a Gaunt factor ḡ = 1.2. Lines and recombination left out, so the fluxes are
-// lower bounds of what GOES would see (as the continuum-only syntheses of Ruan et al. 2020 and Druett et al. 2024)
-export const goesBands = { long: [1.55, 12.4], short: [3.1, 24.8] };
-const keV = 8.617333e-8; // kT in keV per K
-export const freeFree = (n, T, [e1, e2]) => 1.42e-27 * 1.2 * Math.sqrt(T) * n * n * (Math.exp(-e1 / (keV * T)) - Math.exp(-e2 / (keV * T)));
-// the temperature an isothermal plasma needs to give the ratio short/long of the two channels
-export const goesTemperature = ratio => {
-    let lo = 1e5, hi = 1e9;
-    for (let it = 0; it < 80; it++) { const mid = Math.sqrt(lo * hi), r = freeFree(1, mid, goesBands.short) / freeFree(1, mid, goesBands.long); if (r < ratio) lo = mid; else hi = mid; }
-    return Math.sqrt(lo * hi);
-};
-export const goesClass = flux => { const letters = [['X', 1e-4], ['M', 1e-5], ['C', 1e-6], ['B', 1e-7], ['A', 1e-8]], [letter, base] = letters.find(([, v]) => flux >= v) ?? ['A', 1e-8]; return `${letter}${(flux / base).toFixed(1)}`; };
-
 // the X and the O points along the sheet, from the field across it row by row (B_x on the face between the two middle columns, code
 // units): the extrema of A_z up that face, A_z zero at the photosphere, where no E_z moves it, each { row (whose low edge it is), y
 // (Mm), a (A_z) }; `lowest` and `principal` X point, the latter with the reconnected flux below it
@@ -174,10 +160,8 @@ export const sheet = (m, u, across) => {
 // last 5 Mm (where the jets pile up against an open top), and the fastest outflows along the sheet (within 1 Mm of it); the
 // evaporation: the mass-weighted speed of the plasma over 2 MK rising at more than 50 km/s between 3 and 15 Mm, away from the
 // sheet, and the fastest of it; the density of the plasma over 5 MK below the lowest X point (the flare loops); GOES's two
-// channels per cm of depth (erg s⁻¹ cm⁻¹) with the temperature their ratio gives, the emission measure of the plasma over 5 MK and
-// the whole distribution of the emission measure over temperature, DEM (cm⁻³ per cm of depth in bins of log₁₀ T, demBins), from
-// which any instrument's response gives its flux later; the energies (erg per cm of depth)
-export const demBins = { lo: 4, width: 0.05, count: 80 }; // log₁₀ T from 4 to 8, the ends gathering what lies beyond
+// channels per cm of depth (goes.js; erg s⁻¹ cm⁻¹), the emission measure of the plasma over 5 MK and the whole distribution of the
+// emission measure over temperature (cm⁻³ per cm of depth in bins of log₁₀ T, demBins); the energies (erg per cm of depth)
 export const measure = (m, u, time = m.time * u.time, height = Infinity) => {
     const [nx, ny] = m.n, [gx, gy] = m.g, mid = gx + nx / 2, cell = (i, j) => m.at(gx + i, gy + j, 0), L = u.length;
     const tall = j => m.wide[1][gy + j], broad = i => m.wide[0][gx + i], x0 = m.middle[0][mid] - m.wide[0][mid] / 2; // (a row's height, a column's width, the place of the sheet)
@@ -194,9 +178,9 @@ export const measure = (m, u, time = m.time * u.time, height = Infinity) => {
         if (t > 5e6 && y < yX) { hotMass += n * broad(i) * tall(j); hotVolume += broad(i) * tall(j); }
         if (y > ceiling) continue;
         const dV = broad(i) * tall(j) * L * L;
-        long += freeFree(n, t, goesBands.long) * dV; short += freeFree(n, t, goesBands.short) * dV;
+        const [l, h] = goes(t); long += n * n * l * dV; short += n * n * h * dV;
         if (t > 5e6) em += n * n * dV;
-        dem[Math.min(demBins.count - 1, Math.max(0, Math.floor((Math.log10(t) - demBins.lo) / demBins.width)))] += n * n * dV;
+        dem[demBin(t)] += n * n * dV;
     }
     // the inflow beside the sheet, level with the principal X point: at the first column on either side where the current across the
     // sheet has fallen to a twentieth of what it was on the way (km/s), and over the Alfvén speed of the field and the density there
@@ -216,7 +200,7 @@ export const measure = (m, u, time = m.time * u.time, height = Infinity) => {
     return {
         time, flux, principal: principal ? principal.y : null, xPoints: xPoints.map(e => e.y), oPoints: oPoints.map(e => e.y), plasmoids: oPoints.length,
         loopFlux: lowest ? -lowest.a * u.field * L : 0, inflow, mach,
-        Tmax, hottest, Tbelow, up, down, evaporation, rising: risingMass ? rising / risingMass : 0, loopDensity: hotVolume ? hotMass / hotVolume : 0, long, short, goesT: long > 0 ? goesTemperature(short / long) : 0, em,
+        Tmax, hottest, Tbelow, up, down, evaporation, rising: risingMass ? rising / risingMass : 0, loopDensity: hotVolume ? hotMass / hotVolume : 0, goes: [long, short], em,
         dem: Array.from(dem, v => +v.toPrecision(5)),
         magnetic: energy(c => 0.5 * (m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2)), kinetic: energy(c => 0.5 * m.rho[c] * (m.vel[0][c] ** 2 + m.vel[1][c] ** 2 + m.vel[2][c] ** 2)),
         thermal: energy(c => m.eos.energy(m.rho[c], m.pr[c])),

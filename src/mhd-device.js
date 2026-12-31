@@ -23,6 +23,7 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
             maps: maps ? { from: heating.added ? heating.added.from : null } : null },
         // conduction; TRAC with the bins of A_z the JS core fixed (from this state, if it has not yet), or one bin for a column
         conduction: m.conduction && { kappa: m.heat.kappa, T0: m.heat.T0, saturation: m.heat.saturation, csat: m.heat.csat, reach: m.heat.reach, stages: m.conduction.stages,
+            foot: m.foot && { ...m.foot, T1: m.foot.T / m.heat.T0, floor: (r?.floor ?? 2e4) / m.heat.T0 },
             trac: m.trac && { fraction: m.trac.fraction, floor: m.trac.floor, local: m.trac.local, ...(m.trac.local ? {} : m.active[0] && m.active[1] ? (m.tracBins ?? (m.tracCutoff(), m.tracBins)) : { lo: 0, width: 1, count: 1 }) } },
         resistivity: m.ohm, stiff: m.ohm.anomalous ? Math.max(m.etaMax, m.resistivityAt(start).stiff) : m.etaMax };
     // the GPU keeps the internal energy in place of the total: in single precision the difference of the total and the magnetic loses
@@ -30,7 +31,9 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
     const center = (q, c) => m.active[q] ? 0.5 * (m.B[q][c] + m.B[q][Math.min(c + m.s[q], m.size - 1)]) : m.B[q][c];
     const rest = c => 0.5 * (m.mom[0][c] ** 2 + m.mom[1][c] ** 2 + m.mom[2][c] ** 2) / m.rho[c] + 0.5 * (center(0, c) ** 2 + center(1, c) ** 2 + center(2, c) ** 2);
     const state = [m.rho, ...m.mom, m.en.map((e, c) => m.rho[c] > 0 ? e - rest(c) : 0), ...m.B].map(a => Float32Array.from(a));
-    const extra = maps ? [Float32Array.from(heating.map ?? new Float64Array(m.size), v => v / u.rate), Float32Array.from(heating.added?.map ?? new Float64Array(m.size), v => v / u.rate),
+    // (with maps the heating goes as one, whatever it is given by: a rate, one with a scale, a profile)
+    const along = c => { const d = heating.axis ?? 1, i = d === 0 ? c % m.s[1] : d === 1 ? Math.floor(c / m.s[1]) % (m.N[1] + 1) : Math.floor(c / m.s[2]); return heating.profile ? heating.profile[i - m.g[d]] ?? 0 : (heating.rate ?? 0) * (heating.scale > 0 ? Math.exp(-m.middle[d][i] / heating.scale) : 1); };
+    const extra = maps ? [Float32Array.from(heating.map ?? Float64Array.from({ length: m.size }, (_, c) => along(c)), v => v / u.rate), Float32Array.from(heating.added?.map ?? new Float64Array(m.size), v => v / u.rate),
         Float32Array.from(r.losses ?? new Float64Array(m.size).fill(1))] : [];
     const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state, ...extra]).catch(async error => { await page.close(); throw error; });
     let time = start;

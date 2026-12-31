@@ -46,7 +46,7 @@ export const coronaReport = ({ config, history, snapshots, seconds }) => {
         ['Open flux from the interplanetary field', '4.8–6.2 × 10²² Mx in July 2010 (Linker et al. 2017), 4–10 in 2014 (Heinemann et al. 2024); PFSS models of observed magnetograms give about half of it (the open flux problem)'],
         ['Polar coronal holes at a minimum', 'reaching down to ~60° (the caps above 60° are 13% of the surface)'],
         ['Temperatures of the corona', 'quiet Sun 1.1–1.6 MK, the cores of active regions 3–4 MK'],
-        ['Losses of the corona', 'the quiet Sun 3 × 10⁵ erg cm⁻² s⁻¹, active regions 10⁷ (Withbroe & Noyes 1977): 18 × 10²⁷ erg s⁻¹ for a wholly quiet Sun; of them radiated by plasma of 0.3–5 MK 6 × 10²⁷ at the minimum of 2010, 12–16 at the maximum of 2014 (Schonfeld et al. 2017, twice their hemisphere)']
+        ['Losses of the corona', 'the quiet Sun 3 × 10⁵ erg cm⁻² s⁻¹, active regions 10⁷ (Withbroe & Noyes 1977): 18 × 10²⁷ erg s⁻¹ for a wholly quiet Sun; of them radiated by plasma of 0.3–5 MK 5.8 × 10²⁷ in the second half of 2010 and 10.6 in early 2014 (Schonfeld et al. 2017, 3.4 and 6.4 from the side toward us)']
     ].map(([a, b]) => `<tr><td class="text">${escape(a)}</td><td class="text">${escape(b)}</td></tr>`).join('')}</tbody></table>`;
 
     const views = snapshots.map(s => `<div class="panel"><h3>${escape(s.name)}, year ${format(s.t / year)}</h3>

@@ -32,7 +32,7 @@ a 1D stellar model: a profile (R, L, Teff, g, the convective envelope, ρ, T, P,
   ▼   field lines with dips
 [4] 1D hydrodynamics along hundreds of field lines → prominences that condense by themselves, coronal rain
   ▼   initial states (not yet: the boxes start from formulas, docs/limits.md)
-[5] local MHD (a box): flares, eruptions, a prominence in 3D        [6] global coronal MHD (GPU)
+[5] local MHD (a box): flares, eruptions, a prominence (2.5D)       [6] global coronal MHD (GPU)
   ▼
 views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML reports
 ```
@@ -44,7 +44,7 @@ views: the turning star, its field lines, synthetic EUV and Hα → videos; HTML
 | 3 magnetofriction | free energy, flux ropes, the chirality of filaments, loss of equilibrium | ∂A/∂t = v × B with v = J × B / νB², in a scheme that keeps the helicity (van Ballegooijen et al. 2000; Yeates, Mackay & van Ballegooijen 2008) |
 | 4 thread thermodynamics | prominences by evaporation and condensation, coronal rain | field-aligned 1D hydrodynamics, implicit Spitzer conduction, optically thin losses Λ(T), TRAC (Luna, Karpen & DeVore 2012; Johnston & Bradshaw 2019) |
 | 5 local MHD | reconnection, plasmoids, flare loops, evaporation, eruptions by the torus and kink instabilities | finite volumes: states on the faces to the fifth order (MP5), HLLD + constrained transport, SSP-RK3, anisotropic conduction by super time stepping (RKL1), radiative losses, B0 splitting |
-| 6 global MHD | eruptions anywhere on the star, the wind | the same in a spherical shell (Yin–Yang grid), an Alfvén speed limiter |
+| 6 global MHD | the wind, the streamers, eruptions that leave the star from one region with a finer grid | the same in a spherical shell, an Alfvén speed limiter |
 
 Where the disturbances come from: bipoles emerge at random times, places, sizes and tilts and the differential rotation shears
 them; in the MHD links real instabilities take over — thermal (the condensation of prominences), torus and kink (the eruption
@@ -83,7 +83,7 @@ about as they would under a full load of our own:
 | H100, 80 GB | $2.2–4.5/h | ~3·10⁸ (AthenaK, by its authors) | ~750³ | ~1 h, $2–4.5 |
 | 8 × H100 | ~$18–37/h | ~2·10⁹ | ~1500³ | ~8 min, $3–5 |
 
-Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4):
+Prices of December 2026. What each link costs (the 3D eruption by pure MHD, with conduction ×2–4; the global corona with it):
 
 | Run | The laptop | Rented |
 |---|---|---|
@@ -92,7 +92,7 @@ Prices of December 2026. What each link costs (pure MHD; with conduction ×2–4
 | 1D threads, field lines of ~430 Mm on cells of 250 km | 60 lines, a simulated day: ~2 h on 4 threads (measured, heated as by Luna et al., with the cores free) | 32 cores: 120 lines, a day in 55 min, $1.1 (measured) |
 | 2.5D flare or prominence | on the integrated GPU a prominence on 384 × 256 cells in 22 min, a flare on 512 × 754 in 37 in the corona of Ruan et al. (measured) | 4090: a flare on 2048 × 2422, ~4 h, $3.6; a prominence on 1536 × 1024, ~2 h (measured) |
 | 3D eruption with a flare, a 100 Mm box | 128³ (0.8 Mm cells): ~1 h on the GPU, ~8 h on the CPU | 4090: 384³, $1–7; H100: 512³, $25–45; 8 × H100: 1024³, $400–750 |
-| global coronal MHD | coarse: 64 × 128 × 256 (17 Mm cells), an episode of a few days in ~2–3 h on the GPU | H100: 128 × 256 × 512, a rotation of the star for $12–50 |
+| global coronal MHD, no wave faster than 5000 km/s, by the pace of the core in stage 5g | a day of the star: ~10 h on 64 × 128 × 256 cells of 17 Mm every way, to 2.5 R; to 20 R ~14 h on 72 × 64 × 128, 34 Mm across and 2 Mm high at the base, ~3 h with 8.5 Mm there | 4090: a day at 17 Mm across and 2 Mm at the base ~4 h, $3 (by estimate) |
 
 ## Simplicity against realism
 
@@ -116,15 +116,16 @@ Each stage ends with a report checked against observations or the literature.
    diffusion, decay into the interior) with bipoles emerging in the butterfly wings by Joy's and Hale's laws; spots and faculae in
    the views, magnetograms, synoptic maps, butterfly diagrams, videos. Since 27 December 2026 the regions are drawn from the statistics
    of cycle 24 and nothing in them is fitted to what comes out: over six draws the polar fields reverse within −1.9…+2.5 years of the
-   maxima, the polar caps hold 1.2–7.3 G at the minima, the axial dipole 0.7–3.1 G, sunspots cover 2600–4000 MSH of the whole star in the
-   highest year, the unsigned flux is 3.7–5.4·10²³ Mx, in the reported run 1.0–1.2 times that of cycle 24 on maps as smooth.
+   maxima, the polar caps hold 1.2–7.3 G at the minima, the axial dipole 0.7–3.1 G (1.75 ± 0.63 over 200 draws; the Sun 1.5–1.9),
+   sunspots cover 2600–4000 MSH of the whole star in the highest year, the unsigned flux is 3.7–5.4·10²³ Mx, in the reported run 1.0–1.2
+   times that of cycle 24 on maps as smooth.
 2. **The potential corona** (done 2026-12-20). PFSS with the source surface at 2.5 R on the grid of the magnetofrictional models
    (uniform in ln r, cos θ, φ), solved exactly by discrete harmonics; field-line tracing, coronal holes, the current sheet;
    synthetic EUV and X-ray images from loops, since 28 December 2026 in the steady states that the one law of heating gives them (by the
    scaling laws of Rosner, Tucker & Vaiana 1978 before). The current sheet tilts by 7–27° at the minima and 73–84° at the maxima (WSO:
    5–15° and 70–80°), the polar holes reach down to 58–65°, the open flux is 1.6–6.1 × 10²² Mx. The corona radiates 6.9–7.3·10²⁷ erg/s
-   over 0.3 MK at the minima, 1.2 times as much as the Sun's, and 1.4–2.2 times as much at the maxima; the loops are 1.4–1.6 MK in the
-   median.
+   over 0.3 MK at the minima and 2.2–2.6·10²⁸ at the maxima, 1.7–2.5 times as much as the Sun's at the same flux by its iron lines,
+   1.1–1.8 by its irradiance in whole bands; the loops are 1.4–1.6 MK in the median.
 3. **Magnetofriction** (done 2026-12-21, mended 2026-12-27). The corona with currents, driven by the surface from below — its B_r
    through a stream function, the shear of the differential rotation and the meridional flow, regions that come up where they are and
    bring the twist observed, helicity condensation by the vortical supergranules (Mackay, DeVore & Antiochos 2014) — on a 32 × 96 × 256
@@ -170,78 +171,85 @@ Each stage ends with a report checked against observations or the literature.
    add about as much resistivity again as η. The peak rate grows as η^0.43 from 0.0025 to 0.005, near
    Sweet–Parker's η^½. All seven runs took 8.5 min on the integrated GPU then, by lines (21 by quartics); (e) the standard flare in
    2.5D after Ruan, Xia & Keppens (2020), without their electron beams (done 2026-12-22): a line-tied photosphere and an
-   open top, resistivity per cell (a trigger, then an anomalous part), GOES from free-free emission. On 2048² cells (49 km,
-   2.2 h on a rented RTX 4090) the hottest plasma reaches 33 MK (Yokoyama & Shibata: 35), the loops 1.3·10¹⁰ cm⁻³ at a GOES
-   ratio of 15–18 MK (Ruan et al.: ~10¹⁰, 17 MK), up to 15 plasmoids, a mid-C flare for 100 Mm of depth; 512² agrees within
-   10–20%. The finer grid found two flaws, fixed in both cores: RKL2 stages on the total energy rounded away the thermal
-   energy of a β = 0.02 corona in single precision (now on the change of energy), and a heating fixed per row ran the
-   transition region away; then (5e+, the same day, before 5f, with the limits analysed in [limits.md](limits.md)) TRAC along
-   every field line in both cores (the contours of A_z in a plane), a heating of the corona only (none in the transition
-   region and the chromosphere) on an atmosphere relaxed as a column, which holds 150 s on 2048 cells, saturated conduction as
-   a variant with a step aware of it, the hot open top of Ruan et al., and the emission measure over temperature kept at every
-   output. Rerun on 2048² (2.3 h, $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC and with the earlier heating), C6.6 at
-   150 s (C3.5), the hottest plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f) the prominence in 2.5D
-   after Xia, Chen & Keppens (2012) (done 2026-12-23): a sheared arcade of Low (1977) relaxed under a heating ∝ B², then heated at
-   the feet; the core got heating maps with a second map from a time on, a share of the losses per cell, helium in its units, and
-   boundaries tied on all four sides. On 1536 × 1024 cells (39 km; two runs side by side on a rented RTX 4090, ~2 h each, $2.05
-   with a 768 × 512 run) the loops condense at 72 min (Xia et al.: 84) into a vertical sheet whose weight bends the field into
-   dips (1.6 Mm), 5–27 Mm tall at 143 min with 1.15·10⁵ g cm⁻¹; without TRAC they condense at 113 min and take up mass half as
-   fast, Xia et al. (without TRAC) between the two; with TRAC the grids of 156 to 39 km agree within ~10%; and along its first
-   field line to condense, in 1D, the onset without TRAC converges as the cells shrink to what TRAC gives on the coarsest (104 →
-   72 min on 39 → 2.5 km cells), so runs without TRAC on such cells condense late; that those of 2012 did not resolve the
-   transition region and underestimated the evaporation, two of their authors have written themselves (Zhou et al. 2021). The
-   mass of the prominence rests on less, that line and the agreement of the grids with TRAC. That check brought a defect to
-   light, a single cold cell at rest between two flows swallowing them both, which both cores had too; it is gone from them (done
-   2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer. Before the
-   eruption, whose field holds up to a thousand times the pressure of the corona, the internal energy got an equation of its own
-   where that is so, for the total energy gave the gas all that the grid smears off the field (done 2026-12-24,
+   open top, resistivity per cell (a trigger, then an anomalous part), GOES's channels. On 2048² cells (49 km, 2.2 h on a rented RTX
+   4090) the hottest plasma reaches 33 MK (Yokoyama & Shibata: 35), the loops 1.3·10¹⁰ cm⁻³ at a GOES ratio of 15–18 MK by the continuum
+   (Ruan et al.: ~10¹⁰, 17 MK), up to 15 plasmoids, a C3.5 flare by the continuum for 100 Mm of depth (some C7 as GOES reads it, by
+   estimate); 512² agrees within 10–20%. The finer grid found two flaws, fixed in both cores: RKL2 stages on the total energy rounded
+   away the thermal energy of a β = 0.02 corona in single precision (now on the change of energy), and a heating fixed per row ran the
+   transition region away; then (5e+, the same day, before 5f, with the limits analysed in [limits.md](limits.md)) TRAC along every
+   field line in both cores (the contours of A_z in a plane), a heating of the corona only (none in the transition region and the
+   chromosphere) on an atmosphere relaxed as a column, which holds 150 s on 2048 cells, saturated conduction as a variant with a step
+   aware of it, the hot open top of Ruan et al., and the emission measure over temperature kept at every output. Rerun on 2048² (2.3 h,
+   $2.2): the loops now 1.9·10¹⁰ cm⁻³ (1.3·10¹⁰ without TRAC and with the earlier heating), C6.6 by the continuum at 150 s (C3.5), the
+   hottest plasma below the X point 30.6 MK (Ruan et al.: 30), 512² within 7–16%; (f) the prominence in 2.5D after Xia, Chen & Keppens
+   (2012) (done 2026-12-23): a sheared arcade of Low (1977) relaxed under a heating ∝ B², then heated at the feet; the core got heating
+   maps with a second map from a time on, a share of the losses per cell, helium in its units, and boundaries tied on all four sides. On
+   1536 × 1024 cells (39 km; two runs side by side on a rented RTX 4090, ~2 h each, $2.05 with a 768 × 512 run) the loops condense at 72
+   min (Xia et al.: 84) into a vertical sheet whose weight bends the field into dips (1.6 Mm), 5–27 Mm tall at 143 min with 1.15·10⁵ g
+   cm⁻¹; without TRAC they condense at 113 min and take up mass half as fast, Xia et al. (without TRAC) between the two; with TRAC the
+   grids of 156 to 39 km agree within ~10%; and along its first field line to condense, in 1D, the onset without TRAC converges as the
+   cells shrink to what TRAC gives on the coarsest (104 → 72 min on 39 → 2.5 km cells), so runs without TRAC on such cells condense
+   late; that those of 2012 did not resolve the transition region and underestimated the evaporation, two of their authors have written
+   themselves (Zhou et al. 2021). The mass of the prominence rests on less, that line and the agreement of the grids with TRAC. That
+   check brought a defect to light, a single cold cell at rest between two flows swallowing them both, which both cores had too; it is
+   gone from them (done 2026-12-24, [architecture.md](architecture.md)), and the prominence on 156 km cells, repeated, keeps its answer.
+   Before the eruption, whose field holds up to a thousand times the pressure of the corona, the internal energy got an equation of its
+   own where that is so, for the total energy gave the gas all that the grid smears off the field (done 2026-12-24,
    [architecture.md](architecture.md)); (g) the eruption in 3D (done 2026-12-24): unequal cells, the spots' field split off as a
-   potential background, TRAC cell by cell (Johnston et al. 2021), gravity falling with the height, in both cores. The ropes of
-   Titov & Démoulin in the setting of Chen, Kliem & Liu (2026), on cells of 1/32 of their height, let go within 2–3% of where
-   theirs do, the thick one once it has settled; with a strong field along the rope ours leaves where theirs stays, for the grid
-   reconnects the lines that hold it down. Then such a rope, 81 G at its top at 40 Mm, between two spots of 350 G in a corona
-   over a chromosphere: on 186 × 212 × 187 cells (1 Mm; 57 minutes on a rented RTX 4090) it rises from 150 to 300 Mm at 1220
-   km/s, throws out 3.9·10¹⁵ g with 6.7·10³⁰ erg and leaves a C2.2 flare; 2 and 3 Mm give the same mass and energy within 3%,
-   the X-rays a quarter to a third weaker; 10 to 40 G of the spots' field there give 450 to 1740 km/s and flares from A4 to M6.
-   All of it with the trials $2.09. Three more mistakes of the core went on the way ([architecture.md](architecture.md)). Then,
-   for the ropes that the grid had worn down, the order of the scheme was raised in both cores (done 2026-12-25): the states on
-   the faces from quartics over five cells instead of lines, the time by SSP-RK3 in four stages. What turns smoothly within 32
-   cells now loses a hundred times less of its energy to the grid. And the energy of the field was tied to the EMFs that move it,
-   for at the edge of a rope more heat had come out than the field had lost ([architecture.md](architecture.md)). On a rented RTX
-   4090 (7.3 hours, $6.53; done 2026-12-26) the ropes, the eruption and the flare then ran again. The ropes let go within 3% of
-   where those of Chen et al. do. The eruption changes little from 2 to 1 Mm: the plasma from the top of the rope rises at
-   1580–1600 km/s, the mass thrown out (3.1·10¹⁵ g), its energy (9.0·10³⁰ erg) and the reconnected flux change by up to 8%, the
-   soft X-rays by a third (C1.2). The flare reconnects at 0.05–0.06 B₀v_A on 512², 1024² and 2048² alike, once its open top
-   stands at 300 Mm and not at 100, where it had made the flux reconnect 20–30% faster; but it was the grid that reconnected.
-   On 1024² the flare also brought one more flaw of the core to light, mended in both cores: a thin cell that drained through
-   its faces until it was empty ([architecture.md](architecture.md)). Then (done 2026-12-26) the reconnection was handed to a
+   potential background, TRAC cell by cell (Johnston et al. 2021), gravity falling with the height, in both cores. The ropes of Titov &
+   Démoulin in the setting of Chen, Kliem & Liu (2026), on cells of 1/32 of their height, let go within 2–3% of where theirs do, the
+   thick one once it has settled; with a strong field along the rope ours leaves where theirs stays, for the grid reconnects the lines
+   that hold it down. Then such a rope, 81 G at its top at 40 Mm, between two spots of 350 G in a corona over a chromosphere: on 186 ×
+   212 × 187 cells (1 Mm; 57 minutes on a rented RTX 4090) it rises from 150 to 300 Mm at 1220 km/s, throws out 3.9·10¹⁵ g with 6.7·10³⁰
+   erg and leaves a C7 flare; 2 and 3 Mm give the same mass and energy within 3%, the X-rays a fifth to a quarter weaker; 10 to 40 G of
+   the spots' field there give 450 to 1740 km/s and flares from B2 to X1.6. All of it with the trials $2.09. Three more mistakes of the
+   core went on the way ([architecture.md](architecture.md)). Then, for the ropes that the grid had worn down, the order of the scheme
+   was raised in both cores (done 2026-12-25): the states on the faces from quartics over five cells instead of lines, the time by
+   SSP-RK3 in four stages. What turns smoothly within 32 cells now loses a hundred times less of its energy to the grid. And the energy
+   of the field was tied to the EMFs that move it, for at the edge of a rope more heat had come out than the field had lost
+   ([architecture.md](architecture.md)). On a rented RTX 4090 (7.3 hours, $6.53; done 2026-12-26) the ropes, the eruption and the flare
+   then ran again. The ropes let go within 3% of where those of Chen et al. do. The eruption changes little from 2 to 1 Mm: the plasma
+   from the top of the rope rises at 1580–1600 km/s, the mass thrown out (3.1·10¹⁵ g), its energy (9.0·10³⁰ erg) and the reconnected
+   flux change by up to 8%, the soft X-rays by a third (C3.8). The flare reconnects at 0.05–0.06 B₀v_A on 512², 1024² and 2048² alike,
+   once its open top stands at 300 Mm and not at 100, where it had made the flux reconnect 20–30% faster; but it was the grid that
+   reconnected. On 1024² the flare also brought one more flaw of the core to light, mended in both cores: a thin cell that drained
+   through its faces until it was empty ([architecture.md](architecture.md)). Then (done 2026-12-26) the reconnection was handed to a
    resistivity that sets in where the sheet has thinned to a few cells (`resistivity.js`), after Yokoyama & Shibata (2001). It
-   reconnects all of the flux, at 0.055–0.062 B₀v_A whether the sheet is held at 0.8 or at 0.4 Mm, on columns of 195 or 98 km;
-   without conduction it is a third slower for the first half minute and then nearly as fast (0.053). On the way conduction
-   turned out to lag in the hot plasma along the field lines: its one super step of the second order left half of what it
-   should have evened out within a step, and two of the first order now leave a twentieth, at the same cost. And where the flux
-   saturates it had strayed from the field: run again without that (a rented RTX 4090, an hour, $0.91) the eruption keeps its
-   course, but the flare under it is 1.4 to 3 times brighter, C1.7 on 1 Mm ([architecture.md](architecture.md)). Last (done
-   2026-12-27) the ropes that are held, for stage 6 is to get such ropes from magnetofriction and to let them wait. They sank,
-   because the lines of the field slipped at their feet along the wall they are tied to, and because the formulas end their
-   current in a step that the grid wears down. The wall is mended in both cores. With the spots at 1.8 of its height a rope
-   with a smooth edge now stands for as long as it was followed, 160 Alfvén times on cells of 1/24 and 1/32 of that height;
-   nearer to where it lets go it still leaves in the end, the later the finer the cells, which stays open for stage 6. The thin
-   ropes of the formulas let go within 2% of where those of Chen et al. do (a rented RTX 4090, an hour and a half, $1.35).
+   reconnects all of the flux, at 0.055–0.062 B₀v_A whether the sheet is held at 0.8 or at 0.4 Mm, on columns of 195 or 98 km; without
+   conduction it is a third slower for the first half minute and then nearly as fast (0.053). On the way conduction turned out to lag in
+   the hot plasma along the field lines: its one super step of the second order left half of what it should have evened out within a
+   step, and two of the first order now leave a twentieth, at the same cost. And where the flux saturates it had strayed from the field:
+   run again without that (a rented RTX 4090, an hour, $0.91) the eruption keeps its course, but the flare under it is 1.3 to 2.7 times
+   brighter, C4.8 on 1 Mm ([architecture.md](architecture.md)). Last (done 2026-12-27) the ropes that are held, for stage 6 is to get
+   such ropes from magnetofriction and to let them wait. They sank, because the lines of the field slipped at their feet along the wall
+   they are tied to, and because the formulas end their current in a step that the grid wears down. The wall is mended in both cores.
+   With the spots at 1.8 of its height a rope with a smooth edge now stands for as long as it was followed, 160 Alfvén times on cells of
+   1/24 and 1/32 of that height; nearer to where it lets go it still leaves in the end, the later the finer the cells, which stays open
+   for stage 6. The thin ropes of the formulas let go within 2% of where those of Chen et al. do (a rented RTX 4090, an hour and a half,
+   $1.35).
 
    *One law of heating for all of them* (done 2026-12-28), before stage 6, whose wind needs a heating to start from. Until then every
    link heated its corona by a formula of its own, and one and the same loop got thirty times as much in one as in another. Now up a
    foot go 8·10⁴ erg/s for each maxwell, and as much for 3 G of network that the smooth maps lack, and they are left behind along the
    line with an e-folding length of 20 Mm: numbers from the literature, none of them moved to make the model come out right
-   ([architecture.md](architecture.md), "The heating"). By it the star's corona radiates at a minimum 1.2 times what the Sun's did in
-   2010, and 38 loops of active regions whose plasma was measured come out as hot in the median and 1.2 times as dense. The setups of
-   the papers that stages 4, 5e and 5f are checked against stay, as `--published`. What the links give under the law is told with each
-   of them; the filament channel that took the place of the arcade of Xia et al. as the default of 5f condenses by itself after 2.1 h
-   into a sheet that no dip holds, and which slides down one side some hours later, as theory has it. The flare goes on at the same rate
-   in units of the Alfvén speed, in a corona half as dense, and the eruption, in one that gives the rope two to three times the gas,
-   starts little more than half as hard, on 3 Mm cells at the edge of what is seen on the Sun.
-6. **The global dynamic corona.** Magnetofriction handing over to MHD as an eruption starts; coronal mass ejections; the
-   rotating frame; the wind. Coarse on the laptop, fine on rented GPUs.
+   ([architecture.md](architecture.md), "The heating"). By it 38 loops of active regions whose plasma was measured come out as hot in
+   the median and 1.2 times as dense; but the star's corona radiates 1.7–2.5 times what the Sun's does at the same flux by its iron
+   lines, and most of it never rests, so its two numbers are open ([limits.md](limits.md)). The setups of the papers that stages 4, 5e
+   and 5f are checked against stay, as `--published`. What the links give under the law is told with each of them; the filament channel
+   that took the place of the arcade of Xia et al. as the default of 5f condenses by itself after 2.1 h into a sheet that no dip holds,
+   and which slides down one side some hours later, as theory has it. The flare goes on at the same rate in units of the Alfvén speed,
+   in a corona half as dense, and the eruption, in one that gives the rope two to three times the gas, starts little more than half as
+   hard, on 3 Mm cells at the edge of what is seen on the Sun.
+6. **The global dynamic corona.** First what the core lacks, each with an exact or a published answer: the spherical shell with cells
+   unequal along every axis (a layered shell at rest, a uniform flow across the pole); a polytropic wind without a field, then with
+   rotation (Weber & Davis 1967); the potential field split off, and a dipole with that wind (Réville et al. 2015). These need no
+   heating. Then conduction, losses and the foot of the corona on the sphere, against the steady states of loops and an open tube; the
+   foot, the transition region taken by its integral, is ready in the Cartesian core (31 December 2026) and good to 2–4% on cells of
+   8.5–17 Mm for loops well inside the range of steady states, so that these need no thin cells at the base; near its edge it takes 4 Mm
+   or less. Then the first star, a minimum from its potential field, judged by its open flux and its open area together, by the mass and
+   the energy of its wind and by the density and temperature of its holes; the same on cells half as wide. Only then the field of the
+   magnetofriction, and last a grid drawn together around one region, where a rope can wait and erupt. Coarse on the laptop, fine on
+   rented GPUs. What is known to stand in the way: [limits.md](limits.md), "What waits in stage 6".
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising
    through the profile's envelope set the emergence latitudes (polar spots of fast rotators, Schüssler & Solanki 1992). The
    young Sun, K and M dwarfs, slingshot prominences beyond the corotation radius (Jardine & Collier Cameron 2019).

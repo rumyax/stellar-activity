@@ -1,5 +1,6 @@
 import { G, k, mp, Msun, Rsun } from './constants.js';
 import { alphas, chis, tops } from './thread.js';
+import { T1, climb, radiated } from './transition.js';
 
 // A field line in its steady state: the temperature, the pressure and the flow along a tube of cross-section A ∝ 1/B that is heated by
 // H(s), loses n_e n Λ(T) by radiation and conducts heat along itself, fully ionized hydrogen or hydrogen with y helium nuclei to each
@@ -30,39 +31,6 @@ import { alphas, chis, tops } from './thread.js';
 // radiates the more. So `steady` tells of a balance that lasts: of 229 lines followed by the hydrodynamics for hours or days it is right
 // about 219 (docs/architecture.md). It ends as well where the flow would pass the speed of sound: such a balance may last, but the
 // inertia left out decides what it is.
-
-const T1 = 3e5, start = 2e4; // K: where the points begin, and where the integral of the transition regions does
-
-// ∫ Λ √T dT from `start` to T, piece by piece of the power laws of the losses
-const radiated = T => {
-    let sum = 0, from = start;
-    for (let q = 0; q < tops.length && from < T; q++) {
-        const to = Math.min(tops[q], T), a = alphas[q] + 1.5;
-        if (to <= from) continue;
-        sum += chis[q] * (Math.abs(a) < 1e-9 ? Math.log(to / from) : (to ** a - from ** a) / a);
-        from = to;
-    }
-    return sum;
-};
-
-// f(r) of the transition region and its slope: with y the flux at T over that at T₁ at rest, x = T/T₁ and g the share of the integral up
-// to there, d(y²)/dx = dg/dx + 2 r y; y at T₁, tabulated for r from −reach to reach. Beyond, f goes as r, and as 1/r where it falls
-const reach = 8, fine = 0.05, climbs = (() => {
-    const steps = 1500, x = Array.from({ length: steps + 1 }, (_, i) => start / T1 * (T1 / start) ** (i / steps)), whole = radiated(T1), g = x.map(v => radiated(v * T1) / whole);
-    return Array.from({ length: 2 * reach / fine + 1 }, (_, n) => {
-        const r = n * fine - reach;
-        let y = 0;
-        for (let i = 1; i <= steps; i++) { const a = r * (x[i] - x[i - 1]); y = (a + Math.sqrt(a * a + 4 * Math.max(0, y * y + g[i] - g[i - 1] + a * y))) / 2; }
-        return y;
-    });
-})();
-export const climb = r => {
-    const last = climbs.length - 1, at = (r + reach) / fine;
-    if (at <= 1) { const f = climbs[1] * (fine - reach) / r; return [f, -f / r]; }
-    if (at >= last - 1) { const slope = (climbs[last - 1] - climbs[last - 2]) / fine; return [climbs[last - 1] + slope * (r - reach + fine), slope]; }
-    const q = Math.min(Math.floor(at), last - 2), w = at - q, [a, b, c, d] = [-1, 0, 1, 2].map(o => climbs[q + o]), m = (c - a) / 2, n = (d - b) / 2, e = c - b;
-    return [b + w * (m + w * (3 * e - 2 * m - n + w * (m + n - 2 * e))), (m + w * (2 * (3 * e - 2 * m - n) + 3 * w * (m + n - 2 * e))) / fine];
-};
 
 // the points of a line spread anew, `count` + 1 of them, closest together at the feet, where the temperature climbs within kilometers:
 // s from 0 to the length, and each of the other arrays read off between the points there were

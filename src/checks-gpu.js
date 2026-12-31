@@ -6,11 +6,13 @@ import { ideal } from './eos.js';
 import { flare, measure as flareMeasure, sheet as flareSheet } from './flare.js';
 import { friction } from './friction.js';
 import { gem, measure } from './gem.js';
+import { heating } from './heating.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
 import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
 import { Rsun, k, mp } from './constants.js';
 import { setup } from './setup.js';
+import { spread, steadyLine } from './steady.js';
 import { units } from './units.js';
 
 // every line is for the eye, with the JS core or what it should be beside it; but a line with a number that is none fails the suite
@@ -415,4 +417,49 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
         said.push(`${name}, ${first.n.join('×')}, ${first.steps} steps: ${unlike ? `${unlike} CELLS DIFFER` : 'the same to the last bit'}`);
     }
     console.log(`  run twice, a step at a time and in groups: ${said.join('; ')}`);
+}
+
+// the foot of the corona (before stage 6): in 3D, on unequal cells, a floor from which a field of two waves goes up at every slant, split
+// off the state or in it, with gravity that falls with the height and uneven heating by a map, against JS (with as many stages of
+// conduction in both, two, for each core picks its own number); and half a loop heated for five seconds so strongly that the flow through
+// the foot meets its bound. And what JS is too slow for: a potential arcade 200 Mm from foot to foot, 10 G, on cells of 10 × 8.3 Mm, begun
+// as an atmosphere of 1 MK with a third of its density, for half a day: at the tops of its lines the density and the temperature over
+// those of the steady state of each line
+{
+    const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), g = -27400 * u.length / u.velocity ** 2, fall = Rsun / u.length, tau = 2 * Math.PI, wide = [14, 12], [a, b] = wide.map(v => tau / v), h = Math.hypot(a, b), tall = Array.from({ length: 10 }, (_, i) => 0.6 * 1.12 ** i);
+    // B = −∇φ, φ = (B₀/h) cos ax cos by e^(−hz) and a uniform part that leans; and a vector potential of it
+    const lean = [2.5, 1.5].map(v => v / u.field), e = (z, more = 1) => 12 / u.field * Math.exp(-h * z) / h ** more, field = (x, y, z) => [e(z) * a * Math.sin(a * x) * Math.cos(b * y) + lean[0], e(z) * b * Math.cos(a * x) * Math.sin(b * y) + lean[1], e(z, 0) * Math.cos(a * x) * Math.cos(b * y)];
+    const box = split => () => {
+        const m = mhd({ cells: [14, 12, 10], extent: wide, widths: [null, null, tall], gravity: [0, 0, g], fall, boundary: ['periodic', 'periodic', ['foot', split ? 'open' : 'hydrostatic']], eos, radiation: { units: u, floor: 2e4 }, conduction: { units: u, coefficient: 1e-6, stages: 2, saturation: !split },
+            ...(split ? { background: { field, wgsl: `fn background(p: vec3<f32>) -> vec3<f32> { let e = ${12 / u.field / h} * exp(-${h} * p.z); return vec3<f32>(e * ${a} * sin(${a} * p.x) * cos(${b} * p.y) + ${lean[0]}, e * ${b} * cos(${a} * p.x) * sin(${b} * p.y) + ${lean[1]}, e * ${h} * cos(${a} * p.x) * cos(${b} * p.y)); }` } } : {}) });
+        m.radiation.heating = { map: Float64Array.from({ length: m.size }, (_, c) => 2e-5 * (1 + 0.5 * Math.sin(c))) };
+        m.set((x, y, z) => { const T = 0.6 + 1.2 * (1 - Math.exp(-z / 4)) * (1 + 0.2 * Math.sin(a * x)), rho = 0.4 * Math.exp(-z / 9); return { rho, p: 2 * rho * u.density / mp * k * T * 1e6 / u.pressure, vx: 0.02 * Math.sin(a * x), vy: 0.01, vz: 0.01 }; },
+            split ? null : (x, y, z) => [-e(z, 2) * b * Math.cos(a * x) * Math.sin(b * y) + lean[1] * z, e(z, 2) * a * Math.sin(a * x) * Math.cos(b * y) - lean[0] * z, 0]);
+        return m;
+    };
+    const off = p => Math.max(...['rho', 'pr'].map(q => difference(p.cpu, p.gpu, q)), ...[0, 1, 2].flatMap(q => [['vel', q], ['cb', q]]).map(([q, d]) => { p.cpu.one = p.cpu[q][d]; p.gpu.one = p.gpu[q][d]; return difference(p.cpu, p.gpu, 'one'); }));
+    const [held, apart] = [await pair(box(false), 20 / u.time), await pair(box(true), 20 / u.time)];
+    const v = units({ length: 1e8, density: 1e9 * mp, temperature: 1e6 }), cells = [4.6, 5, 5.5, 6.1, 6.7, 7.4, 8.1, 3.6], burst = await pair(() => { const m = mhd({ cells: [8], widths: [cells], boundary: [['foot', 'linetied']], eos, radiation: { units: v, floor: 2e4, heating: { rate: 2 } }, conduction: { units: v, coefficient: 1e-6, stages: 2, saturation: false } }); m.set(x => { const T = (3.5 * 2e13 * (x + 0.2) / 1e-6 + 1e5 ** 3.5) ** (2 / 7) / 1e6; return { rho: 0.6 / T, p: 0.6, bx: 5 }; }); return m; }, 5 / v.time);
+    // the arcade, B = B₀ (cos Kx, −sin Kx) e^(−Ky): along a line cos Kx e^(−Ky) = C, and the way along it from its top is asinh(tan Kx)/K
+    const Mm = 1e8, B0 = 10, K = tau / 400, law = heating({ perFlux: 5e4, network: 3, within: 139, open: 490 }), way = v => Math.asinh(Math.tan(v)) / K, [nx, ny, dx, dy] = [40, 30, 10, 250 / 30], fold = x => K * (((x + 100) % 200 + 200) % 200 - 100);
+    const top = height => { // of the steady state of the line whose top is that high: T, n
+        const C = Math.exp(-K * height), v = Array.from({ length: 401 }, (_, i) => -Math.acos(C) * Math.cos(Math.PI * i / 400)), B = v.map(q => B0 * C / Math.cos(q)), { s, arrays: [through, z] } = spread(Float64Array.from(v, q => (way(q) - way(v[0])) * Mm), [B, B.map(q => Math.max(0, -Math.log(q / B0) / K) * Mm)]);
+        const state = steadyLine({ s, B: through, z, H: law.along(s, through) });
+        return [state.T[100], state.n[100]];
+    };
+    const m = mhd({ cells: [nx, ny], extent: [40, 25], gravity: [0, g, 0], fall, boundary: ['periodic', ['foot', 'hydrostatic']], eos, radiation: { units: u, floor: 2e4 }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false },
+        background: { field: (x, y) => { const f = B0 / u.field * Math.exp(-10 * K * y); return [f * Math.cos(10 * K * x), -f * Math.sin(10 * K * x), 0]; }, wgsl: `fn background(p: vec3<f32>) -> vec3<f32> { let f = ${B0 / u.field} * exp(-${10 * K} * p.y); return vec3<f32>(f * cos(${10 * K} * p.x), -f * sin(${10 * K} * p.x), 0.0); }` } });
+    const map = new Float64Array(m.size), tops = Array.from({ length: 17 }, (_, j) => [j + 1, ...top((j + 1.5) * dy - Math.log(Math.cos(K * dx / 2)) / K)]);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = fold((i + 0.5) * dx), B = B0 * Math.exp(-K * (j + 0.5) * dy), foot = way(Math.acos(Math.cos(v) * B / B0)); map[m.at(i + m.g[0], j + m.g[1], 0)] = law.rate(B, (foot + way(v)) * Mm, B0, (foot - way(v)) * Mm, B0); }
+    m.radiation.heating = { map };
+    m.set((x, y) => { const rho = 0.33 * tops[5][2] / 1e9 * Math.exp((55 / (1 + 55 / 695.7) - 10 * y / (1 + 10 * y / 695.7)) / 60.3); return { rho, p: 2 * rho * u.density / mp * k * 1e6 / u.pressure }; });
+    const device = await mhdDevice(m), said = [];
+    for (const hours of [3, 12]) {
+        await device.run(hours * 3600 / u.time);
+        await device.pull();
+        const over = tops.map(([j, T, n]) => [m.value(m.rho, 0, j) * 1e9 / n, m.eos.temperature(m.value(m.rho, 0, j), m.value(m.pr, 0, j)) / T]), ends = q => `${Math.min(...over.map(v => v[q])).toFixed(2)}–${Math.max(...over.map(v => v[q])).toFixed(2)}`;
+        said.push(`after ${hours} h n ${ends(0)}, T ${ends(1)}`);
+    }
+    await device.close();
+    console.log(`  the foot of the corona in 3D, 14×12×10, ${held.run.steps} steps: every quantity within ${off(held).toExponential(1)} of JS, with the field split off ${off(apart).toExponential(1)}; half a loop heated to ${(eos.temperature(burst.cpu.value(burst.cpu.rho, 7), burst.cpu.value(burst.cpu.pr, 7)) / 1e6).toFixed(0)} MK in 5 s, ${burst.run.steps} steps: the density, the pressure and the flow within ${['rho', 'pr'].map(q => difference(burst.cpu, burst.gpu, q).toExponential(1)).join(', ')}, ${(() => { burst.cpu.one = burst.cpu.vel[0]; burst.gpu.one = burst.gpu.vel[0]; return difference(burst.cpu, burst.gpu, 'one').toExponential(1); })()}; an arcade of 10 G on cells of 10 × 8.3 Mm begun with a third of its density, of the steady states of its lines with tops from 12 to 146 Mm: ${said.join('; ')}`);
 }

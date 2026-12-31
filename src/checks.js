@@ -12,9 +12,11 @@ import { setup } from './setup.js';
 import { add, condensing, shearing } from './shear.js';
 import { spread, steadyLine } from './steady.js';
 import { surface } from './surface.js';
-import { hydrostatic, thread } from './thread.js';
+import { hydrostatic, losses, thread } from './thread.js';
+import { T1, climb, foot, footing, halfway, passing, sinks, surge } from './transition.js';
 import { ideal } from './eos.js';
 import { gem, measure } from './gem.js';
+import { demBin, demBins, goes, goesTemperature, xrays } from './goes.js';
 import { mhd } from './mhd.js';
 import { elliptic, titovDemoulin } from './rope.js';
 import { units } from './units.js';
@@ -789,6 +791,17 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  a resistivity that sets in at a current J_c: a sheet widens until its current falls from ${whole.first.toFixed(2)} to ${whole.now.toFixed(3)} J_c in ${whole.steps} steps, rising in ${whole.rises} of them (to ${eighth.now.toFixed(3)} by steps an eighth as long)`);
 }
 
+// GOES's channels (goes.js): plasma of one temperature by the polynomial that Thomas, Starr & Crannell (1985) fitted to another satellite
+// and other atomic data, b₈ = −3.86 + 1.17 T − 1.31·10⁻² T² + 1.78·10⁻⁴ T³ (T in MK, 10⁻⁵⁵ W m⁻² cm³), an independent witness of the
+// table's scale; the temperature found again from the ratio of the channels; and what the bins of the kept distribution lose
+{
+    const earth = 1e-3 / (4 * Math.PI * 1.496e13 ** 2), over = [8, 10, 15, 20, 30].map(T => goes(T * 1e6)[0] * earth / ((-3.86 + 1.17 * T - 1.31e-2 * T * T + 1.78e-4 * T ** 3) * 1e-55));
+    const back = Math.max(...[3, 10, 30].map(T => Math.abs(goesTemperature(...goes(T * 1e6).reverse()) / (T * 1e6) - 1))), dem = new Float64Array(demBins.count), sum = [0, 0];
+    for (let q = 0; q < 4000; q++) { const T = 10 ** (6 + 1.6 * (q + 0.5) / 4000), em = T ** -1.5, [l, h] = goes(T); dem[demBin(T)] += em; sum[0] += em * l; sum[1] += em * h; }
+    const kept = xrays({ dem });
+    console.log(`GOES's channels: 1–8 Å at 8, 10, 15, 20 and 30 MK ${over.map(v => v.toFixed(2)).join(', ')} of the formula of 1985; the temperature found again within ${back.toExponential(0)}; by the bins of the distribution over temperature ${(kept.long / sum[0]).toFixed(3)} and ${(kept.short / sum[1]).toFixed(3)} of the sum over the plasma`);
+}
+
 // the flare's corona (stage 5e+): saturated conduction from 20 MK into a dense cold layer, the step aware of saturation against
 // steps four times shorter; and the flare's starting atmosphere as a column of 512 cells, that of Ruan et al. and that of the law,
 // which must hold with TRAC and the heating of the corona alone (a heating that balanced the transition region's rows too boiled it off
@@ -918,7 +931,9 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // 5.5 times the speed of sound, all at one pressure: the gas must keep its density, and lost a quarter of it beside the ball while
 // the flow could cross 0.7 of a cell along each axis at once. And ragged gas, each cell between a thousandth and one, drifting slowly
 // at one pressure: no cell may get thinner than the thinnest was; but when the quartics took every minimum for a smooth one,
-// cells drained through faces denser than themselves, down to a thousandth of what they held
+// cells drained through faces denser than themselves, down to a thousandth of what they held. And gas that parts from its
+// thinnest cells along a field, with next to none across, between closed ends: it must keep its energy; when a face might hold a
+// thousandth of its cell's density, waves went over it thirty times as fast as the step allowed for, and the energy grew 228-fold
 {
     const tau = 2 * Math.PI, az = (x, y) => (Math.cos(tau * x) + Math.cos(tau * y)) / (2 * tau), until = (m, t) => { let n = 0; while (m.time < t - 1e-12) { m.step(t - m.time); n++; } return n; };
     const lost = (limiter, v, time) => {
@@ -946,8 +961,12 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         ragged.set(x => ({ rho: rho[Math.floor(x)], p: 1, vx: 0.05 }));
         while (ragged.time < 4 - 1e-12) { ragged.step(4 - ragged.time); for (let i = 0; i < 128; i++) drained = Math.min(drained, ragged.value(ragged.rho, i) / start); }
     }
+    const parting = [[1.51, 4.857e-2, 7.281e-3, 0.1466], [1.66, 2.236e-2, 9.771e-4, 0.1603], [1.83, 3.524e-3, 4.59e-4, 0.1576]], row = [...parting, ...[...parting].reverse()], apart = mhd({ cells: [6], widths: [row.map(q => q[0])], boundary: [['linetied', 'linetied']] }), power = () => apart.total(c => 1.5 * apart.pr[c] + 0.5 * (apart.mom[0][c] ** 2 + apart.mom[1][c] ** 2) / apart.rho[c] + 0.5 * apart.B[1][c] ** 2);
+    apart.set(x => { let i = 0, way = 0; while (i < 5 && x >= (way += row[i][0])) i++; return { rho: row[i][1], p: row[i][2], vx: (i < 3 ? -1 : 1) * row[i][3], bx: 1.6105, by: (i < 3 ? 1e-10 : -1e-10) * (1 + i % 2) }; });
+    const had = power();
+    for (let q = 0; q < 24; q++) apart.step(1);
     console.log(`  the order of the scheme: flux ropes in balance on 32² lose ${lost('mp5', 0, 5)} of their energy at rest and ${lost('mp5', 1, 2)} in flight (by lines ${lost('mc', 0, 5)} and ${lost('mc', 1, 2)}); clumps a thousand times denser than what they fly through: ` +
-        `ρ ${least.toFixed(1)} to ${most.toFixed(0)}, the mass kept to ${(m.total(c => m.rho[c]) / mass - 1).toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}, the coldest cell ever at ${coldest.toFixed(2)} of the clumps' temperature, the first order needed ${m.mended} times in ${steps} steps of ${N * N} cells; beside a dense ball carried along a diagonal the gas keeps ${thinnest.toFixed(3)} of its density; the thinnest cell of ragged gas ${drained.toFixed(3)}`);
+        `ρ ${least.toFixed(1)} to ${most.toFixed(0)}, the mass kept to ${(m.total(c => m.rho[c]) / mass - 1).toExponential(1)}, ∇·B ${m.divergence().toExponential(1)}, the coldest cell ever at ${coldest.toFixed(2)} of the clumps' temperature, the first order needed ${m.mended} times in ${steps} steps of ${N * N} cells; beside a dense ball carried along a diagonal the gas keeps ${thinnest.toFixed(3)} of its density; the thinnest cell of ragged gas ${drained.toFixed(3)}; gas parting from its thinnest cells keeps ${(power() / had).toFixed(3)} of its energy`);
 }
 
 // the energy of the field (before stage 6): the EMFs on the edges move the field and must carry its energy too. The cross-section of
@@ -993,7 +1012,8 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // stay at rest; ghosts under a cell too cold for its weight must still be matter. A steady potential field split off: plasma at rest in an arcade that falls by e over 4.4 cells, β down to 10⁻⁴, must
 // stay so (with the whole field in the state, the errors of its steep slopes set it in motion and heat it 2500 times), and a pulse in
 // a smooth arcade on 16² and 32² come up to the run on 64² as h². TRAC cell by cell (Johnston et al. 2021): half a loop of 50 Mm
-// heated for a minute must evaporate as much as with TRAC along the line. And the flux rope of Titov & Démoulin (1999): the complete
+// heated for a minute must evaporate as much as with TRAC along the line, and so must its corona alone on a foot (below), in a weak field
+// and in a strong one. And the flux rope of Titov & Démoulin (1999): the complete
 // elliptic integrals, the field of the charges as the curl of their potential, the magnetic axis, 1.18 of the apex for the thick rope
 // of Chen, Kliem & Liu (2026, their Fig. 4)
 {
@@ -1035,20 +1055,20 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     const fine = pulse(64), off = [16, 32].map(N => { const m = pulse(N), f = 64 / N; let sum = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let mean = 0; for (let b = 0; b < f; b++) for (let a = 0; a < f; a++) mean += fine.value(fine.vel[0], i * f + a, j * f + b) / (f * f); sum += (m.value(m.vel[0], i, j) - mean) ** 2; } return Math.sqrt(sum) / N; });
     console.log(`  a potential field split off: plasma at rest in a steep arcade moves at ${slow.toExponential(1)} (v_A 30) and keeps its pressure to ${(warm - 1).toExponential(1)}; a pulse in a smooth one on 16² and 32² off the run on 64² by ${off.map(v => v.toExponential(1)).join(' and ')}`);
     const u = units({ length: 1e8, density: 1e9 * mp, temperature: 1e6 }), eos = ideal({ T0: u.temperature }), g = -27400 * u.length / u.velocity ** 2;
-    const evaporated = (km, local) => { // the mean density above 10 Mm at 300 s, in 10⁹ cm⁻³
-        const top = 2.7, w = axis({ high: 50, zones: [{ from: 0.6, to: 5, cell: km / 1000 }], growth: 0.04 }), N = w.length, heating = new Float64Array(N), p = new Float64Array(N);
-        const m = mhd({ cells: [N], widths: [w], eos, boundary: [['linetied', 'hydrostatic']], gravity: [g, 0, 0], radiation: { units: u, floor: 1e4, heating: { profile: heating, axis: 0 } }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false, trac: { local } } });
-        const y = Array.from({ length: N }, (_, i) => m.middle[0][i + m.g[0]]), T = y.map(v => (1e4 + ((3.5 * 2e5 * Math.max(v - top, 0) * 1e8 / 1e-6 + 1e5 ** 3.5) ** (2 / 7) - 1e4) * 0.5 * (1 + Math.tanh((v - top) / 0.1))) / 1e6), at = y.findIndex(v => v > 10), k = w.map(v => g * v / 2);
+    const evaporated = (km, trac, bx = 5) => { // the mean density above 10 Mm at 300 s, in 10⁹ cm⁻³; without TRAC the corona alone, from 2.9 Mm on, on a foot
+        const top = 2.7, low = trac ? 0 : 2.9, w = trac ? axis({ high: 50, zones: [{ from: 0.6, to: 5, cell: km / 1000 }], growth: 0.04 }) : axis({ high: 50 - low, zones: [{ to: km / 1000, cell: km / 1000 }], growth: 0.1 }), N = w.length, heating = new Float64Array(N), p = new Float64Array(N);
+        const m = mhd({ cells: [N], widths: [w], eos, boundary: [[trac ? 'linetied' : 'foot', 'linetied']], gravity: [g, 0, 0], radiation: { units: u, floor: 1e4, heating: { profile: heating, axis: 0 } }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false, trac } });
+        const y = Array.from({ length: N }, (_, i) => low + m.middle[0][i + m.g[0]]), T = y.map(v => (1e4 + ((3.5 * 2e5 * Math.max(v - top, 0) * 1e8 / 1e-6 + 1e5 ** 3.5) ** (2 / 7) - 1e4) * 0.5 * (1 + Math.tanh((v - top) / 0.1))) / 1e6), at = y.findIndex(v => v > 10), k = w.map(v => g * v / 2);
         p[at] = 0.6 * T[at];
         for (let i = at; i + 1 < N; i++) p[i + 1] = p[i] * (1 + k[i] / T[i]) / (1 - k[i + 1] / T[i + 1]);
         for (let i = at; i > 0; i--) p[i - 1] = p[i] * (1 - k[i] / T[i]) / (1 + k[i - 1] / T[i - 1]);
-        m.set(x => { let i = 0; while (i < N - 1 && x > y[i] + 0.499 * w[i]) i++; return { rho: p[i] / T[i], p: p[i], bx: 5 }; });
+        m.set(x => { let i = 0; while (i < N - 1 && low + x > y[i] + 0.499 * w[i]) i++; return { rho: p[i] / T[i], p: p[i], bx }; });
         for (const [end, rate] of [[60, 0.02], [300, 0]]) { heating.forEach((_, i) => { heating[i] = y[i] > top + 0.5 ? 1.2e-4 + rate : 0; }); until(m, end / u.time); }
         let mass = 0, way = 0;
         for (let i = 0; i < N; i++) if (y[i] > 10) { mass += m.value(m.rho, i) * w[i]; way += w[i]; }
         return mass / way;
     };
-    console.log(`  half a loop heated to 7 MK for a minute, its density after 5 minutes, 10⁹ cm⁻³: with TRAC along the line on cells of 200 km ${evaporated(200, false).toFixed(3)}, cell by cell on 200 and 400 km ${[200, 400].map(km => evaporated(km, true).toFixed(3)).join(' and ')}`);
+    console.log(`  half a loop heated to 7 MK for a minute, its density after 5 minutes, 10⁹ cm⁻³: with TRAC along the line on cells of 200 km ${evaporated(200, { local: false }).toFixed(3)}, cell by cell on 200 and 400 km ${[200, 400].map(km => evaporated(km, { local: true }).toFixed(3)).join(' and ')}, the corona alone on a \`foot\` with cells of 1 and 4 Mm ${[1000, 4000].map(km => evaporated(km, null).toFixed(3)).join(' and ')}, with 4 Mm in 190 G ${evaporated(4000, null, 100).toFixed(3)}`);
     const [K, E] = elliptic(0.5), rope = titovDemoulin({ R: 1.1, a: 0.75, d: 0.1, L: 1.26, guide: 0.5 }), h = 1e-4;
     const curl = (A, x, y, z) => { const d = (q, i) => { const p = [x, y, z], m = [x, y, z]; p[i] += h; m[i] -= h; return (A(...p)[q] - A(...m)[q]) / (2 * h); }; return [d(2, 1) - d(1, 2), d(0, 2) - d(2, 0), d(1, 0) - d(0, 1)]; };
     const rest = (...at) => rope.potential(...at).map((v, q) => v - rope.own(...at)[q]), apart = Math.max(...[[0.3, 0.2, 0.7], [-1.2, 0.5, 0.2], [2, -1, 3]].map(at => { const c = curl(rest, ...at), b = rope.external(...at); return Math.hypot(...c.map((v, q) => v - b[q])) / Math.hypot(...b); }));
@@ -1069,4 +1089,92 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         return { within: Math.abs(within), push: push / rope.current, beside: Math.abs(2 * on / (low + high) - 1) };
     });
     console.log(`  a thin one, its edge a step and smooth: within half its radius ${thin.map(v => v.within.toFixed(4)).join(' and ')} of the current (${thin.map((_, q) => (1 - 0.75 ** (2 * q + 1)).toFixed(4)).join(' and ')}); a push on a slice of the ring of ${thin.map(v => v.push.toExponential(1)).join(' and ')} of I B_ep R (none in balance); the field on the axis that beside it to ${thin.map(v => v.beside.toExponential(0)).join(' and ')}`);
+}
+
+// the foot of the corona (before stage 6): the transition region under cells far wider than itself, taken by its integral (transition.js).
+// First its pieces by themselves: the fraction against the integral that it stands for, what the cell on the foot loses against a plain sum
+// over the cell, and `footing` against its own two relations by bisection, for coronae of 10⁶–10¹¹ cm⁻³ and 0.03–40 MK that go up or
+// down at up to four times their sound. Then coronae in 1D:
+// - loops of 300 Mm in 3 G on cells of some 8 Mm at the feet and 15 above, begun with a third and with three times the density of their steady
+//   state (steady.js), must have forgotten that after 16 hours; so must, begun with a third, one with the field at 30° to the wall and one
+//   with the heat of 100 G; and with 1.5 times the heat at one foot the plasma must flow across as the state has it
+// - a loop begun with a tenth of its density must fill at 30° as fast as at 90°, for a slant changes neither the heat of a line nor its mass
+// - set moving up from both feet at 0.5, 1 and 2 of its sound a loop must come back to its state (a linear wave has no pressure above zero
+//   under gas that draws away faster than 0.6 of its sound, so it takes the exact rarefaction)
+// - a column of 48 Mm in 60 G that cools without heat must lose as much by the equation of its internal energy as by the total one
+// - gas over a field that lies in the wall, heated by just what it radiates, must stay as it is, for no heat comes down there
+// - 1 erg cm⁻³ s⁻¹ for five seconds drives more than the bound on the flow lets through: a minute later the column must hold what it was given
+//   (by the total energy alone), for what the region cannot take stays above it; and with a saturated flux nearly the density that it
+//   has on cells of 2 Mm, on these coarse ones a tenth less
+// - a loop left without heat for two hours and heated again must empty and fill as by the hydrodynamics of stage 4 (thread.js, cells
+//   of 500 km over a chromosphere), and one with a dip, heated within 20 Mm of its feet, have gas under 35 kK as soon as there
+{
+    const u = units({ length: 1e9, density: 1e9 * mp, temperature: 1e6 }), region = foot(u), Mm = 1e8, B0 = 3, read = (a, s, x) => { let lo = 0, hi = s.length - 1; while (hi - lo > 1) { const q = (lo + hi) >> 1; if (s[q] > x) hi = q; else lo = q; } return a[lo] + (a[hi] - a[lo]) * (x - s[lo]) / (s[hi] - s[lo]); };
+    const spans = Array.from({ length: 800 }, (_, i) => 1.02 ** (i - 400)).filter(r => r > 0.3 && r < 1000), part = Math.max(...[...spans, ...spans.map(r => -r)].map(r => Math.abs(passing(1 / climb(r)[0])[0] * climb(r)[0] / r - 1)));
+    const sums = Math.max(...[0.5, 1, 1.5, 2.5, 8].flatMap(T => { const N = 2e5, U = (T * 1e6) ** 3.5 - T1 ** 3.5; let way = 0, all = 0; for (let i = 0; i < N; i++) { const s = 2 * (i + 0.5) / N, t = (T1 ** 3.5 + U * s) ** (2 / 7), l = losses(t) * (T * 1e6 / t) ** 2 / losses(T * 1e6) / N; all += l; if (s < 1) way += 2 * (1 - s) * l; } const [a, b] = halfway(T * 1e6); return [Math.abs(a / way - 1), Math.abs(b / all - 1)]; }));
+    let seed = 1, root = 0;
+    const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    for (let n = 0; n < 4000; n++) {
+        const r = 10 ** (5 * random() - 3), T = 10 ** (3.1 * random() - 1.5), pf = r * T, c = Math.sqrt(5 / 3 * T), v = c * [0.2, 1, 4][n % 3] * (2 * random() - 1), rest = pf * region.down * (n % 4 ? 10 ** (6 * random() - 2) : -(10 ** (4 * random() - 2))), warm = 5 / 7 * Math.max(0, T * 1e6 / T1 - 1), sink = region.settle * sinks(T * 1e6) * 10 ** (2 * random() - 1), bound = surge * r * c, star = 0.75 * c - 0.25 * v, out = -v >= c ? -r * v : r * star * (star / c) ** 3; // (out: what streams out into nothing)
+        const wave = w => w > 0 ? pf + r * w * (2 / 3 * w + Math.sqrt(4 / 9 * w * w + c * c)) : pf * Math.max(0, 1 + w / (3 * c)) ** 5, least = 1e-4 * pf * region.down;
+        // what the region lets through at the pressure p, J hot = K(p down/q) q with q = rest − warm J hot, the more the lower p is
+        const lets = p => { let lo = -1e6 * r * c, hi = 1e6 * r * c; for (let i = 0; i < 100; i++) { const J = 0.5 * (lo + hi), q = J > 0 ? Math.max(rest, least) - warm * J * region.hot : Math.max(least, rest - warm * J * region.hot); if (q > 0 && Math.max(q * passing(p * region.down / q)[0] / region.hot, -sink * p * p) > J) lo = J; else hi = J; } return Math.min(bound, Math.max(-out, lo)); };
+        let lo = 1e-9 * pf, hi = 1e4 * pf;
+        for (let i = 0; i < 80; i++) { const p = Math.sqrt(lo * hi); if (p > wave(lets(p) / r - v)) hi = p; else lo = p; }
+        const J = lets(lo), p = J >= bound ? wave(J / r - v) : J > -out ? lo : -v >= c ? pf : pf * (star / c) ** 5, got = footing(region, r, v, pf, c, rest, warm, sink);
+        root = Math.max(root, Math.abs(got[0] - Math.max(p, J * region.slow)) / Math.max(p, 0.01 * pf), Math.abs(got[1] - J) / Math.max(Math.abs(J), 0.01 * r * c));
+    }
+    // a loop: its cells, wider by a tenth of the way from the feet on, its steady state and the core on them
+    const loop = ({ L, z, law, B = B0, more = 1, slant = 90, base = 8.5, most = 17, share = 1, speed = 0, any = {} }) => {
+        const half = [], one = x => law.rate(B, x * Mm, B, 1e6 * Mm, B), H = x => x < 0 || x > L ? 0 : more * one(x) + one(L - x), across = Math.sin(slant * Math.PI / 180);
+        let way = 0;
+        while (way < L / 2) { half.push(Math.min(most, base + way / 10)); way += half.at(-1); }
+        const widths = [...half, ...[...half].reverse()].map(w => w * L / 2 / way), n = widths.length, x = widths.map((w, i) => widths.slice(0, i).reduce((a, b) => a + b, 0) + w / 2);
+        const { s } = spread([0, L * Mm], []), state = steadyLine({ s, B: s.map(() => B), z: s.map(v => Math.max(0, z(v / Mm)) * Mm), H: s.map(v => H(v / Mm)) }, any), at = (a, q) => read(a, s, q * Mm);
+        const pull = widths.map((w, i) => -G * Msun / Rsun ** 2 / (1 + z(x[i]) * Mm / Rsun) ** 2 * (z(x[i] + w / 2) - z(x[i] - w / 2)) / w), T = x.map(q => Math.max(2e4, at(state.T, q))), p = new Float64Array(n), fall = i => mp * pull[i] * widths[i] * Mm / (4 * k * T[i]), mid = n >> 1, profile = x.map(H);
+        const m = mhd({ cells: [n], widths: [widths.map(w => w * Mm * across / u.length)], gravity: [-1e-9, 0, 0], boundary: ['foot'], eos: ideal({ T0: u.temperature }), radiation: { units: u, floor: 2e4, heating: { profile, axis: 0 } }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation: false } });
+        for (let i = 0; i < m.weight[0].length; i++) m.weight[0][i] = pull[Math.min(Math.max(i - m.g[0], 0), n - 1)] * u.length / u.velocity ** 2 / across; // (the weight along the loop, cell by cell)
+        p[mid] = share * at(state.p, x[mid]);
+        for (let i = mid; i < n - 1; i++) p[i + 1] = p[i] * (1 + fall(i)) / (1 - fall(i + 1));
+        for (let i = mid; i > 0; i--) p[i - 1] = p[i] * (1 - fall(i)) / (1 + fall(i - 1));
+        m.set(X => { let q = 0; while (q < n - 1 && X * u.length / Mm / across > x[q] + widths[q] / 2) q++; return { rho: p[q] / (2 * k * T[q]) / 1e9, p: p[q] / u.pressure, vx: speed * across * Math.sqrt(5 / 3 * T[q] / 1e6) * Math.cos(Math.PI * x[q] / L), bx: B0 * across / u.field, by: B0 * Math.cos(slant * Math.PI / 180) / u.field }; });
+        const over = () => { const n = m.value(m.rho, mid) * 1e9; return [n / at(state.n, x[mid]), m.eos.temperature(m.value(m.rho, mid), m.value(m.pr, mid)) / at(state.T, x[mid])]; }; // of the steady state's, at the top
+        return { m, x, widths, state, at, mid, H, profile, over };
+    };
+    const until = (m, hours) => { while (m.time * u.time < hours * 3600 - 1e-3) m.step((hours * 3600 - m.time * u.time) / u.time); };
+    const arch = L => x => L / Math.PI * Math.sin(Math.PI * Math.min(Math.max(x / L, 0), 1)), gentle = heating({ perFlux: 5e4, network: 3, within: 139, open: 490 }), all = { swell: Infinity, sag: 1 }, three = v => v.map(q => q.toFixed(3)).join(', ');
+    const settled = [{ share: 1 / 3 }, { share: 3 }, { share: 1 / 3, slant: 30 }, { share: 1 / 3, B: 100 }, { more: 1.5, any: all }].map(options => { const l = loop({ L: 300, z: arch(300), law: gentle, ...options }); until(l.m, 16); return [...l.over(), l.m.value(l.m.vel[0], l.mid) * u.velocity / 1e5, l.state.flow * B0 / (l.at(l.state.n, l.x[l.mid]) * mp) / 1e5]; });
+    console.log(`The foot of the corona: the enthalpy that goes up within ${(100 * part).toFixed(1)}% of the integral, the losses of the cell on it within ${(100 * sums).toFixed(1)}% of a sum, its pressure and its flux of mass within ${root.toExponential(1)} of bisection; loops of 300 Mm on cells of 8–15 Mm after 16 h, the density and the temperature at the top over those of the steady state: begun with 3 times the density ${three(settled[1].slice(0, 2))}, with 1/3 ${three(settled[0].slice(0, 2))}, so at 30° to the wall ${three(settled[2].slice(0, 2))}, heated as in 100 G ${three(settled[3].slice(0, 2))}, with 1.5 times the heat at one foot ${three(settled[4].slice(0, 2))}, the flow ${settled[4][2].toFixed(2)} km/s (${settled[4][3].toFixed(2)})`);
+    const filled = [90, 30].map(slant => { const l = loop({ L: 300, z: arch(300), law: gentle, share: 0.1, slant }); until(l.m, 0.5); return l.over()[0]; }), thrown = [0.5, 1, 2].map(speed => { const l = loop({ L: 100, z: arch(100), law: gentle, B: 30, speed }); until(l.m, 8); return l.over()[0]; });
+    const cooled = [0.125, 0].map(share => { const m = mhd({ cells: [12], extent: [4.8], gravity: [-27400 * u.length / u.velocity ** 2, 0, 0], boundary: [['foot', 'linetied']], eos: ideal({ T0: 1e6 }), share, radiation: { units: u, floor: 2e4 }, conduction: { units: u, coefficient: 1e-6, stages: 16, saturation: false } }), mass = () => m.total(c => m.rho[c]); m.set(x => { const p = 15 * Math.exp(-x / 18); return { rho: p / 3, p, bx: 60 / u.field }; }); const first = mass(); until(m, 0.38); return mass() / first; });
+    console.log(`  a loop begun with a tenth of its density, after half an hour ${three(filled)} of it with the field at 90° and 30° to the wall; loops of 100 Mm set moving up at 0.5, 1 and 2 of their sound come back to ${three(thrown)}; a column cooling in 60 G for 0.38 h keeps ${cooled.map(v => v.toFixed(4)).join(' and ')} of its mass by the internal and by the total energy`);
+    const column = (cells, H, saturation, more = {}) => mhd({ cells: [cells.length], widths: [cells.map(w => w / 10)], boundary: [['foot', 'linetied']], eos: ideal({ T0: 1e6 }), radiation: { units: u, floor: 2e4, heating: H }, conduction: { units: u, coefficient: 1e-6, stages: 64, saturation }, ...more }), flat = column(Array(8).fill(8.5), { rate: 9e16 * losses(1e6) }, false);
+    flat.set(() => ({ rho: 0.3, p: 0.3, by: B0 / u.field }));
+    until(flat, 2);
+    const struck = (cells, saturation) => { // [the energy that it has gained over what it was given, its mean density], a minute after the start
+        const heat = { rate: 1 }, m = column(cells, heat, saturation, { share: 0 }), wide = cells.reduce((a, b) => a + b, 0) / 10, energy = () => m.total(c => 1.5 * m.pr[c] + 0.5 * m.rho[c] * m.vel[0][c] ** 2);
+        m.set(() => ({ rho: 0.3, p: 0.45, bx: 5 }));
+        const first = energy();
+        let given = 0;
+        for (const end of [5, 60]) { heat.rate = end === 5 ? 1 : 0; while (m.time * u.time < end - 1e-6) given += heat.rate / u.rate * wide * m.step((end - m.time * u.time) / u.time); }
+        return [(energy() - first) / given, m.total(c => m.rho[c]) / wide];
+    }, blows = [struck([8.5, 9.35, 10.3, 11.3, 12.55], false), struck([8.5, 9.35, 10.3, 11.3, 12.55], true), struck(Array(26).fill(2), true)];
+    console.log(`  a field in the wall under gas in balance: after 2 h ${(flat.eos.temperature(flat.value(flat.rho, 0), flat.value(flat.pr, 0)) / 1e6).toFixed(4)} MK (1); 1 erg cm⁻³ s⁻¹ for 5 s on cells of 8.5–12.5 Mm: a minute later ${blows[0][0].toFixed(3)} of the energy given, with a saturated flux ${blows[1][0].toFixed(3)} and ${blows[1][1].toFixed(2)}·10⁹ cm⁻³, on cells of 2 Mm ${blows[2][1].toFixed(2)}`);
+    // the same lines by the hydrodynamics of stage 4, on 10 Mm of chromosphere: the temperature and the density cell by cell
+    const strand = ({ L, z, wide }) => {
+        const n = Math.round((L + 20) * 2), d = (L + 20) / n, x = Array.from({ length: n }, (_, i) => (i + 0.5) * d - 10), height = v => v < 0 ? v : v > L ? L - v : z(v), gravity = x.map(v => -G * Msun / Rsun ** 2 / (1 + Math.max(0, height(v)) * Mm / Rsun) ** 2 * (height(v + d / 2) - height(v - d / 2)) / d), T = x.map(v => v < 0 || v > L ? 2e4 : Math.max(2e4, wide.at(wide.state.T, v))), heat = Float64Array.from(x, wide.H);
+        const line = thread({ ds: d * Mm, area: new Float64Array(n + 1).fill(1), gravity, heating: heat });
+        line.set(hydrostatic({ ds: d * Mm, gravity }, T, wide.at(wide.state.p, L / 2), n >> 1), T);
+        return { line, x, heat, until: hours => { while (line.time < hours * 3600 - 1e-6) line.step(hours * 3600 - line.time); line.primitives(); } };
+    };
+    const L = 350, dipped = x => { const a = Math.sin(Math.PI * Math.min(Math.max(x / L, 0), 1)); return 45 * (1 - (1 - a) ** 3) - 4 * Math.exp(-(((x - L / 2) / 40) ** 2)) * a; }, wide = loop({ L, z: dipped, law: heating({ perFlux: 8e4, network: 3, within: 20, open: 490 }) }), fine = strand({ L, z: dipped, wide }), cold = (T, x) => Math.min(...T.filter((_, i) => x[i] > 20 && x[i] < L - 20)) < 35000;
+    let own = 0, other = 0;
+    while (own < 8) { own += 1 / 6; until(wide.m, own); if (cold(wide.x.map((_, i) => wide.m.eos.temperature(wide.m.value(wide.m.rho, i), wide.m.value(wide.m.pr, i))), wide.x)) break; }
+    while (other < 8) { other += 1 / 6; fine.until(other); if (cold([...fine.line.T], fine.x)) break; }
+    const dark = loop({ L: 100, z: arch(100), law: gentle }), lit = strand({ L: 100, z: arch(100), wide: dark }), heats = [dark.profile.slice(), lit.heat.slice()], left = [[], []];
+    const mean = [() => dark.x.reduce((sum, _, i) => sum + dark.m.value(dark.m.rho, i) * dark.widths[i], 0) / 100, () => lit.x.reduce((sum, v, i) => sum + (v > 5 && v < 95 ? lit.line.rho[i] / mp / 1e9 : 0), 0) / lit.x.filter(v => v > 5 && v < 95).length];
+    until(dark.m, 1); lit.until(1);
+    const first = mean.map(f => f());
+    for (const [hour, on] of [[2, 0], [2.5, 0], [3, 0], [3.5, 1], [5, 1]]) { dark.profile.forEach((_, i) => { dark.profile[i] = on * heats[0][i]; }); lit.heat.forEach((_, i) => { lit.heat[i] = on * heats[1][i]; }); until(dark.m, hour); lit.until(hour); mean.forEach((f, q) => left[q].push(f() / first[q])); }
+    console.log(`  a loop of 350 Mm with a dip, heated within 20 Mm of its feet: gas under 35 kK after ${own.toFixed(1)} h on cells of 8–16 Mm, after ${other.toFixed(1)} h by the hydrodynamics on 500 km; one of 100 Mm without heat from the first hour to the third, its density after 1, 1.5 and 2 h of that and 0.5 and 2 h after it: ${left[0].map(v => v.toFixed(2)).join(', ')}, by the hydrodynamics ${left[1].map(v => v.toFixed(2)).join(', ')}`);
 }

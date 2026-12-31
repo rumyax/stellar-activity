@@ -9,6 +9,9 @@
 // atomic maximum), and until a run ends only the time and what tells a broken state come back. Tasks from Node: init (the grid and
 // the state), run (on to a time), state (U back), sample (U in some cells, and what the resistivity does there), close
 
+import { alphas, chis, tops } from './thread.js';
+import { T1, bend, fraction, sinking, start, surge } from './transition.js';
+
 const decode = buffer => {
     const view = new DataView(buffer), length = view.getUint32(0, true), header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
     let offset = 4 + length;
@@ -24,8 +27,9 @@ const send = (header, arrays) => fetch('/result', { method: 'POST', body: encode
 
 const f = x => (Number.isInteger(x) ? x.toFixed(1) : String(x)); // a WGSL f32 literal
 const spare = 1.02; // the stages of conduction carry a little more than the rate asks for (mhd.js)
-const stratified = kind => kind === 'hydrostatic' || kind === 'linetied' || kind === 'open'; // the atmosphere continued in balance
-const conducting = kind => kind === 'wall' || kind === 'linetied'; // no tangential E on it
+const tied = kind => kind === 'linetied' || kind === 'foot'; // the field is tied to it
+const stratified = kind => kind === 'hydrostatic' || tied(kind) || kind === 'open'; // the atmosphere continued in balance
+const conducting = kind => kind === 'wall' || tied(kind); // no tangential E on it
 // WGSL that zeroes `name` on an edge lying in a conducting end of axis d (index i along d: g at the low end, g + n at the high end)
 const onConductor = (kinds, d, i, g, n, name) => {
     const [low, high] = Array.isArray(kinds) ? kinds : [kinds, kinds], at = [...(conducting(low) ? [`i == ${g}`] : []), ...(conducting(high) ? [`i == ${g} + ${n}`] : [])];
@@ -70,7 +74,109 @@ ${dirs.map(d => `fn behindFace${d}(c: i32) -> vec3<f32> { let i = place(c); retu
     // gravity in the i-th cell along d: uniform, or falling with the height, the ghosts' that of the last cell
     const weight = (d, i) => fall && gravity[d] ? `(${f(gravity[d])} / sq(1.0 + clamp(${center(d, i)}, ${f(edges[d][0])}, ${f(edges[d][1])}) / ${f(fall)}))` : f(gravity[d]);
     const periodic = boundary.map(b => (Array.isArray(b) ? b[0] : b) === 'periodic');
-    const axes = { S, g, n, h, stretched, index, measure, grid, wide, gap, central, middle, background };
+    const feet = [0, 1, 2].map(d => [].concat(boundary[d], boundary[d]).slice(0, 2).map(kind => active[d] && kind === 'foot')), rooted = dirs.some(d => feet[d][0] || feet[d][1]), foot = conduction?.foot;
+    const onFoot = (d, c = 'c') => { const i = index[d].replace(/\bc\b/, c); return [...(feet[d][0] ? [`${i} == ${g[d]}`] : []), ...(feet[d][1] ? [`${i} == ${g[d]} + ${n[d]} - 1`] : [])].join(' || '); }; // whether a cell stands on one along d
+    const inverseSquares = dirs.map(d => `${feet[d][0] || feet[d][1] ? `select(1.0, 1.5, ${onFoot(d)})` : '1.0'} / (${wide(d)} * ${wide(d)})`).join(' + '); // Σ 1/h² of a cell, half the way to a foot
+    // the transition region under a foot (transition.js), function by function
+    const exponential = v => (v === 0 ? '0.0' : v.toExponential()), listed = a => a.map(exponential).join(', '), pieces = tops.length, G = foot?.gamma, of = (d, c) => width(d, `(${index[d].replace(/\bc\b/, c)})`);
+    const region = rooted ? `
+const ENDS = array<f32, ${pieces}>(${listed(tops.map(v => (Number.isFinite(v) ? v / T1 : 1e9)))}); // of the pieces of the losses, over T₁
+const CHIS = array<f32, ${pieces}>(${listed(chis.map((v, q) => v * T1 ** alphas[q] / (chis[1] * T1 ** alphas[1])))}); // Λ/Λ(T₁) = CHIS x^POWERS, x = T/T₁
+const POWERS = array<f32, ${pieces}>(${listed(alphas)});
+fn passing(z: f32) -> vec2<f32> {
+    let A = ${f(fraction[2])} + z * (${f(fraction[1])} + z * ${f(fraction[0])}); let B = 1.0 + z * (${f(fraction[4])} + z * ${f(fraction[3])}); let y = (1.0 - z) * (1.0 + z); let value = y * A / B;
+    return vec2<f32>(value, (y * (${f(fraction[1])} + ${f(2 * fraction[0])} * z) - 2.0 * z * A - value * (${f(fraction[4])} + ${f(2 * fraction[3])} * z)) / B);
+}
+fn lifting(r: f32) -> f32 { var z = 1.0 / (1.0 + 0.93 * r); for (var n = 0; n < 4; n++) { let v = passing(z); z -= (v.x - r * z) / (v.y - r); } return 1.0 / z; }
+fn between(a: f32, b: f32, p: f32) -> f32 { if (abs(p) < 1e-6) { return log(b / a); } return (pow(b, p) - pow(a, p)) / p; }
+fn halfway(T: f32) -> vec2<f32> {
+    let t = T * ${exponential(1 / T1)}; if (t <= 1.02) { return vec2<f32>(0.5, 1.0); }
+    var ends = ENDS; var chi = CHIS; var powers = POWERS; let U = pow(t, 3.5) - 1.0; let top = pow(1.0 + 2.0 * U, 2.0 / 7.0);
+    var low = 0.0; var weighed = 0.0; var all = 0.0; var own = 1.0; var from_ = 1.0;
+    for (var q = 0; q < ${pieces}; q++) {
+        if (from_ >= top) { break; } if (ends[q] <= from_) { continue; }
+        if (from_ < t) { let to = min(ends[q], t); low += chi[q] * between(from_, to, powers[q] + 1.5); weighed += chi[q] * between(from_, to, powers[q] + 5.0); }
+        all += chi[q] * between(from_, min(ends[q], top), powers[q] + 1.5);
+        if (t > from_ && t <= ends[q]) { own = chi[q] * pow(t, powers[q] - 2.0); }
+        from_ = ends[q];
+    }
+    return vec2<f32>(3.5 / (U * U) * ((1.0 + U) * low - weighed) / own, 1.75 / U * all / own);
+}
+fn sinks(T: f32) -> f32 { // as in transition.js: how much faster gas of T sinks than gas of T₁
+    let t = min(T * ${exponential(1 / T1)}, 1.0); var ends = ENDS; var chi = CHIS; var powers = POWERS; var sum = 0.0; var from_ = ${exponential(start / T1)};
+    for (var q = 0; q < ${pieces}; q++) { if (from_ >= t) { break; } let to = min(ends[q], t); if (to <= from_) { continue; } sum += between(from_, to, 3.0 - powers[q]) / chi[q]; from_ = to; }
+    let whole = ${exponential(sinking(T1) * chis[1] * T1 ** (alphas[1] - 3))}; return whole / max(sum, 1e-4 * whole);
+}
+fn reaching(rest: f32, warm: f32, through: f32) -> vec2<f32> {
+    if (through >= 0.0) { let all = max(0.0, rest); let D = 1.0 + warm * through; return vec2<f32>(all / D, -all * warm / (D * D)); }
+    let q = rest - warm * through; return select(vec2<f32>(), vec2<f32>(q, -warm), q > 0.0);
+}
+fn pushed(r: f32, pf: f32, c: f32, p: f32) -> vec2<f32> {
+    if (p >= pf) { let heavy = p + ${f((G - 1) / (G + 1))} * pf; let v = sqrt(${f(2 / (G + 1))} / (r * heavy)); return vec2<f32>((p - pf) * v, v * (1.0 - 0.5 * (p - pf) / heavy)); }
+    let x = pow(p / pf, ${f((G - 1) / (2 * G))}); return vec2<f32>(${f(2 / (G - 1))} * c * (x - 1.0), ${f(1 / G)} * c * x / p);
+}
+fn pressed(r: f32, pf: f32, c: f32, w: f32) -> f32 {
+    if (w > 0.0) { let a = ${f((G + 1) / 4)} * w; return pf + r * w * (a + sqrt(a * a + c * c)); }
+    return pf * pow(max(1e-7, 1.0 + ${f((G - 1) / 2)} * w / c), ${f(2 * G / (G - 1))});
+}
+struct Pour { rest: f32, warm: f32, plain: f32, part: f32, sink: f32 }
+fn pour(own: i32, h: f32, T: f32) -> Pour { // the cell on the foot, half of the way along the field through it, its temperature (K)
+    let t = T * ${exponential(1 / (conduction.T0))}; var plain = ${f(conduction.kappa * 2 / 7)} * max(0.0, pow(t, 3.5) - ${f(foot.T1 ** 3.5)}) / h;
+${conduction.saturation ? `    { let tf = 0.5 * (t + ${f(foot.T1)}); plain = plain / (1.0 + (plain${conduction.reach ? ` + ${f(conduction.kappa / conduction.reach)} * pow(tf, 3.5)` : ''}) / (${f(conduction.csat)} * U[own] * t / tf * pow(tf, 1.5))); }\n` : ''}    let both = sources(own); let light = both.y * lambda(T).x; let lost = h * light * halfway(T).x; var part = 0.0; if (plain > 0.0) { part = min(0.5, lost / plain); }
+    var net = h * 0.5 * both.x - lost * (1.0 + ${f(bend[0])} * part); if (net < 0.0 && lost > plain) { net *= 1.0 - min(1.0, both.x / light) * (1.0 - sqrt(plain / lost)); }
+    let rest = plain + net;
+    return Pour(rest, ${f(5 / 7)} * max(0.0, T * ${exponential(1 / T1)} - 1.0), plain, part, ${exponential(foot.settle)} * sinks(T) * h);
+}
+fn footing(r: f32, u: f32, pf: f32, c: f32, w: Pour) -> vec4<f32> { // p, J, what goes through (over the heat if it rises), and the most heat that is taken
+    let down = ${f(foot.down)}; let hot = ${f(foot.hot)}; let least = 1e-4 * pf * down; let R = max(w.rest, least); let bound = ${f(surge)} * r * c;
+    if (u + pushed(r, pf, c, R / down).x <= 0.0) { // gas falls (as in transition.js)
+        let star = ${f(2 / (G + 1))} * (c - ${f((G - 1) / 2)} * u); let sonic = max(star, 0.0) / c; let streams = -u >= c; let out = select(r * star * pow(sonic, ${f(2 / (G - 1))}), -r * u, streams);
+        var lo = 0.0; var hi = pressed(r, pf, c, -u); var p = 0.7 * hi; var J = 0.0;
+        for (var n = 0; n <= 24; n++) {
+            let wave = pushed(r, pf, c, p); let free = r * (u + wave.x); let given = max(-out, min(0.0, free)); let dgiven = select(r * wave.y, 0.0, free < -out);
+            let heat = reaching(w.rest, w.warm, given * hot); let q = max(least, heat.x); let dq = select(0.0, heat.y * hot * dgiven, heat.x > least); let z = p * down / q; let K = passing(z);
+            var taken = q * K.x / hot; var dtaken = (dq * K.x + K.y * (down - z * dq)) / hot;
+            if (taken < -w.sink * p * p) { taken = -w.sink * p * p; dtaken = -2.0 * w.sink * p; }
+            J = given; if (given > taken) { hi = p; } else { lo = p; }
+            var next = p - (given - taken) / (dgiven - dtaken);
+            if (abs(next - p) < 3e-7 * p) { break; }
+            if (!(next > lo && next < hi)) { next = 0.5 * (lo + hi); }
+            p = next;
+        }
+        if (J <= -out) { p = select(pf * pow(sonic, ${f(2 * G / (G - 1))}), pf, streams); }
+        return vec4<f32>(p, J, J * hot, 1e30);
+    }
+    let first = min(bound, 0.8 * R / ((1.0 + 0.8 * w.warm) * hot)); var z = min(0.9, max(pressed(r, pf, c, first / r - u), 1e-3 * pf) * down * (1.0 + 0.8 * w.warm) / R);
+    var lo = 0.0; var hi = 1.0; var p = pf; var J = 0.0; var through = 0.0;
+    for (var n = 0; n <= 24; n++) {
+        let v = passing(z); let q = reaching(R, w.warm, v.x); let slope = (q.x + z * q.y * v.y) / down;
+        p = q.x * z / down; J = q.x * v.x / hot; let dJ = (q.x + v.x * q.y) * v.y / hot; through = v.x;
+        if (n == 24) { break; }
+        let wave = pushed(r, pf, c, p); let held = J > bound; let off = r * (u + wave.x) - min(J, bound);
+        if (off > 0.0) { hi = z; } else { lo = z; }
+        var next = z - off / (r * wave.y * slope - select(dJ, 0.0, held));
+        if (abs(next - z) < 3e-7 * z) { break; }
+        if (!(next > lo && next < hi)) { next = 0.5 * (lo + hi); }
+        z = next;
+    }
+    var spends = 1e30;
+    if (J > bound) { J = bound; p = pressed(r, pf, c, bound / r - u); let P = max(p, J * ${f(foot.slow)}) * down; spends = P * lifting(J * hot / P); through = J * hot / spends; }
+    return vec4<f32>(max(p, J * ${f(foot.slow)}), J, through, spends);
+}
+${dirs.filter(d => feet[d][0] || feet[d][1]).map(d => `// the direction of the field up from a foot normal to ${'xyz'[d]} (way 1: at the low end), in x, y, z, and the share of the normal in it
+fn aim${d}(c: i32, way: f32) -> vec4<f32> {
+    let s = P.size; let m = c - ${S[d]}; var b = vec3<f32>(${[0, 1, 2].map(e => (e === d || !active[e] ? (e === d ? `U[${5 + e} * s + c]` : `0.5 * (U[${5 + e} * s + m] + U[${5 + e} * s + c])`) : `0.25 * (U[${5 + e} * s + m] + U[${5 + e} * s + m + ${S[e]}] + U[${5 + e} * s + c] + U[${5 + e} * s + c + ${S[e]}])`)).join(', ')})${background ? ` + behindFace${d}(c)` : ''};
+    let size = length(b) * select(1.0, -1.0, b[${d}] * way < 0.0); if (size == 0.0) { return vec4<f32>(); }
+    b = b / size; return vec4<f32>(b, b[${d}] * way);
+}`).join('\n')}
+// what a cell that stands on a foot radiates over what its mean temperature T gives, \`cooling\` its n_e n_H f
+fn steeper(c: i32, T: f32, cooling: f32) -> f32 {
+    if (T <= ${f(1.02 * T1)} || !(cooling > 0.0)) { return 1.0; }
+    var down = 0.0; var part = 0.0;
+${dirs.flatMap(d => [1, -1].filter(way => feet[d][way > 0 ? 0 : 1]).map(way => `    if (${index[d]} == ${way > 0 ? g[d] : `${g[d]} + ${n[d]} - 1`}) { let a = aim${d}(${way > 0 ? 'c' : `c + ${S[d]}`}, ${way > 0 ? '1.0' : '-1.0'}); if (a.w > 0.0) { let w = pour(c, 0.5 * ${of(d, 'c')} / a.w, T); down += w.plain * a.w / ${of(d, 'c')}; part = max(part, w.part); } }`)).join('\n')}
+    return 1.0 + (halfway(T).y * (1.0 + ${f(bend[1])} * part * part) - 1.0) * min(1.0, down / (cooling * lambda(T).x));
+}` : '';
+    const axes = { S, g, n, h, stretched, index, measure, grid, wide, gap, central, middle, background, feet, onFoot, inverseSquares, of, foot };
     // the linear index of an invocation over a range [lo, lo + ext) per axis, or −1 past its end
     const range = (name, lo, ext) => `
 fn ${name}(id: vec3<u32>) -> i32 {
@@ -114,17 +220,24 @@ ${fifth ? `        let A = vec2<f32>(q0, q5) - own + half + vec2<f32>(g1 + 0.5 *
         const field = (name, slot, q) => block(name, slot, ` let whole = vec4<f32>(${inner.map(i => `q${i}`).join(', ')})${plus(q)}; press += 0.5 * whole * whole;${fifth ? ` step.${name === 'bt1' ? 'x' : 'y'} = q${reach} - q${reach - 1};` : ''}`);
         const finish = `${background ? `    l.w.y += b0[${t1}]; l.w.z += b0[${t2}]; r.w.y += b0[${t1}]; r.w.z += b0[${t2}];
 ` : ''}    let heat = vec2<f32>(eosEnergy(l.u.x, l.w.x) / l.u.x, eosEnergy(r.u.x, r.w.x) / r.u.x); // what crosses with the mass
-    ${background ? 'var' : 'let'} out = hlld(l, r, U[${5 + d} * size + c]${plus(d)});${background ? `
+    ${background || feet[d][0] || feet[d][1] ? 'var' : 'let'} out = hlld(l, r, U[${5 + d} * size + c]${plus(d)});${background ? `
     // less the stress of the background alone, whose divergence is zero, and the work on it, E × B₀ (as mhd.js)
     out.u.y -= 0.5 * (b0[${t1}] * b0[${t1}] + b0[${t2}] * b0[${t2}] - b0[${d}] * b0[${d}]); out.u.z += b0[${d}] * b0[${t1}]; out.u.w += b0[${d}] * b0[${t2}];
     out.w.x -= out.w.y * b0[${t1}] + out.w.z * b0[${t2}];` : ''}
-    let base = ${d * 8} * size;
+${feet[d][0] || feet[d][1] ? '    if (stood) { out.u = vec4<f32>(out.u.x + rise.x, out.u.yzw + rise.y * rim); out.w = vec4<f32>(out.w.x + rise.z, 0.0, 0.0, rise.w); }\n' : ''}    let base = ${d * 8} * size;
     F[base + c] = out.u.x; F[base + ${1 + d} * size + c] = out.u.y; F[base + ${1 + t1} * size + c] = out.u.z; F[base + ${1 + t2} * size + c] = out.u.w;
     F[base + 4 * size + c] = out.w.x; F[base + ${5 + t1} * size + c] = out.w.y; F[base + ${5 + t2} * size + c] = out.w.z; F[base + ${5 + d} * size + c] = out.w.w;
-    W[${7 + d} * size + c] = select(heat.y, heat.x, out.u.x > 0.0);`;
-        // on a tied wall the state beyond is the mirror image of the one within (as mhd.js)
-        const [low, high] = Array.isArray(boundary[d]) ? boundary[d] : [boundary[d], boundary[d]], closed = low === 'linetied' || high === 'linetied' ? `    { let face = ${index[d]};${low === 'linetied' ? ` if (face == ${g[d]}) { l = Side(vec4<f32>(r.u.x, -r.u.yzw), r.w); }` : ''}${high === 'linetied' ? ` if (face == ${g[d]} + ${n[d]}) { r = Side(vec4<f32>(l.u.x, -l.u.yzw), l.w); }` : ''} }\n` : '';
-        const start = `    let sd = ${sd}; let size = P.size;${background ? ` let b0 = behindFace${d}(c);` : ''}${pulled && uneven ? ` let at = ${index[d]};` : ''}`;
+    W[${7 + d} * size + c] = ${feet[d][0] || feet[d][1] ? 'select(select(heat.y, heat.x, out.u.x > 0.0), carried, stood)' : 'select(heat.y, heat.x, out.u.x > 0.0)'};`;
+        // on a tied wall the state beyond is the mirror image of the one within (as mhd.js); at a foot without the flow along the field, which
+        // passes it by the balance of the region under it (as mhd.js, `rise`): the mass, the momentum along the field, the energy and the
+        // volume into `rise`, the direction of the field into `rim`, the internal energy of a unit of mass into `carried`; and what goes
+        // through over the heat, and the most heat that is taken, into the ghost beside the face in two parts of X that hold nothing there
+        const stands = feet[d][0] || feet[d][1], stand = (q, way) => ` stood = true; let way = ${f(way)}; let own = ${way > 0 ? 'c' : 'c - sd'}; let a = aim${d}(c, way); let b = vec3<f32>(a[${d}], a[${t1}], a[${t2}]); let u = dot(${q}.u.yzw, b); ${q}.u = vec4<f32>(${q}.u.x, ${q}.u.yzw - u * b); rim = b;
+        if (a.w > 0.0) { let pf = ${q}.w.x; let r = ${q}.u.x; let got = footing(r, u, pf, sqrt(eosSound2(r, pf)), pour(own, 0.5 * ${of(d, 'own')} / a.w, eosTemperature(U[own], W[3 * size + own]))); let p = got.x; let J = got.y; let falls = J < 0.0;
+        let theta = select(${f(foot.theta)}, pf / r, falls && pf < ${f(foot.theta)} * r); let v = J / select(p / ${f(foot.theta)}, r, falls); let share = way * a.w; let ghost = ${way > 0 ? 'c - sd' : 'c'};
+        rise = share * vec4<f32>(J, p + J * v - pf, J * (${f(foot.hot / foot.theta)} * theta + 0.5 * v * v), J * theta / select(p, pf, falls)); carried = ${f(foot.hot / foot.theta - 1)} * theta; X[size + ghost] = got.z; X[2 * size + ghost] = got.w; }`;
+        const [low, high] = Array.isArray(boundary[d]) ? boundary[d] : [boundary[d], boundary[d]], closed = tied(low) || tied(high) ? `    { let face = ${index[d]};${tied(low) ? ` if (face == ${g[d]}) {${low === 'foot' ? stand('r', 1) : ''} l = Side(vec4<f32>(r.u.x, -r.u.yzw), r.w); }` : ''}${tied(high) ? ` if (face == ${g[d]} + ${n[d]}) {${high === 'foot' ? stand('l', -1) : ''} r = Side(vec4<f32>(l.u.x, -l.u.yzw), l.w); }` : ''} }\n` : '';
+        const start = `${stands ? '    var stood = false; var rise = vec4<f32>(); var rim = vec3<f32>(); var carried = 0.0;\n' : ''}    let sd = ${sd}; let size = P.size;${background ? ` let b0 = behindFace${d}(c);` : ''}${pulled && uneven ? ` let at = ${index[d]};` : ''}`;
         return `
 fn mean${d}(c: i32) -> Side { let size = P.size; return Side(vec4<f32>(${['rho', 'vn', 'vt1', 'vt2'].map(q => value[q]('c')).join(', ')}), vec4<f32>(${['p', 'bt1', 'bt2'].map(q => value[q]('c')).join(', ')}, 0.0)); }
 fn signal${d}(c: i32${more}) -> f32 { let size = P.size; return fastSpeed(${value.rho('c')}, ${value.p('c')}, ${value.bn('c')}${plus(d)}, ${value.bt1('c')}${plus(t1)}, ${value.bt2('c')}${plus(t2)}); }
@@ -146,8 +259,8 @@ ${block('vt1', 'u.z')}
 ${block('vt2', 'u.w')}
     if (closing.x > 0.0 && press.y > 1.001 * max(press.x, press.z)) { if (holds${d}(c - sd, closing.x, press.y${b0})) { l.u.y = ${value.vn('c - sd')}; } }
     if (closing.y > 0.0 && press.z > 1.001 * max(press.y, press.w)) { if (holds${d}(c, closing.y, press.z${b0})) { r.u.y = ${value.vn('c')}; } }
-    if (!(l.u.x > 0.0 && l.w.x > 0.0)) { l = mean${d}(c - sd); }
-    if (!(r.u.x > 0.0 && r.w.x > 0.0)) { r = mean${d}(c); }
+    if (!(l.u.x > 0.25 * U[c - sd] && l.w.x > 0.0)) { l = mean${d}(c - sd); }
+    if (!(r.u.x > 0.25 * U[c] && r.w.x > 0.0)) { r = mean${d}(c); }
 ${closed}${fifth ? `    { let jump = r.w.yz - l.w.yz; let kept = clamp(jump, min(step, vec2<f32>()), max(step, vec2<f32>())); let middle = 0.5 * (l.w.yz + r.w.yz); // the field's, kept within the difference between the cells (as mhd.js)
     let left = select(middle - 0.5 * kept, l.w.yz, kept == jump); let right = select(middle + 0.5 * kept, r.w.yz, kept == jump); l.w.y = left.x; l.w.z = left.y; r.w.y = right.x; r.w.z = right.y; }
 ` : ''}${finish}
@@ -223,7 +336,7 @@ ${other(t1, t2, '-')}${other(t2, t1, '+')}    F[${d * 8 + 4} * s + c] += more;
             return `    {
         let origin = ${from}; // ('from' is reserved in WGSL)
 ${cellArrays.filter(v => v > 4 || !stratified(kind)).map(v => kind === 'open' && open?.straight && v > 4 && active[v - 5] ? `        U[${v} * s + ${cell}] = -U[${v} * s + ${lo ? 'base + (2 * gd - 1 - q) * sd' : 'base + (gd + nd - 1 - q) * sd'}]; // (straight out, as mhd.js)`
-    : kind === 'linetied' && v > 4 ? `        U[${v} * s + ${cell}] = beyond(${v} * s + origin, ${lo ? '-' : ''}sd, ${lo ? 'gd - q' : 'q + 1'});`
+    : tied(kind) && v > 4 ? `        U[${v} * s + ${cell}] = beyond(${v} * s + origin, ${lo ? '-' : ''}sd, ${lo ? 'gd - q' : 'q + 1'});`
     : `        U[${v} * s + ${cell}] = ${wall && v === 1 + d ? '-' : ''}U[${v} * s + origin];`).join('\n')}
         U[${5 + d} * s + ${face}] = ${wall ? '-' : ''}U[${5 + d} * s + ${fromFace}];
     }`;
@@ -242,13 +355,16 @@ ${cellArrays.filter(v => v > 4 || !stratified(kind)).map(v => kind === 'open' &&
         }
         let r = p / tq;` : `
         let k = clamp(${side}.0 * ${pull} * ${own} / (2.0 * theta), -0.75, 0.75); // (as mhd.js: no balance at 1)
-        ${kind === 'linetied' ? 'var' : 'let'} p = p0 * pow((1.0 + k) / (1.0 - k), f32(q + 1));${kind === 'linetied' ? `
+        ${tied(kind) ? 'var' : 'let'} p = p0 * pow((1.0 + k) / (1.0 - k), f32(q + 1));${tied(kind) ? `
         { let c1 = edge - (${side} * sd); let c2 = edge - (${2 * side} * sd); let p1 = eosPressure(U[c1], U[4 * s + c1]); let p2 = eosPressure(U[c2], U[4 * s + c2]);
         ${gravity[d] ? `let w0 = U[edge] * ${heavy(side, 0)}; let w1 = U[c1] * ${heavy(side, 1)}; let w2 = U[c2] * ${heavy(side, 2)};
         let more = lean(p0 - p1 - ${side}.0 * 0.5 * (w0 + w1), p1 - p2 - ${side}.0 * 0.5 * (w1 + w2));` : 'let more = lean(p0 - p1, p1 - p2);'}
         if (more != 0.0) { p = max(p + f32(q + 1) * more, 0.1 * p0); } }` : ''}
         let r = p / theta;`}
-${[0, 1, 2].map(e => `        let v${e} = ${kind === 'linetied' || (kind === 'hydrostatic' && e === d) ? '-' : ''}U[${1 + e} * s + mirror] / U[mirror]; U[${1 + e} * s + ghost] = r * v${e};`).join('\n')}
+${kind === 'foot' ? `        // (the flow along the field goes on through a foot)
+        let v = vec3<f32>(${[0, 1, 2].map(e => `U[${1 + e} * s + mirror]`).join(', ')}) / U[mirror]; let b = vec3<f32>(${[0, 1, 2].map(e => active[e] ? `0.5 * (U[${5 + e} * s + mirror] + U[${5 + e} * s + mirror + ${S[e]}])` : `U[${5 + e} * s + mirror]`).join(', ')})${background ? ' + behind(mirror)' : ''};
+        let image = r * (select(0.0, 2.0 * dot(v, b) / dot(b, b), dot(b, b) > 0.0) * b - v); ${[0, 1, 2].map(e => `U[${1 + e} * s + ghost] = image[${e}];`).join(' ')}`
+    : [0, 1, 2].map(e => `        let v${e} = ${tied(kind) || (kind === 'hydrostatic' && e === d) ? '-' : ''}U[${1 + e} * s + mirror] / U[mirror]; U[${1 + e} * s + ghost] = r * v${e};`).join('\n')}
         U[ghost] = r; U[4 * s + ghost] = eosEnergy(r, p);
     }`; };
         return `
@@ -305,7 +421,7 @@ fn upwind(flux: f32, density: f32, hd: f32, left: f32, right: f32) -> f32 {
     return w * left + (1.0 - w) * right;
 }
 ${ranges.join('\n')}
-${places}
+${places}${region}
 // the cell field (the mean of its faces), the velocity and the pressure in every cell, with the floors of ρ and p
 @compute @workgroup_size(256)
 fn prims(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -346,7 +462,7 @@ ${conduction ? `    let tp = eosTemperature(r, p) / ${f(conduction.T0)}; let cv 
     var top = tp; // the hottest of the cell and its neighbors, whose heat may reach it within the step
 ${dirs.map(d => `    let lower${d} = eosTemperature(U[c - ${S[d]}], W[3 * s + c - ${S[d]}]) / ${f(conduction.T0)}; let upper${d} = eosTemperature(U[c + ${S[d]}], W[3 * s + c + ${S[d]}]) / ${f(conduction.T0)}; top = max(top, max(lower${d}, upper${d}));`).join('\n')}
     let k0 = ${f(conduction.kappa)} * pow(${conduction.trac ? 'max(top, X[3 * s + c])' : 'top'}, 2.5); // (TRAC: κ at the cutoff below it)
-    var rate = 2.0 * k0 / cv * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')});
+    var rate = 2.0 * k0 / cv * (${inverseSquares});
 ${conduction.saturation ? `    { // where the flux saturates, the effective D/(1 + |q|/q_sat) of the limited flux (as mhd.js)
         let bb = ${background ? 'length(b)' : 'sqrt(W[4 * s + c] * W[4 * s + c] + W[5 * s + c] * W[5 * s + c] + W[6 * s + c] * W[6 * s + c])'};
         let along = ${dirs.map(d => `${background ? `b[${d}]` : `W[${4 + d} * s + c]`} * (upper${d} - lower${d}) * ${central(d)}`).join(' + ')};
@@ -546,7 +662,7 @@ ${active[d2] ? `    rate += (E[${d1} * s + c + ${S[d2]}] - E[${d1} * s + c]) / $
     U[${5 + d} * s + c] = blend(U[${5 + d} * s + c] + dt * rate, U0[${5 + d} * s + c]);
 }`;
     }).join('\n')}
-${boundary.flat().includes('linetied') ? `fn lean(one: f32, two: f32) -> f32 { return select(0.0, sign(one) * min(abs(one), 2.0 * abs(two)), one * two > 0.0); }
+${boundary.flat().some(tied) ? `fn lean(one: f32, two: f32) -> f32 { return select(0.0, sign(one) * min(abs(one), 2.0 * abs(two)), one * two > 0.0); }
 fn beyond(last: i32, out: i32, q: i32) -> f32 { return U[last] + f32(q) * lean(U[last] - U[last - out], U[last - out] - U[last - 2 * out]); } // of the q-th cell beyond a tied wall, \`last\` the one at it, \`out\` the way out
 ` : ''}${dirs.map(ghosts).join('\n')}
 ${radiation ? radiate(radiation, axes, conduction?.trac ? conduction.T0 : 0) : ''}
@@ -646,7 +762,7 @@ ${[0, 1, 2].map(q => `    { let b = ${center(q, 'c')}; let db = -dt * ${active[q
 // start of the half, X[1], and the change since, X[2]. conduction: { kappa (code), T0 (K), saturation, csat (q_sat = csat ρ T'^(3/2)),
 // reach, stages }
 const conductive = ({ kappa, T0, saturation, csat, reach, trac }, active, dirs, axes) => {
-    const { S, h, stretched, measure, grid, wide, gap, background } = axes;
+    const { S, g, n, h, stretched, index, measure, grid, wide, gap, background, feet, inverseSquares, of, foot } = axes;
     const cell = (e, q) => active[e] ? `0.5 * (U[${5 + e} * s + ${q}] + U[${5 + e} * s + ${q} + ${S[e]}])` : `U[${5 + e} * s + ${q}]`;
     return `
 @compute @workgroup_size(256)
@@ -660,7 +776,7 @@ fn heatT(@builtin(global_invocation_id) id: vec3<u32>) {
 // 2 Σ 1/h² / c_v of a cell and a little to spare: the inverse of the conductivity that it bears over a time of one (mhd.js)
 fn heatLoad(c: i32) -> f32 {
 ${grid}    let t = X[c];
-    return ${f(0.002 * spare)} * t * (${dirs.map(d => `1.0 / (${wide(d)} * ${wide(d)})`).join(' + ')}) / (eosEnergyT(U[c], ${f(T0)} * t * 1.001) - eosEnergyT(U[c], ${f(T0)} * t));
+    return ${f(0.002 * spare)} * t * (${inverseSquares}) / (eosEnergyT(U[c], ${f(T0)} * t * 1.001) - eosEnergyT(U[c], ${f(T0)} * t));
 }
 ${dirs.map(d => {
         const others = [0, 1, 2].filter(e => e !== d && active[e]);
@@ -674,7 +790,18 @@ ${grid}    let s = P.size; let m = c - ${S[d]};
 ${[0, 1, 2].map(e => e === d ? `    b[${e}] = U[${5 + e} * s + c];` : `    b[${e}] = 0.5 * (${cell(e, 'm')} + ${cell(e, 'c')});`).join('\n')}${background ? `\n    { let b0 = behindFace${d}(c); b[0] += b0.x; b[1] += b0.y; b[2] += b0.z; }` : ''}
     let size = sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
     if (!(size > 0.0)) { F[${d * 8} * s + c] = 0.0; return; }
-    var along = b[${d}] / size * (X[c] - X[m]) / ${gap(d)};
+${feet[d][0] || feet[d][1] ? `    { // into a foot (as mhd.js)
+        let i = ${index[d]}; let low = ${feet[d][0] ? `i == ${g[d]}` : 'false'};
+        if (low${feet[d][1] ? ` || i == ${g[d]} + ${n[d]}` : ''}) {
+            let own = select(m, c, low); let ghost = select(c, m, low); let way = select(-1.0, 1.0, low); let up = abs(b[${d}]) / size; if (up == 0.0) { F[${d * 8} * s + c] = 0.0; return; }
+            let t = X[own]; let above = t - ${f(foot.T1)}; let wide = ${of(d, 'own')}; let from_ = pour(own, 0.5 * wide / up, t * ${f(T0)}); let q = min(reaching(from_.rest, from_.warm, X[s + ghost]).x, X[2 * s + ghost]);
+            let w = T.dt / (P.stages * P.stages + P.stages); let holds = (eosEnergyT(U[own], ${f(T0)} * t * 1.001) - eosEnergyT(U[own], ${f(T0)} * t)) / (t * 0.001);
+            let down = min(q * up, 2.0 * abs(above) / wide * up * up / (w * heatLoad(own))); let room = R.stage * wide * holds * max(0.0, t - ${f(foot.floor)}); // (no more than the stages carry, nor than what the cell has)
+            F[${d * 8} * s + c] = way * max(way * select(F[${d * 8} * s + c], 0.0, R.stage < 1.5) - (2.0 * R.stage - 1.0) * w * down, -room);
+            return;
+        }
+    }
+` : ''}    var along = b[${d}] / size * (X[c] - X[m]) / ${gap(d)};
 ${others.map(e => `    {
         let se = ${S[e]}; ${stretched[e] ? `let hb = g${e}.y; let ha = ${measure(e, `i${e} + 1`)}.y;` : `let he = ${h[e]};`}
         let atm = limit((X[m] - X[m - se]) / ${stretched[e] ? 'hb' : 'he'}, (X[m + se] - X[m]) / ${stretched[e] ? 'ha' : 'he'}); let atc = limit((X[c] - X[c - se]) / ${stretched[e] ? 'hb' : 'he'}, (X[c + se] - X[c]) / ${stretched[e] ? 'ha' : 'he'});
@@ -795,7 +922,7 @@ fn traccutoff(@builtin(global_invocation_id) id: vec3<u32>) {
 // (code units), scale, axis } or { profile, axis } (the profile in the uniform HP), floor (K), maps: { from } or none } — with maps
 // the heating is HM[c], plus HM[size + c] once the time (at the end of the step) reaches `from`, and the losses are HM[2 size + c]
 // of themselves
-const radiate = ({ cooling, heating: { rate = 0, scale = 0, axis = 1, profile = null } = {}, floor, maps = null }, { g, index, grid, middle }, tracT0 = 0) => `
+const radiate = ({ cooling, heating: { rate = 0, scale = 0, axis = 1, profile = null } = {}, floor, maps = null }, { g, index, grid, middle, feet, onFoot }, tracT0 = 0) => `
 fn sources(c: i32) -> vec2<f32> { // the heating and n_e n_H f, a unit of time
 ${grid}    let s = P.size; let r = U[c]; let i = ${index[axis]} - ${g[axis]}; let x = ${middle(axis)};
     return vec2<f32>(${maps ? `(HM[c]${maps.from !== null ? ` + select(0.0, HM[s + c], T.time >= ${f(maps.from)})` : ''})` : profile ? 'HP.v[i / 4][i % 4]' : scale > 0 ? `${f(rate)} * exp(-x / ${f(scale)})` : f(rate)}, ${f(cooling)} * r * r${maps ? ' * HM[2 * s + c]' : ''});
@@ -820,7 +947,7 @@ fn radiate(@builtin(global_invocation_id) id: vec3<u32>) {
     if (c < 0 || T.dt <= 0.0) { return; }
     let s = P.size; let dt = T.dt; let r = U[c];
     let e0 = U[4 * s + c]; if (!(abs(e0) < 3.0e38)) { return; } // (what is no number stays)
-    let both = sources(c); let heat = both.x * dt; let cool = both.y * dt;
+    let both = sources(c); let heat = both.x * dt; ${feet.flat().some(Boolean) ? `var cool = both.y * dt; if (${feet.map((at, d) => at[0] || at[1] ? onFoot(d) : '').filter(Boolean).join(' || ')}) { cool *= steeper(c, eosTemperature(r, eosPressure(r, e0)), both.y); }` : 'let cool = both.y * dt;'}
     let Tc = ${tracT0 ? `X[3 * s + c] * ${f(tracT0)}` : '0.0'};
     var lo = ${f(floor)}; var hi = max(eosTemperature(r, eosPressure(r, e0)), lo) * (1.0 + heat / max(e0, 1e-30)) + lo;
     var t = clamp(eosTemperature(r, eosPressure(r, e0)), lo, hi);
@@ -888,10 +1015,12 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
     // the kernels, their bindings and their invocation counts
     const dirs = [0, 1, 2].filter(d => active[d]), wide = d => active[d] ? n[d] + 2 : 1;
     const trac = config.conduction?.trac, plane = active[0] && active[1] && !active[2];
+    const warmed = config.radiation?.maps ? [13, ...(config.radiation.maps.from !== null ? [6] : [])] : config.radiation?.heating?.profile ? [12] : []; // what `sources` reads
+    const standing = d => [].concat(config.boundary[d]).includes('foot') ? [8, ...warmed] : []; // (at a foot the fluxes take the heat of the cell that stands there)
     const kernels = { prims: [[0, 1, 3], size, 256], speeds: [[0, 1, 3, 6, ...(trac ? [8] : [])], n[0] * n[1] * n[2], 64], timestep: [[0, 6], 1, 1] };
     for (const d of dirs) {
         kernels[`ghosts${d}`] = [[0, 1], [0, 1, 2].filter(q => q !== d).reduce((m, q) => m * (N[q] + 1), 1) * g[d], 64];
-        kernels[`flux${d}`] = kernels[`mend${d}`] = [[0, 1, 3, 4], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : wide(q)), 1), 64];
+        kernels[`flux${d}`] = kernels[`mend${d}`] = [[0, 1, 3, 4, ...standing(d)], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : wide(q)), 1), 64];
         kernels[`faces${d}`] = [active[(d + 1) % 3] || active[(d + 2) % 3] ? [0, 1, 2, 5, 6, 7] : [0, 1, 2, 6, 7], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
     }
     if (dirs.length > 1) for (const d of dirs) kernels[`poynting${d}`] = [[0, 3, 4, 5], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
@@ -927,7 +1056,7 @@ const init = async ({ header: { config: c, eos }, arrays }) => {
             return buffer;
         });
         kernels.heatT = [[0, 1, 8], size, 256];
-        for (const d of dirs) kernels[`heatflux${d}`] = [[0, 1, 4, 6, 8, 9], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
+        for (const d of dirs) kernels[`heatflux${d}`] = [[0, 1, 4, 6, 8, 9, ...standing(d).filter(b => b !== 8 && b !== 6)], [0, 1, 2].reduce((m, q) => m * (q === d ? n[q] + 1 : n[q]), 1), 64];
         kernels.heatcells = [[0, 1, 4, 8, 9], n[0] * n[1] * n[2], 64];
         if (trac?.local) kernels.traclocal = [[0, 1, 6, 8, ...(config.radiation.maps ? [13] : config.radiation.heating?.profile ? [12] : [])], n[0] * n[1] * n[2], 64];
         else if (trac) {
@@ -1053,7 +1182,7 @@ const run = async ({ header: { until, batch = config.conduction ? 10 : 25, patie
         if (trouble) return { header: { ok: false, failed: trouble, time } };
         if (bad || !Number.isFinite(now) || !Number.isFinite(dt)) return { header: { ok: false, failed: `the state went non-finite within ${count} steps after the time ${time}`, time } };
         if (!(now > time) && now < near) return { header: { ok: false, failed: `the time stopped at ${now} (dt ${dt}) after ${steps} steps`, time } };
-        if (now < near && !((until - now) / free < 1e7)) return { header: { ok: false, failed: `the step has shrunk to ${free} at the time ${now}`, time } };
+        if (now < near && !((until - now) / free < 1e7) && !(most && stages < stagesFor(ratio))) return { header: { ok: false, failed: `the step has shrunk to ${free} at the time ${now}`, time } };
         clock = time = now >= near ? until : now;
         group -= count;
         if (group > 0) continue;
