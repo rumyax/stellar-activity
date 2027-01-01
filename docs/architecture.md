@@ -27,6 +27,7 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                  checks.js ── steady.js ◄── data/loops/xie2017.json (38 measured loops)
                prominence-run.js ── threads.js (a friction run's state.bin: corona.js, friction.js, filaments.js, fieldlines.js)
                  │   ── worker threads: prominence-worker.js ── thread.js ──► history.json, pictures.bin, final.bin
+                 │   ── supply.js (steady.js) ◄── data/filaments/sun2023.json (53 measured streams of cool gas)
                  └── prominence-report.js, prominence-views.js ──► report.html, prominence.mp4
                gem-run.js ── gem.js ── mhd.js (eos.js, transition.js), resistivity.js; mhd-device.js ── browser.js ── mhd-gpu.html, mhd-gpu.js (WGSL)
                  │   ──► history.json, frames.bin                       checks-gpu.js ── mhd.js, mhd-device.js, gem.js, flare.js,
@@ -35,7 +36,7 @@ scripts        star-report.js        spin.js ──► runs/<start>-spin/frames 
                flare-run.js ── flare.js ── mhd.js, resistivity.js, units.js, thread.js (Λ), goes.js; mhd-device.js ── browser.js ── mhd-gpu.js
                  │   ──► history.json, frames.bin, state.bin (resumable)
                  └── flare-report.js (goes.js, encoder.js, font.js, png.js) ──► report.html, flare.mp4
-               prominence2d-run.js ── prominence2d.js ── mhd.js, units.js; mhd-device.js ── browser.js ── mhd-gpu.js
+               prominence2d-run.js ── prominence2d.js ── mhd.js, units.js; supply.js; mhd-device.js ── browser.js ── mhd-gpu.js
                  │   ──► history.json, frames.bin, state.bin (resumable)
                  └── prominence2d-report.js (encoder.js, font.js, png.js) ──► report.html, prominence2d.mp4
                trac-line-run.js ── trac-line.js ── thread.js; worker threads ──► history.json
@@ -86,19 +87,20 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `friction-views.js` | α = J·B / B², the twist of a line, lines colored by it, the Sun in Hα, the map of the filaments, the chirality of the channels by time and latitude | `alphaCells`, `twistOf`, `byTwist`, `halpha`, `filamentMap`, `chiralityMap` |
 | `friction-run.js`, `friction-report.js` | stage 3: the run (`npm run friction`) and its page | `frictionReport`, `bursts`, `powers` |
 | `friction-compare.js` | runs side by side by half-years, by phase of the cycle and by latitude (`npm run compare`) | |
-| `heating.js` | the one law of heating: what comes up a foot, where along the line it is left; the feet of the global field's lines stood upright | `heating`, `upright`, `described` |
+| `heating.js` | the one law of heating: what comes up a foot, and how it is left along the line; the feet of the global field's lines stood upright | `heating`, `upright`, `described` |
 | `steady.js` | the steady state of a heated line, with the flow along it, by Newton's method; the points of a line spread anew, closest at the feet | `steadyLine`, `spread` |
 | `transition.js` | the transition region by its integral: what it radiates, what goes up through it by the heat that comes down, the pressure and the flux of mass at the foot of a corona | `T1`, `radiated`, `climb`, `passing`, `halfway`, `sinks`, `foot`, `reaching`, `footing` |
 | `feet.js` | the lines of the field in a box of the core of one to three dimensions, and the ways from every cell to their feet | `walker` |
 | `atmosphere.js` | the corona that the law gives a box: the heating of each cell, its density and pressure, over a chromosphere | `atmosphere` |
 | `setup.js` | the settings of a link from `config.json`, with the setup of a paper laid over them if asked, and the law | `setup` |
-| `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
+| `thread.js` | the plasma along one field line in 1D: HLLC with a hydrostatic reconstruction, implicit conduction, implicit losses and heating (a share of the losses per cell if asked), TRAC, closed ends, hydrogen with or without helium, a mark on the gas that has never been hot; the hydrostatic start | `thread`, `hydrostatic`, `losses` |
 | `threads.js` | a magnetofriction run's corona from its state.bin, field lines through the dips of its filaments, each made a tube (cells, A ∝ 1/B, gravity, chromospheres, the heating by the law or that of Luna et al. 2012, the state to start from) | `readFriction`, `through`, `dipDepth`, `pickLines`, `tube` |
+| `supply.js` | the cool gas that is brought to a filament's lines: a column of it lifted into the dip, or streams up one foot, drawn from measured ones; what a thread takes from the corona or loses to it, by the steady states of its two sides | `lowest`, `pieces`, `lift`, `streams`, `pour`, `exchange` |
 | `eos.js` | equations of state for the MHD core: p(ρ, e), e(ρ, p), c_s², T, in JS and as WGSL source; the ideal gas | `ideal` |
 | `mhd.js` | the MHD core in JS, the reference: 1–3D Cartesian, the states on the faces by quartics to the fifth order (MP5) or by lines, HLLD, constrained transport with upwinded EMFs, SSP-RK3 in four stages, the first order where a cell would be emptied, periodic, outflow, wall or hydrostatic boundaries, tied to a photosphere, open, or on a transition region (`foot`), unequal cells, a steady potential field split off, gravity, optically thin radiation and heating, anisotropic conduction with TRAC, resistivity | `mhd` |
 | `units.js` | code units from a length, a density, a temperature and the helium per hydrogen nucleus | `units` |
 | `mhd-gpu.html`, `mhd-gpu.js` | the same core in WGSL, the shader written for each grid (its directions, boundaries, limiter and equation of state spliced in) | `source` |
-| `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it | `mhdDevice` |
+| `mhd-device.js` | the GPU core from Node: starts from a set-up JS core, runs on to a time, pulls the state back into it and pushes a changed one to the GPU | `mhdDevice` |
 | `state.js` | a saved state of the core back into a core of the same cells, whichever number of ghosts it was written with; the cells that hold the step of a broken run down | `restore`, `quickest` |
 | `checks-gpu.js` | the corona of stage 3 and the MHD core on the GPU against the JS ones (`npm run checks:gpu`) | |
 | `resistivity.js` | the resistivity of thin sheets, a setting of the MHD core: nothing until a sheet has thinned to a given thickness, then growing with the current | `thinSheets` |
@@ -107,7 +109,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `flare.js` | the standard flare in 2.5D set up on the MHD core after Ruan, Xia & Keppens (2020): the atmosphere, by the law or as theirs, the force-free sheet, the trigger and the resistivity, on equal cells or columns narrow at the sheet, and widening rows above them; what a run measures (X and O points, the reconnected flux, the inflow beside the sheet, the hottest plasma, outflows, evaporation, loop density, GOES's channels) | `flare`, `sheet`, `measure` |
 | `goes.js` | what GOES's two X-ray channels read of an emission measure at a temperature, by SolarSoft's table for photospheric abundances, and by the continuum alone; the distribution of the emission measure over temperature that the runs keep, and the channels from it | `goes`, `continuum`, `goesTemperature`, `goesClass`, `demBins`, `demBin`, `xrays`, `xraysContinuum` |
 | `flare-run.js`, `flare-report.js` | stage 5e: the flare on the GPU (`npm run flare`, resumable from its last snapshot) and its page and video | `flareReport`, `writeReport`, `writeVideo` |
-| `prominence2d.js` | the prominence in 2.5D set up on the MHD core: the sheared arcade of Low (1977) with helium, as wide as a filament channel in the corona of the law, or as Xia, Chen & Keppens (2012) have it, with their heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure` |
+| `prominence2d.js` | the prominence in 2.5D set up on the MHD core, with helium: a filament channel whose lines sag over the neutral line, in the corona of the law, with cool gas lifted into its dips or thrown up one of its feet; or the sheared arcade of Low (1977) as Xia, Chen & Keppens (2012) have it, with their heating maps and the share of the losses; what a run measures (the corona over the neutral line, the prominence's mass, extent, temperature, density, field and β, the dip of its field lines, the transition region) | `prominence2d`, `measure`, `pour`, `foot`, `sags` |
 | `prominence2d-run.js`, `prominence2d-report.js` | stage 5f: the prominence on the GPU (`npm run prominence2d`, resumable) and its page and video | `prominenceReport`, `writeReport`, `writeVideo` |
 | `trac-line.js` | the check of TRAC for 5f: the field line of the arcade through the neutral line at a height, in 1D with thread.js (its length in 3D, gravity along it, the same heating maps, chromosphere, corona and helium), and what a run measures | `traced`, `measure` |
 | `trac-line-run.js`, `trac-line-report.js` | the check's runs (`npm run trac-line`), cell sizes with and without TRAC in worker threads, and their page | `tracLineReport`, `writeReport` |
@@ -119,7 +121,7 @@ bench          cpu.js ── mhd.js (the JS kernel)       gpu.js ── gpu.html
 | `lines3d.js` | lines of the field in a 3D box of the core, stretched or not | `follower` |
 | `scene.js` | pictures of a 3D box: a camera, the photosphere, lines as lit tubes that hide each other, the light of a thin plasma summed along the line of sight | `camera`, `canvas3d`, `ground`, `tubes`, `glow`, `shrink` |
 | `prominence-run.js`, `prominence-worker.js` | stage 4: the run (`npm run prominence`), the lines in a pool of worker threads, each sampled in time | |
-| `prominence-report.js`, `prominence-views.js` | its page and video: condensations followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
+| `prominence-report.js`, `prominence-views.js` | its page and video: the cool gas followed in time (threads, blobs, cycles), the lines over the Sun by temperature, T along a line in time | `prominenceReport`, `summarize`, `writeReport`, `writeVideo`, `linesView`, `timeDistance`, `thermal` |
 | `bench/mhd.js` | one 3D MHD box in JS: the yardstick and later the reference of the GPU kernels | `box` |
 | `bench/cpu.js`, `bench/gpu.js`, `bench/gpu.html` | the benchmarks (`npm run bench`, `bench:gpu`) | |
 
@@ -338,8 +340,7 @@ waiting.
 
 ## The heating (`heating.js`, `steady.js`, `feet.js`, `atmosphere.js`)
 
-Until 28 December 2026 every link heated its corona by a formula of its own. `heating(config.heating)` is the one law for all of them.
-Through a unit of area at a foot of a line goes
+`heating(config.heating)` is the one law for every link of the chain that has a corona. Through a unit of area at a foot of a line goes
 
 F = c (B + B₀), B the flux density at that foot,
 
@@ -348,67 +349,108 @@ proportion to the field there:
 
 H(s) = B(s) Σ over the feet of F/B_foot · e^{−x/λ} / λ(1 − e^{−L/λ}), x the way from that foot, L the length of the line.
 
-Whatever a line does on its way, wide or narrow, high or low, what is left in it adds up to what came up its feet. `power(B)` is
+Whatever a line does on its way, wide or narrow, high or low, what is left in it adds up to what came up its feet. Where the field falls
+steeply, as over active regions, that is low down; along the long low lines of filament channels it is spread far. `power(B)` is
 F/B_foot, `share(x, L)` the rest, `rate(B, x1, B1, x2, B2)` the heating at a place by the field there and the ways to its two feet, and
-`along(s, B)` that of a whole line. None of the numbers was fitted to anything that this model gives:
+`along(s, B)` that of a whole line.
 
 | `config.json`, `heating` | Taken | From | What else is found |
 |---|---|---|---|
-| `perFlux`, c | 8·10⁴ erg s⁻¹ Mx⁻¹ | the term for long lines that Schrijver et al. (2004) propose: the 8·10⁵ erg cm⁻² s⁻¹ that a coronal hole spends (Withbroe 1981) over the 10 G at its base. With it their images of the whole Sun on two days, on potential fields of maps as coarse as ours, came out better; what they fitted to them is 4·10¹⁴ B/L | (5–11)·10⁴ near a minimum: the waves that AWSoM sends up 7–11 (Sokolov et al. 2013; Huang et al. 2023), what stays of them in the corona of MAS 8–9 (Evans et al. 2026), the losses of the quiet Sun and of active regions over their mean field 8–10 (Withbroe & Noyes 1977), the wind 5 (Schwadron et al. 2006). For active years AWSoM takes (2–5)·10⁴ (Huang et al. 2023; Sachdeva et al. 2021); fits to the ratios of the Sun's EUV bands in 2018 and 2013, which measure its temperature and not its light, ask for 6–10 times more at the maximum (Cranmer & Gilly 2026). By the light of the whole Sun against its flux 8·10⁴ is 1.7–2.5 times too much by its iron lines, 1.1–1.8 times by its irradiance in whole bands (the readme, stage 2) |
-| `network`, B₀ | 3 G | the mean unsigned field of the Sun at a minimum on pixels of 1–2″, 3.0–3.9 G (Stenflo 2012; Toriumi & Airapetian 2022), less the 0.8 G that our maps hold then: 2.2–3.1 G. With 2.2 the star would radiate a quarter less at a minimum | a smooth map without it heats the corona 1.4–7 times too little (Lionello et al. 2009; Evans et al. 2026) |
-| `within`, λ | 20 Mm | with it and the fall of the field from the feet of a bipole's loop to its top (e-fold in 0.41 of the half length, Gudiksen & Nordlund 2005) the heating of a volume falls e-fold in 10, 13 and 15 Mm on loops of 100, 200 and 300 Mm; measured on 30 warm loops of active regions: the square root of the length in Mm, 10, 14 and 17 (Aschwanden et al. 2001; Ishigami et al. 2024) | the least sure of them. 15–20 Mm by the wave turbulence of Downs et al. (2016), the heating of a volume against height over feet of 10–1000 G (over 50 Mm for weaker ones; measured as here, along the line and for a maxwell, 40–80), 5–6 in boxes that braid the field (Bingert & Peter 2011; Chen 2025), 40 in the global model of Downs et al. (2010); by the waves of AWSoM 150–180 (Shi et al. 2024); in the hot cores of active regions the heat is spread evenly along the loop (Winebarger et al. 2011), and the images of Schrijver et al. (2004) are fitted best by heat left over a good part of it. Along quiet lines of some 2000 Mm waves die out over 100–200 Mm, seen from 1.05 R up (Hahn & Savin 2014), and the model that Lionello et al. (2009) matched to the light of the quiet Sun has 139 Mm of height; on quiet lines of 200–700 Mm there are only the bounds of tomography, which 20 Mm does not meet |
+| `perFlux`, c | 5·10⁴ erg s⁻¹ Mx⁻¹ | what the fast wind takes for each maxwell of the flux measured in space, its lift out of gravity included: 5·10⁴ by round numbers (Schwadron, McComas & DeForest 2006), (5.9 ± 0.4)·10⁴ as Ulysses had it, (3.6 ± 0.2)·10⁴ of which is the energy of its motion (Schwadron & McComas 2008). With the share of the network it is also what the light of the quiet Sun asks for over its flux on pixels of 2″, (4.5–6.7)·10⁴ (Mondal et al. 2023 over Toriumi & Airapetian 2022) | good to a factor of two. In 10⁴ erg s⁻¹ Mx⁻¹ the waves of AWSoM have 5 for an active region (Shi et al. 2024), 10–11 for the quiet loops of two minima, without a share of the network (Lloveras et al. 2020), 1.75–11 by the wind through cycle 24 (Huang et al. 2023), those of MAS 8–9 (Evans et al. 2026); 18 loops of active regions 3.2 in the median of their bright strands (Ishigami et al. 2024); boxes that heat themselves 2–4 for mean fields of 50–140 G (Rempel 2017; Chen, Rempel & Fan 2022). For each maxwell of a map the wind takes twice as much, for maps hold half of the open flux found in space, or less (Linker et al. 2017), so that open lines need another look in stage 6. Until 31 December 2026 c was 8·10⁴, a term of Schrijver et al. (2004) for long lines |
+| `network`, B₀ | 3 G | the mean unsigned field of the Sun at a minimum on pixels of 1–2″, 3.0–3.9 G (Stenflo 2012; Toriumi & Airapetian 2022), less the 0.8 G that our maps hold then: 2.2–3.1 G | a smooth map without it heats the corona 1.4–7 times too little (Lionello et al. 2009; Evans et al. 2026) |
+| `within`, λ | 126 Mm | the length over which the energy of the waves in a flux tube falls e-fold along a loop followed to 270 Mm of height, 126 ± 19 Mm by the widths of its spectral lines and its density (Gupta, Del Zanna & Mason 2019); the same measure gives 100–200 Mm in the median of 900 loops of the quiet Sun, but only from some 240 Mm on, where the loss begins (Hahn & Savin 2014) | the lengths in print do not agree. For a maxwell 10–12 Mm by the temperatures of warm loops of active regions, for loops of an even section (Aschwanden et al. 2001; Ishigami et al. 2024); 40 Mm in the closed regions of the models whose form this law has (Downs et al. 2010; Sokolov et al. 2013); 93 and 240 Mm in the median for active and quiet lines over 120 Mm long, where a scale is printed, as converted here from the waves of Downs et al. (2016); 490 Mm in COCONUT (Baratashvili et al. 2024); and no fall at all, for a maxwell, for waves followed through loops of active regions (van Ballegooijen et al. 2011; Shi et al. 2024, where the heat of a volume falls e-fold in 154–179 Mm, slower than the field). And the 126 Mm may tell the temperature rather than a loss: along that loop the widths hardly change with height, so that the measure falls as the root of the density, e-fold in twice its scale height, and twice the hydrostatic one at 1.37 MK is 126 Mm as well. Del Zanna, Gupta & Mason (2019) could confirm no loss on quiet lines up to 1.5 R. On the warm loops and by the waves of Downs et al. (2016) the length grows with the line, to a fifth of its half length on the ones and a third or two fifths by the others; in the quiet loops of Hahn & Savin only the place where the loss begins does. One for all lines is a simplification. Until 31 December 2026 it was 20 Mm, by the loops of active regions alone |
 | `open`, λ of open lines | 490 Mm, 0.7 R | what global models give the wind (Lionello et al. 2009; Baratashvili et al. 2024) | not used before stage 6 |
+
+How the heat is spread along the line was tried on everything that the model has to compare with. (The closed corona of the star on six
+quiet days, two minima and four of a rise, with half a thousand lines each: T in MK and n in cm⁻³, weighed by n² as measurements are, in
+the mean of the days, among which T scatters by 0.1 and n by a seventh; how much of its volume rests, in all and at 1.03–1.2 R; and on
+three days near maxima the share by volume of the loops with over 30 G at both feet and tops under 100 Mm that find no state of rest
+that lasts, ± 15%. In all but the first line c is 5·10⁴ and B₀ 3 G. B^1.56 is the heat of a volume by the waves of Downs et al. (2016),
+B^0.4 by those of van Ballegooijen et al. (2011) and nearly that of AWSoM; 21 Mm is the length of the low term that MAS adds to such
+waves, Mikić et al. 2018.)
+
+| Heat left | T at 1.03–1.2 R | T at 1.35, 1.55 and 2 R | n at 1.055 R, 10⁸ | n at 1.55 and 2 R, 10⁷ | Volume at rest, all; at 1.03–1.2 R | Strong loops without rest | 38 loops of active regions: T, n over measured | Filament lines at rest; T, n 30–60 Mm up |
+|---|---|---|---|---|---|---|---|---|
+| within 20 Mm, 8·10⁴ | 1.2 | 1.45, 1.6, 1.6 | 2.1 | 1.0, 0.36 | 1%; 2% | 94% | 1.00, 1.23 | 2 of 120; 1.45, 2.3·10⁸ |
+| within 40 Mm | 1.2 | 1.1, 1.2, 1.2 | 1.45 | 0.7, 0.18 | 35%; 28% | 78% | 0.90, 1.07 | 34; 1.34, 1.7·10⁸ |
+| within 60 Mm | 1.33 | 1.2, 1.25, 1.2 | 1.4 | 0.9, 0.25 | 68%; 47% | 61% | 0.92, 1.09 | 86; 1.53, 1.6·10⁸ |
+| within 80 Mm | 1.43 | 1.3, 1.35, 1.3 | 1.35 | 1.0, 0.33 | 86%; 64% | 45% | 0.93, 1.10 | 112; 1.76, 1.6·10⁸ |
+| within 100 Mm | 1.51 | 1.4, 1.45, 1.4 | 1.3 | 1.2, 0.40 | 90%; 72% | 38% | 0.94, 1.11 | 119; 1.87, 1.6·10⁸ |
+| **within 126 Mm** | 1.58 | 1.55, 1.55, 1.55 | 1.3 | 1.3, 0.48 | 95%; 86% | 34% | 0.94, 1.11 | 119; 1.96, 1.5·10⁸ |
+| within 139 Mm | 1.61 | 1.6, 1.6, 1.6 | 1.3 | 1.3, 0.51 | 97%; 91% | 32% | 0.94, 1.11 | 120; 1.98, 1.5·10⁸ |
+| within 126 Mm, the share of the network within 50 | 1.36 | 1.3, 1.35, 1.35 | 1.4 | 1.0, 0.35 | 83%; 52% | 35% | 0.94, 1.11 | 117; 1.73, 1.6·10⁸ |
+| as B^1.56 | 1.77 | 1.95, 2.0, 2.0 | 1.25 | 1.6, 0.71 | 95%; 94% | 54% | 0.92, 1.04 | 120; 2.14, 1.5·10⁸ |
+| as B^1.56, the share of the network within 21 Mm | 1.21 | 1.4, 1.5, 1.55 | 1.45 | 1.0, 0.40 | 84%; 45% | 58% | 0.92, 1.03 | 118; 1.62, 1.6·10⁸ |
+| as B^0.4 | 1.92 | 2.2, 2.3, 2.3 | 1.25 | 1.7, 0.83 | 100%; 100% | 0% | 1.08, 1.24 | 120; 2.13, 1.5·10⁸ |
+| The Sun | 1.25–1.36 in 2009, 1.55–1.58 in 2018 (Lloveras et al. 2020) | 1.4, 1.4–1.65, 1.4–1.65 | 1.0–1.15, 0.8–1.0 | 0.7–1.3, 0.13–0.26 | not known (tomography gives the mean of two weeks and takes the corona for steady) | rain in 7–50% of the volume of two active regions, pulses in half of the regions of a year | 1, 1 | —; cavities 1.4–1.7, 0.6–1.2·10⁸ |
+
+(Streamers at minima: 1.4 MK from 1.4 to 3.1 R by Si XII and Mg X, [Del Zanna et al. 2018](https://arxiv.org/abs/1808.07951); 1.4–1.65
+from 1.4 R out in the eclipse of 2019 by lines of iron, [Boe et al. 2023](https://arxiv.org/abs/2306.04826); in one of 1996 1.9 MK at
+1.15 R by X-rays, 1.6 MK and 1.3·10⁷ cm⁻³ at 1.5 R, [Li et al. 1998](https://doi.org/10.1086/306244). Of the 0.2–0.3 MK by which
+tomography has the minimum of 2018 hotter than that of 2009 0.1 is the instrument's. Rain by Antolin & Rouppe van der Voort 2012 and
+Şahin & Antolin 2022, pulses by Auchère et al. 2014.)
+
+The length taken is the printed one. By it the quiet corona has 1.5–1.6 MK from 1.03 to 2 R, low down as the Sun's had in 2018 and
+0.2–0.3 MK more than in 2009, higher up as its streamers have, and is 1.1–1.6 times as dense low down in the mean of the six days,
+0.9–1.4 times on the two at minima, and two to four times as dense at 2 R. The lines through filaments come out 0.3–0.6 MK hotter and
+1.3–2.5 times as dense as the cavities about prominences by this solver (0.2–0.5 MK and 1.4–2.8 times by the hydrodynamics on cells of
+1000 km, the readme, stage 4). But the length was taken after all of these had been tried, so the quiet corona is no blind test of it,
+nor the light of the star one of the constant, which came down from 8·10⁴ after the star had turned out 1.7–2.5 times too bright. And
+the yardsticks cannot tell it from others. Lengths from 80 to 139 Mm do as well within the scatter of the days; so does, by temperature
+and density, a law of another kind, waves that follow the field and the share of the network left low. At a minimum that share is 81–90%
+of all the heat of the closed lines, so that only the product c·B₀ is tried there. What would tell them apart are a map of the real Sun
+beside the tomography of the same rotation, rain counted by the length of its loops, and the light over 2 MK, of which all of them make
+too little.
+
+What the table does exclude is one power of the field for all lines, network and all, by which their tops have 2 MK and more, and, if
+the Sun's low corona is at rest as tomography takes it to be, heat left within 40–60 Mm, by which a half to three quarters of the star's
+low corona find no rest. The law with the share of the network within 21 Mm fails by that as well (55%). That second limit hangs on the
+smooth maps: half of the star's closed lines through the points of tomography's grid, at 1.025–1.225 R, are over 1.8 R long, where it
+has 0.5 R on the Sun. With made-up patches of 1–2 G strewn over the map they are 0.7–0.85 R long, and nearly all of them rest with any
+length from 60 to 139 Mm.
+
+At a minimum, moreover, the plasma of the closed lines presses more than their field: between 1.03 and 1.5 R β is 1.5–5 in the mean, in
+0.2–0.8 G, and over 1.5 R it is above 1 nearly everywhere, by whichever of these laws. The streamer of 1996 had it above 1 as well, by
+the potential field (Li et al. 1998). Such lines swell and in part open, of which the potential field knows nothing; so what the closed
+corona high up is like is for stage 6 to say.
 
 On loops whose plasma was measured the law can be tried without the rest of the model. Xie et al. (2017) have 38 warm ones in active
 regions, 59–393 Mm long, by Hinode/EIS, their lengths and fields by force-free extrapolations (`data/loops/xie2017.json`; `npm run
 checks`). With the field falling from the feet e-fold in 7% of the length, as in their figures, the balances by the law, lasting or not,
-have at their tops the measured temperature in the median, 0.83–1.14 of it in the middle two thirds of the loops, and 1.23 of the
-density, 0.72–1.91; with half the constant 0.78 and 0.84, with twice 1.28 and 1.84. With λ = 10 and 40 Mm it is 0.95 and 1.05, 1.10 and
-1.40, so their tops test the constant and hardly the length. Which of them are the hotter ones the law does not say: they are all
-measured at 1.4–1.95 MK, it gives them 1.15–2.95. They are the bright loops of a region, though, denser than any static state as hot;
-the corona between them is some two times thinner (Brooks 2019).
+have at their tops 0.94 of the measured temperature in the median, 0.77–1.12 of it in the middle two thirds of the loops, and 1.11 of
+the density, 0.62–1.69; with half the constant 0.75 and 0.77, with twice 1.24 and 1.72. Which of them are the hotter ones the law does
+not say: they are all measured at 1.4–1.95 MK, it gives them 1.1–2.85. They are the bright loops of a region, though, denser than any
+static state as hot; the corona between them is some two times thinner (Brooks 2019). Of the 38 loops 28 have a balance that lasts.
 
-Two things speak against the law. A fit to the microwaves of eight active regions has the heat fall steeply with the length of a line
-and hardly follow the field (Kuznetsov et al. 2025; for one region the same group found nearly the form taken here, Fleishman et al.
-2021). And heat that is both steady and left so low makes loops go round by evaporation and condensation. Of the 38 measured ones only
-12 have a balance that lasts by the solver below (2 with λ = 10 Mm, 21 with 40), and of eleven that thread.js followed from their
-balances six condensed within 1–4.5 hours; but Klimchuk, Karpen & Antiochos (2010) argue from models of single loops that those that go
-round so do not look as most loops of active regions do, so that the heating there would not be of this kind; [Mikić et al.
-(2013)](https://doi.org/10.1088/0004-637X/773/2/94), whose loops widen as those of a real field do, find that too early to say. In long
-quiet lines it is likely not of this kind, by the tomography of Lloveras et al. (2020); in those that hold prominences it may be.
+A quiet square centimeter of the star gets 1.9·10⁵ erg/s, where the quiet Sun loses 3·10⁵ within a factor of two (Withbroe & Noyes
+1977), or (1.7–2.6)·10⁵ on two days of September 2019 without active regions, by their rule that a loop loses two to three times what
+its corona radiates (Mondal et al. 2023). On quiet loops that is rather too much than too little: above 17 Mm the balances of tomography
+ask for (0.5–1.5)·10⁵ (Lloveras et al. 2020), and most of what the law sends up is left there.
+
+Against the law speaks a fit to the microwaves of eight active regions, by which the heat falls steeply with the length of a line and
+hardly follows the field (Kuznetsov et al. 2025; for one region the same group found nearly F ∝ B, Fleishman et al. 2021). And it cannot
+give the quiet loops that cool with height, 20 and 10% of the legs at two minima (it makes some of the long ones, none of the short),
+for those want nearly all of their heat left low, in the models tried within 3–28 Mm of their feet (Schiff & Cranmer 2016).
 
 On the lines of the global field (stages 2 and 4) B at the foot is |B_r|, the flux that comes out of a unit of the star, and the foot is
 as wide as the surface that it comes out of (`upright`). The cells there are 9–13 Mm wide in stage 2 and 14–20 in stage 4; the field on
 them at the photosphere is what is left on average of a network that stands upright, and leans: at a minimum its radial part is a
-quarter to a third of it in the median. By |B| instead the whole star would get half as much at a minimum, its closed lines 2.5 times
-less, and radiate two thirds of what the Sun did in 2010, which drew attention to this choice, but about as much as the Sun does at like
-flux. Over its lowest 1.5 Mm the line keeps the width of the foot, for there TRAC spreads the transition region in the tubes of stage 4:
-in a tube that narrows at once the region so spread radiates from less of a surface than the thin one would, and on cells of 250 km the
-corona came out 5% too dense where |B_r| is a quarter of |B| at the feet, 15% where it is a tenth; so it is within 3%. Above that the
-line takes the width of its own field, the logarithm of the one over the other falling off e-fold in 5 Mm. In the boxes of stage 5 the
-lines go down to the chromosphere as they are, and B at the foot is |B|. Where they come down at a slant, as in the channel of 5f, at
-3–22° to the surface, a line so gets 1.5–5.7 times less for a maxwell than by what comes through the surface; the corona of the channel
-as a whole gets 1.7·10⁵ erg/s a cm² of its base, a little over half of what the quiet Sun loses, and would get 3.6·10⁵. (The
-chromosphere under it is heated as well, each cell like the lowest one of the corona above, and radiates that away.)
+quarter to a third of it in the median. By |B| instead the light of the star, drawn against its flux and followed down to none on the
+map, came out at nothing by the law of 28–31 December 2026 (8·10⁴ within 20 Mm), −0.1·10²⁷ erg/s from the side toward us, where |B_r|
+gave 1.6 and the Sun has 1.3. Over its lowest 1.5 Mm the line keeps the width of the foot, for there TRAC spreads the transition region
+in the tubes of stage 4: in a tube that narrows at once the region so spread radiates from less of a surface than the thin one would,
+and on cells of 250 km the corona came out 5% too dense where |B_r| is a quarter of |B| at the feet, 15% where it is a tenth; so it is
+within 3%. Above that the line takes the width of its own field, the logarithm of the one over the other falling off e-fold in 5 Mm. In
+the boxes of stage 5 the lines go down to the chromosphere as they are, and B at the foot is |B|. (The chromosphere under them is heated
+as well, each cell like the lowest one of the corona above, and radiates that away.)
 
-So a quiet square centimeter gets 3·10⁵ erg/s, as much as it loses (Withbroe & Noyes 1977), and since most of that is left low, some
-1.3·10⁵ go above 17 Mm, where tomography finds (0.5–2)·10⁵ (Mac Cormack et al. 2017). What the law gives the whole star is under stage 2
-in the readme.
-
-That the flux falls with the length of the line, as B/L in the law that stage 2 had until then, was looked for and not found. Images of
-the whole Sun on two days say so (Schrijver et al. 2004: L^{−1.0±0.5}), but on long quiet lines the flux grows with the length or does
-not change (Mac Cormack et al. 2017, 2022), as it does by waves (Downs et al. 2016); and the L^{−0.99} of 18 loops of active regions
-holds for the bright strands in them alone, which fill a sixth of them in the median and the more the longer the loop, so that nothing
-is left of the fall over the whole loop (Ishigami et al. 2024). What is lost with it are the hottest cores of active regions: loops of
-30–50 Mm between feet of 100 G reach 2.1–2.4 MK here, 3–4 on the Sun. Two other forms were tried and dropped. The network's part spread
-by height, as the model MAS has its floor (Mikić et al. 2018), heats a line all along where it runs low: the lines of filament channels,
-500 Mm long and 30 Mm high, got more by it than up their feet, from a small-scale field with which they are not connected. λ a fifth of
-the length of the line left the short loops of strong field at 1.8 MK.
-
-How much hangs on λ was tried on 40 of the lines of stage 4, for a day on cells of 1000 km: with 10, 20 and 40 Mm 38, 33 and 23 of them
-condense, first after 2.5, 3.7 and 6 hours in the median, and those that hold cool gas at the end have 15, 11 and 6·10⁻⁵ g cm⁻² of it
-along the line. So with four times the length two lines in five stay without any, and the others have two fifths of the mass. On the
-star, too, it decides how many loops find rest, 22, 32 and 53% of the closed ones at a minimum, while their light changes by 2%.
+That the flux falls with the length of the line, as B/L in the law that stage 2 had until 28 December 2026, was looked for and not
+found. Images of the whole Sun on two days say so (Schrijver et al. 2004: L^{−1.0±0.5}), but on long quiet lines the flux grows with the
+length or does not change (Mac Cormack et al. 2017, 2022), as it does by waves (Downs et al. 2016); and the L^{−0.99} of 18 loops of
+active regions holds for the bright strands in them alone, which fill a sixth of them in the median and the more the longer the loop, so
+that nothing is left of the fall over the whole loop (Ishigami et al. 2024). The network's part spread by height, as the model MAS has
+its floor (Mikić et al. 2018), was tried and dropped: it heats a line all along where it runs low, from a small-scale field with which
+it is not connected.
 
 `steadyLine({ s, B, z, H })` is the state that a line stands in under such a heating, in some milliseconds: the temperature, the
 pressure and the flow along it from
@@ -418,7 +460,8 @@ its height, dp/ds = ρg_∥,
 
 A ∝ 1/B. The flow belongs to it: between feet of unequal field the plasma runs from one to the other, and what it carries decides
 whether there is such a state at all. Its inertia is left out. On the loops of the quiet star it goes at some hundredths of the speed of
-sound, on many of active regions at 0.2–0.7 of it beside the stronger foot, where the inertia would count (`mach` is returned). The
+sound, on one in twenty at 0.4, where the inertia would count, on those of active regions at a tenth of it in the median and a quarter
+at most (with the heat left within 20 Mm, until 31 December 2026, on many at 0.2–0.7 beside the stronger foot; `mach` is returned). The
 transition regions are taken by their integral from 0.3 MK down. At rest they radiate the F₀ that is conducted into them, by the
 pressure at the foot; with a flow that takes the enthalpy rF₀ up through their top it is F₀ f(r), for what comes up has to be heated on
 the way, and what comes down brings heat along: f = 1 + 0.57 r for little r, worked out once for all (`climb`). The unknowns of Newton's
@@ -433,39 +476,40 @@ sound, by halves.
 The way may end short of the heating of the line, and then `steady` is false. On long lines between like feet no state near the last one
 follows about halfway, and what there is beyond are balances with a strong flow one way or the other, between which rounding would
 choose; between unlike feet one of the two wins, and the flow swells. Whether such a balance lasts only the hydrodynamics can tell, and
-229 lines were followed by it, for hours to two days. Two things decide. One is the flow: of 48 loops of the star of 100–900 Mm, drawn
-by chance at a minimum and at a maximum, 32 have a balance under all of their heating; where its flow is less than some ten times as
-fast as with the heat spread evenly, 18 of 19 stand; where it is more, 12 of 13 never come to rest. A flow so swollen feeds on itself:
-the leg that it cools grows heavier and draws the more. The other is the temperature: ten of the 120 lines of stage 4 have a balance
-with a calm flow in which it sags by more than a fifth between two maxima; eight of them condense within 2–5 hours and the other two
-never come to rest, for the cooler gas there radiates the more. So the way ends at such states too, and `steady` tells of balances that
-last. (It ends as well where the flow would pass the speed of sound, 11 of 3472 lines of the star and of the boxes: such a balance may
-last, but the inertia left out decides what it is.) It is right for 47 of those 48 loops, for 118 of the 120 lines (a line lasts that
-never condenses and whose hottest temperature stays within 20%), for 8 of 11 measured loops and for 46 of 50 lines of stage 4 under
-other heatings, whose hottest temperatures it has right to 0.7% in the median, from 8% under to 1% over. Between two states on the way
-the temperature may change by a quarter at the most, and the less the shorter the step, for otherwise the solver leaps over the end of
-the way to states far off. Where the way ends short, the state at 0.98 of it stands in: near its end the state changes ever faster along
-it, and lines that are nearly alike would come out unlike. The work done against gravity by what climbs (Φ) counts: without it the lines
-with a flow came out 3–5% too hot. Against others: a loop of even section, heated from both feet with an e-folding length s, is hottest
-at its top as long as s is no less than 10–26 Mm at 1 MK and 10–37 Mm at 3 for loops of 60–300 Mm, which is 0.75–0.96 and 0.65–0.70 of
-the lengths of Winebarger, Warren & Mariska (2003). Why the two part toward the hotter loops is open, for their losses were not
-compared. They hold every loop with a cooler top for unstable; by thread.js those whose top is only a little cooler last.
+229 lines were followed by it, for hours to two days, under the law of 28–31 December 2026 (8·10⁴ within 20 Mm), whose heat is left low.
+Two things decide. One is the flow: of 48 loops of the star of 100–900 Mm, drawn by chance at a minimum and at a maximum, 32 have a
+balance under all of their heating; where its flow is less than some ten times as fast as with the heat spread evenly, 18 of 19 stand;
+where it is more, 12 of 13 never come to rest. A flow so swollen feeds on itself: the leg that it cools grows heavier and draws the
+more. The other is the temperature: ten of the 120 lines of stage 4 have a balance with a calm flow in which it sags by more than a
+fifth between two maxima; eight of them condense within 2–5 hours and the other two never come to rest, for the cooler gas there
+radiates the more. So the way ends at such states too, and `steady` tells of balances that last. (It ends as well where the flow would
+pass the speed of sound, 11 of 3472 lines of the star and of the boxes under that law: such a balance may last, but the inertia left out
+decides what it is.) It is right for 47 of those 48 loops, for 118 of the 120 lines (a line lasts that never condenses and whose hottest
+temperature stays within 20%), for 8 of 11 measured loops and for 46 of 50 lines of stage 4 under other heatings, whose hottest
+temperatures it has right to 0.7% in the median, from 8% under to 1% over. Between two states on the way the temperature may change by a
+quarter at the most, and the less the shorter the step, for otherwise the solver leaps over the end of the way to states far off. Where
+the way ends short, the state at 0.98 of it stands in: near its end the state changes ever faster along it, and lines that are nearly
+alike would come out unlike. The work done against gravity by what climbs (Φ) counts: without it the lines with a flow came out 3–5% too
+hot. Against others: a loop of even section, heated from both feet with an e-folding length s, is hottest at its top as long as s is no
+less than 10–26 Mm at 1 MK and 10–37 Mm at 3 for loops of 60–300 Mm, which is 0.75–0.96 and 0.65–0.70 of the lengths of Winebarger,
+Warren & Mariska (2003). Why the two part toward the hotter loops is open, for their losses were not compared. They hold every loop with
+a cooler top for unstable; by thread.js those whose top is only a little cooler last.
 
 `walker(m, { up, base })` follows the lines of the field in a box of the core from the middle of each cell to where they come down to
 the height `base` (`feet`: how long the way is, how strong the field there, and where), or gives a whole line (`line`), by the midpoint
 rule in steps of a cell, whichever of its sides the line crosses first. One that leaves the box by a side on its way down is taken to go
 straight on to a foot outside. In the arcade of Low (1977), whose lines are arcs of circles, the heating of the cells on lines with
-their feet in the box comes out as the law has it on those arcs within 0.1%, that of the others, some of whose ways are guessed, 10% too
-low in all (0.38–1.3 of it in 98 cells of 100). `atmosphere(m, u, law, { up, base, chromosphere, conduction })` makes the corona of a
-box with it: the heating of each cell, by its field and the ways to its feet, and its temperature and pressure, those of the state of
-its line at the share of the way at which it lies, one state for all the lines whose first feet come down in the same half of a cell and
-their last in the same cell. A line that goes up and out of the box is taken to go on beyond it for as long again and to come down in a
-field like that of the foot it has. The chromosphere has one pressure at a height, and the corona begins where that of the line is the
-higher one: under hot loops the transition region lies lower. The plasma starts from rest. The map of the heating stays as the starting
-field made it. In a flare or an eruption, over minutes, the heating hardly matters any more; a run over hours in which the field changes
-much would need it anew.
+their feet in the box comes out as the law has it on those arcs within 0.1%, that of the others, some of whose ways are guessed, 12% too
+high in all (0.98–1.46 of it in 98 cells of 100; with 20 Mm, until 31 December 2026, 10% too low and 0.38–1.3). `atmosphere(m, u, law, {
+up, base, chromosphere, conduction })` makes the corona of a box with it: the heating of each cell, by its field and the ways to its
+feet, and its temperature and pressure, those of the state of its line at the share of the way at which it lies, one state for all the
+lines whose first feet come down in the same half of a cell and their last in the same cell. A line that goes up and out of the box is
+taken to go on beyond it for as long again and to come down in a field like that of the foot it has. The chromosphere has one pressure
+at a height, and the corona begins where that of the line is the higher one: under hot loops the transition region lies lower. The
+plasma starts from rest. The map of the heating stays as the starting field made it. In a flare or an eruption, over minutes, the
+heating hardly matters any more; a run over hours in which the field changes much would need it anew.
 
-## The plasma along field lines (`thread.js`, `threads.js`, `prominence-run.js`, `prominence-worker.js`)
+## The plasma along field lines (`thread.js`, `threads.js`, `supply.js`, `prominence-run.js`, `prominence-worker.js`)
 
 `thread(geometry, settings)` holds one tube: `geometry` = { ds (cm), area (the n + 1 faces), gravity (n cells, cm s⁻², along +s),
 heating (n cells, erg cm⁻³ s⁻¹, may change between steps) }, `settings` = { chromosphere (the floor T, K), courant, trac,
@@ -478,8 +522,9 @@ A cell across which the flow loses more than the cell's own speed of sound gets 
 the slope, the faces of a single dense cell between two converging flows moved inward at half the flows' speed; where the flows
 were faster than sound HLLC took them alone, the cell's pressure never entered a flux, and the cell swallowed both flows for as
 long as they lasted. Without it, two streams of cold gas meeting in one cell form the slab of two isothermal shocks (`checks.js`).
-TRAC's cutoff is found before each step. The ends are closed walls under the chromospheres. `hydrostatic(geometry, T, p0, at)`
-gives the densities of that discrete balance.
+TRAC's cutoff is found before each step, from all the cells of the line: at the edges of a thread it is needed as much as at the feet
+(below). The ends are closed walls under the chromospheres. `hydrostatic(geometry, T, p0, at)` gives the densities of that discrete
+balance.
 
 `threads.js` reads a magnetofriction run (`readFriction`: the grid, A from state.bin, B), finds its dips and filaments
 (filaments.js), and picks the lines: for the largest filaments first, dip cells at random, the line through each followed both
@@ -488,6 +533,38 @@ ways by RK4 down to the photosphere (`through`), kept when closed and of a lengt
 line's steady state under it. `prominence-run.js` hands the tubes one at a time to a pool of workers (`prominence-worker.js`), which run
 each from that state in hydrostatic balance (with the heating of Luna et al. from 1 MK), sample it every `every` minutes and return the
 samples, the pictures and the final state.
+
+By the law next to nothing condenses on these lines, so their cool gas has to be brought (`supply.js`). `lowest(tube)` finds the deepest
+dip of a line, or its top where it has none, and the foot from which the way there is the lower one. `lift` puts a column of gas at the
+temperature of the chromosphere into it, at the pressure that is there. `streams` draws jets from a file of measured ones, as often as
+they were seen and at random times, and `pour` brings their mass, their momentum and their heat into the lowest megameter over the foot.
+`thread` marks the gas that has not been over 0.5 MK since the start (`cold`, carried along with the mass; gas thrown up at 100–200 km/s
+passes 0.1–0.5 MK in its shocks and is cold again within seconds), by which the reports tell what of a thread came up cold and what
+condensed.
+
+What becomes of a thread follows from the steady states of the two sides of its line (`exchange`). Each is a line between a foot and the
+thread, whose edge is a transition region as that of a foot is, and the flow that `steadyLine` finds between them ends in the thread or
+comes out of it. What one side presses more than the other pushes the thread up the slope, until its own weight along the line holds it
+or it goes over the rim of its dip. Of the 50 lines of stage 4 that dip by 1 Mm or more 43 hold a thread of 3·10⁻⁵ g cm⁻² so, half of
+them within 4 Mm of the bottom. What holds it there is its weight, so that only 34 hold one of 10⁻⁵ and 48 one of 10⁻⁴, and a thread
+that wastes is pushed out in the end. Where it rests, one of 3·10⁻⁵ gains or loses by the day less than it weighs, −0.2·10⁻⁵ g cm⁻² in
+the median, from −2 to +2 on nine lines of ten: the flow goes from the end beside which more heat is left to the other, and the thread
+loses where a volume 5 Mm over the feet gets less than some 2.2 times the heat of one beside it. The hydrodynamics on cells of 500 km
+has it so within 11% (`npm run checks`): 2.27·10⁻⁵ a day for 2.54 between feet of 25 G, −2.39 for −2.60 between feet of 3 G, 1.01 for
+1.08 between feet of 100 and 5 G, where the thread comes to rest 4.3 Mm off the bottom in both.
+
+That edge is hard to resolve: at 0.1 dyn cm⁻² it is some 50 km thick at 10⁵ K and 10 km at 4·10⁴. Under a heating that wastes them,
+B^1.56 in a volume, a thread of 3·10⁻⁵ g cm⁻² loses 3.1 and 1.8·10⁻⁵ a day by the solver on two lines of 410 Mm, and by the
+hydrodynamics on cells of 40 km at its edges 2.9 and 1.4 (from the sixth hour to the eighth). With TRAC on all of the line it loses
+2.7–3.0 and 1.5–1.6 on cells of 1000 and of 500 km. With TRAC kept to within 20 Mm of the feet, so that the gas that condenses can cool
+freely, it loses 0.4–0.6 on the one and gains 0.9 or keeps what it has on the other: the losses of an edge that is spread over whole
+cells are too large, and so the thread gathers gas that it should not. Where much heat is left at the feet and threads grow, by 14 and
+25·10⁻⁵ a day for the solver, both ways have it within a tenth. So TRAC acts everywhere, at the price that the inside of a falling blob
+shorter than some 5 Mm mostly stays at 22–31 kK where the floor is 20 (three in four of the longer ones reach it), and that some 3·10⁻⁶
+g cm⁻² of a thread, 8·10⁻⁶ at most, lie in its two spread edges, which weigh next to nothing on the Sun: the worker counts them with the
+thread, and one of less than some 0.5·10⁻⁵ g cm⁻² cannot be followed on cells of 500 km. On cells of 1000 km even a heavier one is lost
+from sight in a dip of over 14 G, for its spread edges leave no cell of it under 35 000 K while 2·10⁻⁵ g cm⁻² still lie there; on cells
+of 500 km they do.
 
 ## The MHD core (`mhd.js`, `eos.js`)
 
@@ -787,7 +864,7 @@ And a top at 100 Mm is too near for the flare, whatever its kind. The jet from t
 leaves behind draws more in from the sides, and the news comes down at the Alfvén speed: from 75 s on, when the X point stands
 22–36 Mm below the top, the flux reconnected 20–30% faster on 256² to 1024² than under a top at 200 or 300 Mm. So above its equal
 cells the box goes on in cells that widen upward (`reach`, `growth`): 300 Mm in all take 18–47% more rows on 2048² to 512², and
-keep the top out of the first 150 s (in the thinner corona of the law of heating, by estimate, out of the first 140). What a run
+keep the top out of the first 150 s (in the thinner corona of the law of heating, by estimate, out of the first 120). What a run
 measures it measures below 100 Mm, as before, but for the X points and the flux.
 
 Added for the flares (stage 5e): a boundary may differ at the two ends of an axis (`[low, high]`); besides `hydrostatic` two more
@@ -878,7 +955,7 @@ Added for the eruption in 3D (stage 5g), in both cores:
   would spread the temperature over two cells, or, where it is spread over more than four already, the same without the flow;
   losses and heating are scaled by κ/κ′. It is kept as the cutoff temperature whose κ is κ′, so that the rest of TRAC is the
   same. Half a loop of 50 Mm, heated to 7 MK for a minute, then evaporates to within 10% of what TRAC along the line gives on
-  cells of up to 400 km; on 800 km cells it overshoots about twofold. Without TRAC the density climbs towards the same value as
+  cells of up to 800 km (by lines it overshot there, up to nearly twofold). Without TRAC the density climbs towards the same value as
   the cells shrink, 0.75, 0.84 and 0.88 · 10⁹ cm⁻³ on 100, 25 and 10 km against 0.93–0.96.
 - `conduction.reach`, a length over which the temperature is taken to fall off at the longest where the heat flux saturates. In
   the cavity of an eruption, at 30 MK and 10⁷ cm⁻³, the electrons fly thousands of megameters between collisions; Spitzer's
@@ -950,28 +1027,29 @@ Across the field the wall is closed and tied, as `linetied` is. Along the field 
 that is colder brings its own), its motion and its pressure, all of it times μ, the share of the normal in the direction of the field. A
 foot needs conduction, losses and an ideal gas, takes the place of TRAC, and costs 1–2% of a step.
 
-Arches that have a steady state (steady.js), heated as in fields of 3 to 300 G by the one law or with 5·10⁴ erg/s a maxwell and 139 Mm
-in place of its 8·10⁴ and 20, begun with a third of their density: how far the density and the temperature at the top are off after 8–24
-hours.
+Arches that have a steady state (steady.js), heated as in fields of 3 to 300 G with 8·10⁴ erg/s a maxwell within 20 Mm, the law until 31
+December 2026, or with 5·10⁴ within 139, begun with a third of their density: how far the density and the temperature at the top are off
+after 8–24 hours.
 
 | Cells at the feet | 30–1000 Mm, well inside the range of steady states | 220 Mm at 3 G, near its edge | 240 Mm at 3 G |
 |---|---|---|---|
 | 2 Mm | density −1 to +1%, temperature up to 1% | +1%, −1% | +2%, −3% (on 4 Mm +6%, −8%) |
-| 8.5 Mm | −3 to +2%, up to 3% | +4%, −5% | condenses after 32 h, though it should not |
-| 17 Mm (from 60 Mm on) | −1 to +4%, up to 2% | +8%, −10% | the same, after 17 h |
+| 8.5 Mm | −3 to +2% (by the 5·10⁴ +4% on 30 Mm in 3 G), up to 3% | +4%, −5% | condenses after 32 h, though it should not |
+| 17 Mm (from 60 Mm on) | −1 to +4% (by the 5·10⁴ +5 to +6% on 60–100 Mm in 3 G), up to 2% | +8%, −10% | the same, after 17 h |
 
 What else was tried, in 1D if nothing else is said:
 
 - Other starts. Loops of 200–500 Mm in 3 G come to the same state from three times the density, and at 30° to the wall. Short loops in
   strong fields, begun so dense and heated near their feet, may hold cold gas for up to a day on cells of 8.5–17 Mm; thread.js is rid of
   it within an hour or two.
-- Feet heated unlike, one with 1.5 times the heat: density and temperature are off as above, the flux of mass across the loop is 3% too
-  large on 300 Mm in 3 G, a tenth on 100 Mm in 30 G, a third on 60 Mm in 100 G.
-- Lines that have no steady state. Three of stage 4 condense after 2.3, 2.7 and 3.3 hours, on fine cells with a chromosphere after 2.3,
-  2.8 and 3.5. In the dip of one lie 2.5·10⁻⁵ g cm⁻² of cool gas after five hours on cells of 2 Mm, 2.8 with 8.5 Mm at the feet and 3.3
-  with 17, and 2.4 with a chromosphere on cells of 50 km at the feet. Later such loops go round as they should on cells of up to 8.5 Mm,
-  their mean density within 5% of that by thread.js; of two of 220 Mm on 17 Mm one held 1.45 times the gas, and cool gas for half of the
-  time in place of a fifth.
+- Feet heated unlike, one with 1.5 times the heat: density and temperature are off as above, the flux of mass across the loop is 2% too
+  large on 300 Mm in 3 G, 8% on 100 Mm in 30 G and a tenth on 60 Mm in 100 G with cells of 8.5 Mm at the feet, 3, 17 and 35% with cells
+  of 17.
+- Lines that have no steady state. Three of stage 4, under the law as it was until 31 December 2026 (8·10⁴ erg/s a maxwell within 20
+  Mm), condense after 2.3, 2.7 and 3.3 hours, on fine cells with a chromosphere after 2.3, 2.8 and 3.5. In the dip of one lie 2.5·10⁻⁵ g
+  cm⁻² of cool gas after five hours on cells of 2 Mm, 2.8 with 8.5 Mm at the feet and 3.3 with 17, and 2.4 with a chromosphere on cells
+  of 50 km at the feet. Later such loops go round as they should on cells of up to 8.5 Mm, their mean density within 5% of that by
+  thread.js; of two of 220 Mm on 17 Mm one held 1.45 times the gas, and cool gas for half of the time in place of a fifth.
 - Cooling. A loop of 100 Mm without any heat keeps 0.38, 0.18 and 0.06 of its density after 1, 1.5 and 2 hours, by thread.js 0.37, 0.15
   and 0.06; heated again it is back at 0.99 two hours later, as there. Loops of 2.2, 3.9, 4.3 and 6.5 MK whose heating falls to a
   twentieth are after half an hour within 8% of thread.js on cells of 4 Mm, on 8.5 Mm 3% too thin and 9, 11 and 23% too dense, the
@@ -986,9 +1064,10 @@ What else was tried, in 1D if nothing else is said:
 - Pulses of up to 1200 km/s that run down a field of 20 G and bounce off the foot, loops set moving up at three times their sound, and
   arcades thrown up at 2000 km/s pass.
 - An arcade in a plane, 200 Mm from foot to foot, its field split off, on cells of 10 × 8.3 Mm, heated with 5·10⁴ erg/s a maxwell within
-  139 Mm, for by the one law most of its lines have no steady state. In 10 G, begun with a third of the density, the lines with tops
-  over 12 Mm come within twelve hours to 0.96–1.12 of the density and 0.99–1.03 of the temperature of their steady states; in 100 G,
-  begun in them, they keep 0.96–1.15 and 0.97–1.04; in 10 G on cells half as wide 0.97–1.02 and 0.99–1.01.
+  139 Mm, for by the law until 31 December 2026, 8·10⁴ within 20, most of its lines had no steady state. In 10 G, begun with a third of
+  the density, the lines with tops over 12 Mm come within twelve hours to 0.96–1.12 of the density and 0.99–1.03 of the temperature of
+  their steady states; in 100 G, begun in them, they keep 0.96–1.15 and 0.97–1.04; in 10 G on cells half as wide 0.97–1.02 and
+  0.99–1.01.
 - The two cores, in 1D, 2D and 3D along every axis, with the field in the state and split off, agree to 10⁻⁷–10⁻⁴ in short runs and to
   2·10⁻³ after a minute's burst with a saturated flux, if both take as many stages of conduction. In a field that holds thousands of
   times the heat of the gas, a cell on the foot that has gone colder than T₁ can differ by tens of percent, for its temperature jumps

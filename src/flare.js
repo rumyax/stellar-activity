@@ -14,7 +14,7 @@ import { units } from './units.js';
 // on by itself, by a resistivity that sets in where the sheet has thinned to a few cells (resistivity.js); with the constants of Ruan
 // et al. it was the grid that reconnected. Gravity, Spitzer conduction along the field (with TRAC, saturated if asked), optically thin
 // losses and a steady heating that holds the corona. Either this is the one law of the chain (heating.js) for a line that goes up
-// through the top of the box and comes down as far beyond it, and the corona the steady state of such a line or, as it has none that
+// through the top of the box and comes down as far beyond it, and the corona the steady state of such a line or, where it has none that
 // lasts, the nearest to it (steady.js). Or, as Ruan et al. have it (config.json `published`), the temperature grows with height as a
 // constant conductive flux F_c down to the transition region makes it, T = (3.5 F_c (y − y_tr)/κ₀ + T_tr^{7/2})^{2/7}, and each row
 // whose starting temperature is at least `heating.from` is heated by its losses less what conduction brings into it, never below zero;

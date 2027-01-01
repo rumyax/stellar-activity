@@ -8,7 +8,8 @@ import { Mm } from './constants.js';
 //
 // B₀ standing for the network, the small-scale field that the smooth maps of this model do not hold. It is left behind along the
 // line, evenly for each Mx but for the e-folding length λ from its foot, as waves that die out would leave it (Sokolov et al. 2013),
-// so that a volume gets the more the stronger the field is there:
+// so that a volume gets the more the stronger the field is there: low down where the field falls steeply, as over active regions,
+// nearly evenly where it hardly falls and the line is not much longer than λ:
 //
 //   H(s) = B(s) Σ over the feet of F/B_foot · e^{−x/λ} / λ(1 − e^{−L/λ}), x the way from that foot, L the length of the line.
 //

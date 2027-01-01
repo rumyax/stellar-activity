@@ -9,7 +9,7 @@
             "frame": 25.38
         }
     },
-    "heating": { "perFlux": 8e4, "network": 3, "within": 20, "open": 490 },
+    "heating": { "perFlux": 5e4, "network": 3, "within": 126, "open": 490 },
     "spin": {
         "size": 512,
         "radius": 0.45,
@@ -92,6 +92,9 @@
         "points": 160,
         "courant": 0.4,
         "cool": 35000,
+        "supply": "lifted",
+        "lifted": { "column": 3e-5 },
+        "thrown": { "from": "data/filaments/sun2023.json" },
         "workers": 4,
         "seed": 4
     },
@@ -120,17 +123,21 @@
         "cells": [256, 160],
         "width": 100,
         "height": 50,
-        "field": { "strength": 4, "shear": 0.95, "concentration": 0.008 },
+        "field": { "strength": 15, "sag": 0.34, "guide": 9 },
         "chromosphere": { "temperature": 10000, "top": 2.7 },
+        "supply": "lifted",
+        "lifted": { "column": 3e-5 },
+        "thrown": { "from": "data/filaments/sun2023.json" },
         "helium": 0.1,
         "conduction": { "coefficient": 1e-6, "saturation": false, "stages": 64, "trac": true },
         "gravity": 27400,
         "alfven": 4000,
         "relax": 0,
-        "prominence": { "density": 1e10, "above": 8, "floor": 4 },
+        "prominence": { "density": 1e10, "above": 4.5, "floor": 3.5, "within": 25 },
         "until": 43200,
         "every": 300,
-        "save": 12
+        "save": 12,
+        "seed": 1
     },
     "tracLine": { "apex": 20, "cells": [39, 20, 10, 5], "trac": [true, false], "workers": 1, "every": 60 },
     "rope": {
@@ -179,7 +186,8 @@
         "prominence": {
             "heating": { "background": 1.5e-5, "foot": 0.01, "share": 0.75, "scale": 10 },
             "pressure": 0.05,
-            "ramp": 1000
+            "ramp": 1000,
+            "supply": null
         },
         "flare": {
             "corona": { "flux": 1.2e6, "base": 4.47e5, "density": 3.3e9, "at": 10 },
@@ -199,6 +207,7 @@
             },
             "alfven": null,
             "relax": 3600,
+            "supply": null,
             "prominence": { "density": 4.2e10, "above": 8, "floor": 4 },
             "until": 9000,
             "every": 60,

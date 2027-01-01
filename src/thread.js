@@ -12,10 +12,14 @@ import { k, mp } from './constants.js';
 // implicitly (a tridiagonal system, κ from the start of the step) and radiation with heating implicitly cell by cell. TRAC
 // (Johnston & Bradshaw 2019; Johnston et al. 2020): below the cutoff T_c, the hottest temperature at which the grid fails to put
 // two cells across the temperature scale T/|dT/ds| (at most a fifth of the hottest), κ stays κ(T_c) and losses and heating are
-// scaled by (T/T_c)^{5/2}, which spreads an unresolved transition region over the grid without changing the energy it passes on.
-// Units cgs.
+// scaled by (T/T_c)^{5/2}, which spreads an unresolved transition region over the grid without changing the energy it passes on. It has
+// to act on the edges of a thread as well: kept to the feet, it let a thread gain, or lose at most a third (cells of 1 Mm) to three fifths
+// (0.5 Mm) of what it loses to the corona by the solver of steady states (supply.js, `exchange`) and on cells of 40 km; everywhere, as much.
+// `cold` marks the gas that has not been over half a million degrees since the start, the chromosphere's own: carried along with the mass,
+// it tells what of a thread was thrown up from below and what condensed out of the corona (gas thrown at 100–200 km/s passes 0.1–0.5 MK
+// in its shocks and is cold again within seconds). Units cgs.
 
-const gamma = 5 / 3;
+const gamma = 5 / 3, hot = 5e5;
 
 // optically thin losses Λ(T) (erg cm³ s⁻¹, of n_e n_H): the piecewise power law of Klimchuk, Patsourakos & Cargill (2008)
 export const tops = [10 ** 4.97, 10 ** 5.67, 10 ** 6.18, 10 ** 6.55, 10 ** 6.90, 10 ** 7.63, Infinity];
@@ -33,10 +37,10 @@ export const thread = ({ ds, area, gravity, heating, share = null }, { chromosph
     const n = gravity.length, mass = (1 + 4 * helium) * mp, cv = 1.5 * (2 + 3 * helium) * k, electrons = 1 + 2 * helium; // per hydrogen nucleus
     const volume = Float64Array.from({ length: n }, (_, i) => ds * (area[i] + area[i + 1]) / 2);
     const rho = new Float64Array(n), mom = new Float64Array(n), energy = new Float64Array(n), T = new Float64Array(n);
-    const r0 = new Float64Array(n), m0 = new Float64Array(n), e0 = new Float64Array(n);
+    const r0 = new Float64Array(n), m0 = new Float64Array(n), e0 = new Float64Array(n), cold = new Float64Array(n), c0 = new Float64Array(n); // (cold: the marked share of each cell's mass)
     const pr = new Float64Array(n), u = new Float64Array(n);
     const fL = [new Float64Array(n), new Float64Array(n), new Float64Array(n)], fR = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
-    const flux = [new Float64Array(n + 1), new Float64Array(n + 1), new Float64Array(n + 1)];
+    const flux = [new Float64Array(n + 1), new Float64Array(n + 1), new Float64Array(n + 1)], carried = new Float64Array(n + 1);
     const lower = new Float64Array(n), diagonal = new Float64Array(n), upper = new Float64Array(n), right = new Float64Array(n), c = new Float64Array(n);
     let Tc = floor, time = 0;
 
@@ -150,12 +154,13 @@ export const thread = ({ ds, area, gravity, heating, share = null }, { chromosph
         for (let i = 0; i < n; i++) fastest = Math.max(fastest, Math.abs(u[i]) + Math.sqrt(gamma * pr[i] / rho[i]));
         const dt = Math.min(dtMax, courant * ds / fastest);
         Tc = cutoff();
-        r0.set(rho); m0.set(mom); e0.set(energy);
+        r0.set(rho); m0.set(mom); e0.set(energy); c0.set(cold);
         stage(dt);
         stage(dt, true);
         primitives();
         if (conduction) conduct(dt);
         if (radiation) radiate(dt);
+        for (let i = 0; i < n; i++) if (T[i] > hot) cold[i] = 0;
         time += dt;
         return dt;
     };
@@ -168,13 +173,15 @@ export const thread = ({ ds, area, gravity, heating, share = null }, { chromosph
         flux[0][0] = 0; flux[1][0] = fL[2][0]; flux[2][0] = 0;
         flux[0][n] = 0; flux[1][n] = fR[2][n - 1]; flux[2][n] = 0;
         for (let i = 1; i < n; i++) hllc(i, fR[0][i - 1], fR[1][i - 1], fR[2][i - 1], fL[0][i], fL[1][i], fL[2][i]);
+        for (let i = 0; i <= n; i++) carried[i] = flux[0][i] * (flux[0][i] > 0 ? cold[Math.max(i - 1, 0)] : cold[Math.min(i, n - 1)]);
         for (let i = 0; i < n; i++) {
             const a0 = area[i], a1 = area[i + 1], v = volume[i];
-            const r = rho[i] - dt * (flux[0][i + 1] * a1 - flux[0][i] * a0) / v;
+            const r = rho[i] - dt * (flux[0][i + 1] * a1 - flux[0][i] * a0) / v, marked = rho[i] * cold[i] - dt * (carried[i + 1] * a1 - carried[i] * a0) / v;
             const m = mom[i] + dt * ((-(flux[1][i + 1] * a1 - flux[1][i] * a0) + pr[i] * (a1 - a0)) / v + rho[i] * gravity[i]);
             const e = energy[i] + dt * (-(flux[2][i + 1] * a1 - flux[2][i] * a0) / v + mom[i] * gravity[i]);
             if (second) { rho[i] = (r0[i] + r) / 2; mom[i] = (m0[i] + m) / 2; energy[i] = (e0[i] + e) / 2; } else { rho[i] = r; mom[i] = m; energy[i] = e; }
             if (!(rho[i] > 0)) rho[i] = 1e-6 * r0[i];
+            cold[i] = Math.min(1, Math.max(0, second ? (r0[i] * c0[i] + marked) / 2 / rho[i] : marked / rho[i]));
         }
     };
 
@@ -185,12 +192,13 @@ export const thread = ({ ds, area, gravity, heating, share = null }, { chromosph
             const v = velocity ? velocity[i] : 0;
             mom[i] = rho[i] * v;
             energy[i] = cv * density[i] * temperature[i] + 0.5 * rho[i] * v * v;
+            cold[i] = temperature[i] > hot ? 0 : 1;
         }
         primitives();
     };
 
     return {
-        n, rho, mom, energy, T, pressure: pr, velocity: u, volume,
+        n, rho, mom, energy, T, cold, pressure: pr, velocity: u, volume,
         step, set, primitives,
         get time() { return time; }, set time(t) { time = t; },
         get cutoff() { return Tc; },
@@ -202,6 +210,7 @@ export const thread = ({ ds, area, gravity, heating, share = null }, { chromosph
 // densities (of hydrogen, cm⁻³)
 export const hydrostatic = ({ ds, gravity }, temperature, p0, at, helium = 0) => {
     const n = gravity.length, p = new Float64Array(n), q = i => (1 + 4 * helium) * mp * gravity[i] * ds / (2 * (2 + 3 * helium) * k * temperature[i]); // ρg ds/2 over p
+    for (let i = 0; i < n; i++) if (Math.abs(q(i)) >= 1) throw new Error(`cells of ${(ds / 1e5).toFixed(0)} km are taller than two scale heights of the gas at ${temperature[i].toPrecision(3)} K: there is no hydrostatic balance on them`);
     p[at] = p0;
     for (let i = at; i < n - 1; i++) p[i + 1] = p[i] * (1 + q(i)) / (1 - q(i + 1));
     for (let i = at; i > 0; i--) p[i - 1] = p[i] * (1 - q(i)) / (1 + q(i - 1));

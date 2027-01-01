@@ -30,12 +30,12 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
     // the heat of a low-β plasma
     const center = (q, c) => m.active[q] ? 0.5 * (m.B[q][c] + m.B[q][Math.min(c + m.s[q], m.size - 1)]) : m.B[q][c];
     const rest = c => 0.5 * (m.mom[0][c] ** 2 + m.mom[1][c] ** 2 + m.mom[2][c] ** 2) / m.rho[c] + 0.5 * (center(0, c) ** 2 + center(1, c) ** 2 + center(2, c) ** 2);
-    const state = [m.rho, ...m.mom, m.en.map((e, c) => m.rho[c] > 0 ? e - rest(c) : 0), ...m.B].map(a => Float32Array.from(a));
+    const state = () => [m.rho, ...m.mom, m.en.map((e, c) => m.rho[c] > 0 ? e - rest(c) : 0), ...m.B].map(a => Float32Array.from(a));
     // (with maps the heating goes as one, whatever it is given by: a rate, one with a scale, a profile)
     const along = c => { const d = heating.axis ?? 1, i = d === 0 ? c % m.s[1] : d === 1 ? Math.floor(c / m.s[1]) % (m.N[1] + 1) : Math.floor(c / m.s[2]); return heating.profile ? heating.profile[i - m.g[d]] ?? 0 : (heating.rate ?? 0) * (heating.scale > 0 ? Math.exp(-m.middle[d][i] / heating.scale) : 1); };
     const extra = maps ? [Float32Array.from(heating.map ?? Float64Array.from({ length: m.size }, (_, c) => along(c)), v => v / u.rate), Float32Array.from(heating.added?.map ?? new Float64Array(m.size), v => v / u.rate),
         Float32Array.from(r.losses ?? new Float64Array(m.size).fill(1))] : [];
-    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state, ...extra]).catch(async error => { await page.close(); throw error; });
+    const { header } = await page.call({ task: 'init', config, eos: m.eos.wgsl }, [...state(), ...extra]).catch(async error => { await page.close(); throw error; });
     let time = start;
     return {
         adapter: header.adapter,
@@ -61,6 +61,8 @@ export const mhdDevice = async (m, { start = m.time } = {}) => {
             m.primitives();
             return broken;
         },
+        // the arrays of the core, changed since the last `pull`, to the GPU, which goes on from them at the time it has come to
+        push: async () => { m.fill(); await page.call({ task: 'load' }, state()); },
         // the state of the GPU in the cells of a list alone: for each [ρ, ρv, e (internal), B on its low faces or at its center] and,
         // with resistivity, [E = ηJ on the edges along x, y and z at its low corner, η], as the last step had them, and in a plane
         // [∫E_z dt on the edge along z since the start]

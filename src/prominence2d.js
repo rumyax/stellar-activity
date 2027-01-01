@@ -4,14 +4,16 @@ import { ideal } from './eos.js';
 import { mhd } from './mhd.js';
 import { units } from './units.js';
 
-// A prominence formed in 2.5D by evaporation and condensation (stage 5f): a sheared arcade over a photospheric neutral line, the
-// nonlinear force-free field of Low (1977),
+// A prominence in 2.5D (stage 5f): cool gas over a photospheric neutral line, in a field rooted in an isothermal chromosphere, with TRAC
+// along the field lines. The channel of the chain: a potential quadrupole and an even field along the neutral line,
+//   A_z = (B₀/k)(cos kx e^{−ky} − b cos 3kx e^{−3ky}), k = π over the width, B_z = `guide`,
+// whose lines sag over the neutral line up to the height ln(9b)/2k, every line heated by the one law of the chain (heating.js) and at the
+// start in its steady state under it (atmosphere.js). Nothing condenses there by itself; the cool gas is brought (supply.js), lifted
+// with the field, in the dips from the start, or thrown up one foot of the dipped lines in the streams that were measured at a filament.
+// Or the evaporation and condensation of Xia, Chen & Keppens (2012) (config.json `published`): the nonlinear force-free arcade of Low (1977),
 //   B_x = 2B₀(ky + c)/f, B_y = −2B₀kx/f, B_z = 2B₀a/f, f = a² + k²x² + (ky + c)², a = 2μ/(1 + μ²), c = (1 − μ²)/(1 + μ²),
 // whose field lines in the plane are arcs of circles about a point c/k under the photosphere (A_z = (B₀/k) ln f), its shear μ
-// largest over the neutral line and falling off with height, rooted in an isothermal chromosphere, with TRAC along the field lines.
-// Either every line is heated by the one law of the chain (heating.js) and starts from its steady state under it or, where it has none
-// that lasts, from the nearest to it (atmosphere.js): in an arcade as wide as a filament channel the long lines have none, and their
-// tops condense by themselves. Or as Xia, Chen & Keppens (2012) set theirs up (config.json `published`): under a corona whose
+// largest over the neutral line and falling off with height, under a corona whose
 // temperature a constant conductive flux shapes, T = (3.5 F_c (y − y_tr)/κ₀ + T_ch^{7/2})^{2/7}, in hydrostatic balance, heated by c₀B²
 // (a coronal heating ∝ B², after Mandrini, Démoulin & Klimchuk 2000) and, over the neutral line below 6 Mm, where the horizontal field
 // cuts the transition region off from the corona's heat, by a share w = ½ cos(πB_y/2B₀) (1 − tanh((y − y_h)/y_d)) of its own losses
@@ -26,8 +28,68 @@ import { units } from './units.js';
 
 const Mm = 1e8;
 
-// cfg (config.json `prominence2d`): { cells: [nx, ny], width, height (Mm), field: { strength B₀ (G), shear μ, concentration k
-// (Mm⁻¹) }, chromosphere: { temperature (K), top (Mm) }, helium (nuclei per hydrogen nucleus), conduction: { coefficient, saturation,
+// the two fields: B (G) at (X, Y) (Mm) and the flux function A_z (G Mm)
+const arcade = ({ strength: B0, shear: mu, concentration: k }) => {
+    const a = 2 * mu / (1 + mu * mu), c = (1 - mu * mu) / (1 + mu * mu), fOf = (X, Y) => a * a + (k * X) ** 2 + (k * Y + c) ** 2;
+    return { field: (X, Y) => { const f = fOf(X, Y); return [2 * B0 * (k * Y + c) / f, -2 * B0 * k * X / f, 2 * B0 * a / f]; }, flux: (X, Y) => B0 / k * Math.log(fOf(X, Y)) };
+};
+const channel = ({ strength: B0, sag: b, guide }, width) => {
+    const k = Math.PI / width, waves = Y => [Math.exp(-k * Y), 3 * b * Math.exp(-3 * k * Y)];
+    return { field: (X, Y) => { const [one, three] = waves(Y); return [B0 * (three * Math.cos(3 * k * X) - one * Math.cos(k * X)), B0 * (one * Math.sin(k * X) - three * Math.sin(3 * k * X)), guide]; },
+        flux: (X, Y) => { const [one, three] = waves(Y); return B0 / k * (one * Math.cos(k * X) - three / 3 * Math.cos(3 * k * X)); } };
+};
+// of the channel: the height (Mm) under which its lines sag over the neutral line
+const dipped = ({ sag }, width) => Math.log(9 * sag) * width / (2 * Math.PI);
+// whether they do so from 1 Mm over the chromosphere on, so that cool gas has dips to lie in
+export const sags = ({ field: { sag, guide }, width, chromosphere: { top } }) => guide !== undefined && dipped({ sag }, width) > top + 1 && Math.log(3 * sag) * width / (2 * Math.PI) < top + 1;
+// and where the lines that sag come down to the height `top` on the left, from the lowest of them over `top` + 1 Mm to the highest: the
+// middle of that strip (Mm from the neutral line)
+export const foot = ({ field: settings, width, chromosphere: { top } }) => {
+    const { flux } = channel(settings, width), highest = dipped(settings, width), down = Y => { const A = flux(0, Y); let near = 0, far = 0.5 * width; for (let q = 0; q < 60; q++) { const X = (near + far) / 2; if (flux(X, top) > A) near = X; else far = X; } return near; };
+    return -(down(top + 1) + down(highest)) / 2;
+};
+
+// what the streams of supply.js bring between two times (s) into the lowest megameter over the chromosphere, about the place x (Mm from the
+// neutral line): gas of the temperature `T` that goes up the field at their speed. Returns its mass, g per cm along the neutral line
+export const pour = (m, u, { density, events }, from, to, { x, top, T }) => {
+    const [nx, ny] = m.n, [hx, hy] = m.h, Mu = Mm / u.length, above = [...Array(ny).keys()].filter(j => (j + 0.5) * hy >= top * Mu), rows = above.filter((j, q) => !q || (j + 0.5) * hy < (top + 1) * Mu);
+    let brought = 0;
+    for (const { time, lasts, speed, wide } of events) {
+        const on = Math.min(to, time + lasts) - Math.max(from, time), v = speed / u.velocity, middle = x * Mu + nx / 2 * hx, half = wide / u.length / 2;
+        if (!(on > 0)) continue;
+        for (let i = 0; i < nx; i++) {
+            const share = Math.max(0, Math.min((i + 1) * hx, middle + half) - Math.max(i * hx, middle - half)) / hx;
+            if (!share) continue;
+            for (const j of rows) {
+                const c = m.at(m.g[0] + i, m.g[1] + j, 0), b = [0, 1, 2].map(d => m.cb[d][c]), size = Math.hypot(...b), up = Math.sign(b[1]), more = share * density / u.density * v * Math.abs(b[1]) / size * (on / u.time) / (rows.length * hy); // (through a level surface)
+                m.rho[c] += more;
+                for (let d = 0; d < 3; d++) m.mom[d][c] += more * v * up * b[d] / size;
+                m.en[c] += more * (0.5 * v * v + 1.5 * T / u.temperature);
+                brought += more * hx * hy * u.density * u.length ** 2;
+            }
+        }
+    }
+    return brought;
+};
+
+// puts a column of cool gas (g cm⁻², along the lines) into the dips over the neutral line, from 1 Mm over the chromosphere to the highest of
+// them: at the pressure that is there, as wide on either side as that takes, cells that it fills in part with that part of it
+const load = (m, u, rho, p, { column, top, highest, temperature }) => {
+    const [nx, ny] = m.n, [hx, hy] = m.h, Mu = Mm / u.length, middle = nx / 2;
+    for (let j = 0; j < ny; j++) {
+        const Y = (j + 0.5) * hy / Mu;
+        if (Y < top + 1 || Y > highest) continue;
+        const at = m.at(m.g[0] + middle, m.g[1] + j, 0), [bx, by, bz] = [0, 1, 2].map(d => m.cb[d][at]), dense = p[at] * u.temperature / temperature, half = column / (dense * u.density * u.length) / 2 * Math.abs(bx) / Math.hypot(bx, by, bz);
+        for (let i = 0; i < nx; i++) {
+            const from = (i - middle) * hx, filled = Math.max(0, Math.min(from + hx, half) - Math.max(from, -half)) / hx, c = m.at(m.g[0] + i, m.g[1] + j, 0);
+            rho[c] += filled * (dense - rho[c]);
+        }
+    }
+};
+
+// cfg (config.json `prominence2d`): { cells: [nx, ny], width, height (Mm), field: { strength B₀ (G), sag b, guide B_z (G) } or { strength
+// B₀ (G), shear μ, concentration k (Mm⁻¹) }, supply: 'lifted' with lifted: { column (g cm⁻² along the lines) }, 'thrown' (with thrown: {
+// from, a file of data/filaments }, by prominence2d-run.js), or null, chromosphere: { temperature (K), top (Mm) }, helium (nuclei per hydrogen nucleus), conduction: { coefficient, saturation,
 // stages, trac }, gravity (cm s⁻²), alfven (km/s: the largest Alfvén speed, kept by adding mass where the gas has run off along lines that
 // end on the walls; or null), relax (s), prominence: { density (cm⁻³), above, floor (Mm) } } and the law, heating(…) (heating.js); or
 // with a heating of its own, { background c₀ (erg cm⁻³ s⁻¹ G⁻²), compensation: { below y_h, width y_d } (Mm), foot: { rate C₁ (erg cm⁻³
@@ -39,11 +101,8 @@ export const prominence2d = (cfg, { law = null } = {}) => {
     const [nx, ny] = cfg.cells, width = cfg.width * Mm / u.length, height = cfg.height * Mm / u.length, [hx, hy] = [width / nx, height / ny];
     const { temperature: Tch, top, smoothing } = cfg.chromosphere, kappa = cfg.conduction.coefficient, own = cfg.heating;
 
-    // the field of Low (1977) in G at (X, Y) in Mm from the foot of the neutral line, and its flux function (G Mm)
-    const { strength: B0, shear: mu, concentration: kk } = cfg.field, a = 2 * mu / (1 + mu * mu), c = (1 - mu * mu) / (1 + mu * mu);
-    const fOf = (X, Y) => a * a + (kk * X) ** 2 + (kk * Y + c) ** 2;
-    const field = (X, Y) => { const f = fOf(X, Y); return [2 * B0 * (kk * Y + c) / f, -2 * B0 * kk * X / f, 2 * B0 * a / f]; };
-    const flux0 = (X, Y) => B0 / kk * Math.log(fOf(X, Y));
+    // the field in G at (X, Y) in Mm from the foot of the neutral line, and its flux function (G Mm)
+    const { field, flux: flux0 } = cfg.field.guide === undefined ? arcade(cfg.field) : channel(cfg.field, cfg.width), { strength: B0 } = cfg.field;
 
     const g = -cfg.gravity * u.length / u.velocity ** 2, conduction = { units: u, coefficient: kappa, stages: cfg.conduction.stages, saturation: cfg.conduction.saturation, trac: cfg.conduction.trac ?? false };
     const m = mhd({ cells: [nx, ny], extent: [width, height], eos, boundary: ['linetied', 'linetied', 'periodic'], gravity: [0, g, 0], courant: cfg.courant ?? undefined, floor: cfg.alfven ? { rho: 1e-10, p: 1e-12, alfven: cfg.alfven * 1e5 / u.velocity } : undefined,
@@ -53,6 +112,7 @@ export const prominence2d = (cfg, { law = null } = {}) => {
     if (!own) { // the gas after the field: the state of each line hangs on it
         fill(() => ({ rho: 1, p: 1 }));
         const { heating, rho, p, ...corona } = atmosphere(m, u, law, { up: 1, base: top * Mm, chromosphere: Tch, conduction: kappa });
+        if (cfg.supply === 'lifted') load(m, u, rho, p, { column: cfg.lifted.column, top, highest: dipped(cfg.field, cfg.width), temperature: Tch });
         m.refill(rho, p);
         m.radiation.heating = { map: heating };
         return { m, u, eos, field, maps: { base: heating }, corona: { ...corona, raised: raised(m, rho) } };
@@ -95,21 +155,21 @@ export const prominence2d = (cfg, { law = null } = {}) => {
 // through the probe) lies higher 3 Mm to either side than there (negative while it arches); the top of the transition region over
 // the neutral line (the lowest 0.1 MK); the coolest and the densest plasma above prominence.above, and where the densest is; the
 // energies per cm along z
-export const measure = (m, u, cfg, time = m.time * u.time) => {
+export const measure = (m, u, cfg, time = m.time * u.time) => { // (within prominence.within Mm of the neutral line, if it is given)
     const [nx, ny] = m.n, [hx, hy] = m.h, [gx, gy] = m.g, L = u.length, cell = (i, j) => m.at(gx + i, gy + j, 0), hxMm = hx * L / Mm, hyMm = hy * L / Mm;
     const T = c => m.eos.temperature(m.rho[c], m.pr[c]), n = c => m.rho[c] * u.n0, B2 = c => m.cb[0][c] ** 2 + m.cb[1][c] ** 2 + m.cb[2][c] ** 2;
     const beta = c => 2 * m.pr[c] / B2(c), gauss = c => Math.sqrt(B2(c)) * u.field, mid = nx / 2, row = yMm => Math.min(ny - 1, Math.max(0, Math.floor(yMm / hyMm)));
     const X = i => (i + 0.5 - nx / 2) * hxMm, Y = j => (j + 0.5) * hyMm;
     // over the neutral line: the mean of the two middle columns
     const axis = (j, f) => 0.5 * (f(cell(mid - 1, j)) + f(cell(mid, j)));
-    const probe = row(20), { density: dense, above, floor = 4 } = cfg.prominence, dA = hx * hy * L * L;
+    const probe = row(20), { density: dense, above, floor = 4, within = Infinity } = cfg.prominence, dA = hx * hy * L * L;
 
     let vmax = 0, Tmax = 0, Tcool = Infinity, nmax = 0, densest = -1, mass = 0, area = 0, warmth = 0;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
         const c = cell(i, j), t = T(c);
         vmax = Math.max(vmax, Math.hypot(m.vel[0][c], m.vel[1][c], m.vel[2][c]));
         Tmax = Math.max(Tmax, t);
-        if (Y(j) < above) continue;
+        if (Y(j) < above || Math.abs(X(i)) > within) continue;
         Tcool = Math.min(Tcool, t);
         if (n(c) > nmax) { nmax = n(c); densest = j * nx + i; }
         if (n(c) > dense) { mass += m.rho[c] * u.density * dA; area += dA; warmth += m.rho[c] * t; }

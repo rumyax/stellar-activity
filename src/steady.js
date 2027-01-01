@@ -8,8 +8,8 @@ import { T1, climb, radiated } from './transition.js';
 // anything to settle to: a line heated near its feet may have no steady state at all (thermal non-equilibrium), or one of balance that
 // it does not stay in, and then it evaporates, condenses and drains for ever. Between feet of unequal field the plasma does not rest
 // but flows from one to the other, and what heat it carries along decides whether there is a steady state. Its inertia is left out: on
-// the loops of the quiet star it goes at some hundredths of the speed of sound, but on many of active regions at 0.2–0.7 of it by the
-// stronger foot, where that would count:
+// the loops of the quiet star it goes at some hundredths of the speed of sound, but on many of active regions, if their heat is left
+// within 20 Mm of the feet, at 0.2–0.7 of it by the stronger foot, where that would count (by the law as it is at a quarter at most):
 //
 //   d/ds [A q + J (h T + Φ)] = A (H − n_e n Λ), q = −κ₀T^{5/2} dT/ds, J = ρvA the same all along, h T the enthalpy of a gram and Φ its
 //   weight's (the plasma that climbs pays for it with its heat), dp/ds = ρg_∥

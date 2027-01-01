@@ -9,7 +9,7 @@ import { gem, measure } from './gem.js';
 import { heating } from './heating.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
-import { measure as prominenceMeasure, prominence2d } from './prominence2d.js';
+import { foot, measure as prominenceMeasure, pour, prominence2d } from './prominence2d.js';
 import { Rsun, k, mp } from './constants.js';
 import { setup } from './setup.js';
 import { spread, steadyLine } from './steady.js';
@@ -300,6 +300,17 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
     }
     console.log(`  a small prominence box, 96×128 over 30 × 20 Mm, from −10 s to 10 s: the hottest ${(pb.Tmax / 1e6).toFixed(4)} MK against ${(pa.Tmax / 1e6).toFixed(4)}, ` +
         `T within ${apart.toExponential(1)} dex and v within ${(faster * pu.velocity / 1e5).toFixed(3)} km/s of JS; ${prom.run.seconds.toFixed(1)} s against ${prom.cpuSeconds.toFixed(0)} s in JS`);
+    // the channel of the law with a stream poured into it every 5 s: the state goes from the GPU to the core and back each time
+    const { cfg: ccfg, law: claw } = setup('config.json', 'prominence2d'), cbox = { ...ccfg, cells: [96, 48], supply: null, conduction: { ...ccfg.conduction, stages: 2 } }, [ca, cb] = [0, 1].map(() => prominence2d(cbox, { law: claw })), cu = ca.u, at = { x: foot(ccfg), top: ccfg.chromosphere.top, T: ccfg.chromosphere.temperature };
+    const stream = { density: 3.26e10 * mp, events: [{ time: 0, lasts: 30, speed: 1.2e7, wide: 5e8 }] }, cd = await mhdDevice(cb.m), whole = m => m.total(c => m.rho[c]) * cu.density * cu.length ** 2, had = whole(ca.m);
+    let came = 0;
+    for (let now = 0; now < 40; now += 5) {
+        until(ca.m, (now + 5) / cu.time); await cd.run((now + 5) / cu.time); await cd.pull();
+        came += pour(ca.m, cu, stream, now, now + 5, at); ca.m.fill(); ca.m.primitives();
+        pour(cb.m, cu, stream, now, now + 5, at); await cd.push();
+    }
+    until(ca.m, 60 / cu.time); await cd.run(60 / cu.time); await cd.pull(); await cd.close();
+    console.log(`  the channel of the law, 96×48, a stream of 120 km/s poured in for 30 s: ${(came / 1e3).toFixed(3)}·10³ g/cm along it, by which the box is heavier: ${(whole(ca.m) - had).toExponential(3)}; after a minute rho and p within ${typical(ca.m, cb.m, 'rho').toExponential(1)} and ${typical(ca.m, cb.m, 'pr').toExponential(1)} of JS on average, ${difference(ca.m, cb.m, 'rho').toExponential(1)} and ${difference(ca.m, cb.m, 'pr').toExponential(1)} at worst`);
 }
 
 // flows that meet in one cell of cold gas which radiates the heat of their collision away, along 20 G (checks.js has the exact

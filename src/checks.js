@@ -7,10 +7,12 @@ import { walker } from './feet.js';
 import { dips } from './filaments.js';
 import { friction } from './friction.js';
 import { heating, upright } from './heating.js';
+import { random } from './random.js';
 import { ropeFinder } from './ropes.js';
 import { setup } from './setup.js';
 import { add, condensing, shearing } from './shear.js';
 import { spread, steadyLine } from './steady.js';
+import { exchange, lift, lowest, pour, streams } from './supply.js';
 import { surface } from './surface.js';
 import { hydrostatic, losses, thread } from './thread.js';
 import { T1, climb, foot, footing, halfway, passing, sinks, surge } from './transition.js';
@@ -369,10 +371,14 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     }
 }
 
-// The plasma along a field line (stage 4), on tubes of constant cross-section standing on 10 Mm of chromosphere at 2·10⁴ K: a
+// The plasma along a field line (stage 4), on tubes standing on 10 Mm of chromosphere at 2·10⁴ K, of constant cross-section but where the
+// one law heats them, where it goes as 1/B: a
 // corona of 1 MK over its chromospheres in hydrostatic balance must stay at rest; a loop under uniform heating must settle near
 // where the scaling laws of Rosner, Tucker & Vaiana (1978) put it, alike with TRAC on cells of 250 and 125 km and too thin
-// without it; heated at its feet as by Luna, Karpen & DeVore (2012), a dipped line must condense and keep its thread in the dip;
+// without it; heated at its feet as by Luna, Karpen & DeVore (2012), a dipped line must condense and keep its thread in the dip; heated
+// by the one law, cool gas put into a dip must gain from the corona, where the field is stronger at the feet, or lose to it, where it is
+// weaker, as much as the solver of steady states has it for the two sides of the thread; the streams of gas thrown up a foot must bring what
+// was measured of them, with its momentum;
 // and two streams of cold gas meeting in one cell must build a slab between two isothermal shocks (with a slope in the velocity of
 // that cell it swallowed them both)
 {
@@ -422,6 +428,30 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
     console.log(`  a line of 250 Mm with a dip of 5 Mm, heated at its feet: the first condensation after ${first?.toFixed(2)} h; after 5 h a thread of ` +
         `${(cool.length * geo.ds / 1e8).toFixed(1)} Mm and ${(mass * 1e4).toFixed(2)}·10⁻⁴ g/cm², its middle ${((middle - L / 2) / 1e8).toFixed(1)} Mm from the bottom of the dip`);
 
+    const { law } = setup('config.json', 'prominence'), far = 3e10, sagging = x => { const y = Math.sin(Math.PI * Math.min(Math.max(x / far, 0), 1)); return 2.2e9 * (1 - (1 - y) ** 3) - 8e8 * Math.exp(-(((x - far / 2) / 5e9) ** 2)) * y; };
+    const kept = [[25, 25, 6, 5e-5], [3, 3, 6, 5e-5], [100, 5, 4, 3e-5]].map(([first, last, dip, column]) => {
+        const B = x => dip + (first - dip) * Math.exp(-Math.max(x, 0) / 2e9) + (last - dip) * Math.exp(-Math.max(far - x, 0) / 2e9), inside = x => Math.min(Math.max(x, 0), far);
+        const made = tube(far, 5e7, sagging, () => 0), { s, n, ds } = made, points = [...Array(601).keys()].map(i => i / 600 * far), line = spread(points, [points.map(B), points.map(sagging)]);
+        const state = steadyLine({ s: line.s, B: line.arrays[0], z: line.arrays[1], H: law.along(line.s, line.arrays[0]) }), read = (a, x) => { let q = 0; while (q < line.s.length - 2 && line.s[q + 1] < x) q++; return a[q] + (a[q + 1] - a[q]) * (x - line.s[q]) / (line.s[q + 1] - line.s[q]); };
+        const own = { ...made, height: Float64Array.from(s, x => x < 0 ? x : x > far ? far - x : sagging(x)), field: Float64Array.from(s, x => B(inside(x))), area: Float64Array.from({ length: n + 1 }, (_, i) => B(0) / B(inside(i * ds - depth))), heating: Float64Array.from(s, x => law.rate(B(inside(x)), inside(x), B(0), far - inside(x), B(far))), start: { pressure: read(state.p, far / 2) } };
+        const T0 = Float64Array.from(s, x => x < 0 || x > far ? 2e4 : read(state.T, x)), t = thread(own), { at } = lowest(own), told = exchange(own, at, column, 2e4), seen = [];
+        t.set(hydrostatic(own, T0, own.start.pressure, n >> 1), T0);
+        lift(t, ds, at, column, 2e4);
+        for (let hour = 3; hour <= 6; hour += 0.5) { // the gas under 0.3 MK away from the feet, on a unit of area at the dip, and its middle
+            while (t.time < hour * 3600) t.step(hour * 3600 - t.time);
+            t.primitives();
+            let sum = 0, middle = 0;
+            for (let i = 0; i < n; i++) if (s[i] > 3e9 && s[i] < far - 3e9 && t.T[i] < 3e5) { const m = t.rho[i] * own.field[at] / own.field[i] * ds; sum += m; middle += m * s[i]; }
+            seen.push([hour, sum, middle / sum]);
+        }
+        const half = seen.length / 2 - 0.5, rate = seen.reduce((sum, [, m], q) => sum + (q - half) * m, 0) / seen.reduce((sum, _, q) => sum + (q - half) ** 2, 0) * 48;
+        return `between feet of ${first} and ${last} G, ${dip} in the dip, ${(rate * 1e5).toFixed(2)} by the hydrodynamics and ${(told.gain * 86400 * 1e5).toFixed(2)} by the solver, at ${((seen.reduce((sum, v) => sum + v[2], 0) / seen.length - far / 2) / 1e8).toFixed(1)} and ${((s[told.rests] - far / 2) / 1e8).toFixed(1)} Mm from the middle`;
+    });
+    const fed = tube(1e10, 2.5e7, arch(1e10), () => 0), up = thread(fed), into = [...fed.s.keys()].filter(i => fed.s[i] >= 0 && fed.s[i] < 1e8), found = streams('data/filaments/sun2023.json', 6900, random(1)), [one] = found.events, measured = JSON.parse(readFileSync('data/filaments/sun2023.json'));
+    up.set(new Float64Array(fed.n).fill(1e9), new Float64Array(fed.n).fill(1e6));
+    const had = [up.rho, up.mom].map(a => a.reduce((sum, v) => sum + v * fed.ds, 0)), brought = pour(up, { density: found.density, events: [one] }, one.time - 5, one.time + 1e4, { into, way: 1, area: 1, T: 2e4 }), [more, push] = [up.rho, up.mom].map((a, q) => a.reduce((sum, v) => sum + v * fed.ds, 0) - had[q]), mean = found.events.reduce((sum, e) => sum + e.speed * e.lasts, 0) / found.events.length / (measured.injections.reduce((sum, [, v, lasts]) => sum + 1e5 * v * lasts, 0) / measured.injections.length);
+    console.log(`  a thread of (3–5)·10⁻⁵ g/cm² in the dip of a line of 300 Mm under the one law gains in a day, 10⁻⁵ g/cm²: ${kept.join('; ')}; a stream up a foot brings ${(more / (one.lasts * one.speed * found.density)).toFixed(6)} of its mass and ${(push / brought / one.speed).toFixed(6)} of its momentum; 100 times as long as was looked, ${(found.events.length / measured.injections.length / 100).toFixed(3)} times as many come, each with ${mean.toFixed(3)} of the mean way`);
+
     const cells = 801, none = new Float64Array(cells), meet = 1e7, c2 = 2 * k * 1e4 / mp, front = (Math.sqrt(meet * meet + 4 * c2) - meet) / 2, times = 1 + meet / front; // the isothermal shocks' speed and compression
     const box = thread({ ds: 5e5, area: new Float64Array(cells + 1).fill(1), gravity: none, heating: none }, { chromosphere: 1e4, trac: false, conduction: 0 });
     box.set(new Float64Array(cells).fill(1e11), new Float64Array(cells).fill(1e4), Float64Array.from({ length: cells }, (_, i) => -meet * Math.sign(i - 400)));
@@ -435,15 +465,15 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
 // field does on the way, and along an open one what is left of it at a height; so it must on lines that come down at a slant and are made
 // `upright`; the steady state of a line (steady.js) must be the one that the hydrodynamics of stage 4 settles to within hours: an even
 // loop, an arch that widens twice to its top, heated by the law, one between feet of 50 and 20 G, along which the plasma flows, and one
-// whose feet lean; and where it finds none, in a longer arch that widens three times, the plasma must not come to rest but go round by
-// evaporation and condensation; on the loops of active regions measured by Xie
+// whose feet lean; and where it finds none, in a longer arch that widens three times and leaves its heat within 20 Mm of its feet, the
+// plasma must not come to rest but go round by evaporation and condensation; on the loops of active regions measured by Xie
 // et al. (2017) it is to be compared with what they are; the ways to the feet through a box (feet.js) must have the lengths of the
 // lines of a potential arcade, in a plane and across a 3D box of unequal cells; what the law (atmosphere.js) leaves in all the cells
 // of an arcade must be what comes up through its base; the corona that it gives a sheared arcade must be alike on both sides of it and
 // stay where it is put, and that of the eruption, on coarse cells, whole and alike turned by half a turn about the vertical
 {
     console.log('The one law of heating:');
-    const law = heating({ perFlux: 8e4, network: 3, within: 20, open: 490 }), Mm = 1e8, g0 = G * Msun / Rsun ** 2;
+    const { heating: numbers } = JSON.parse(readFileSync('config.json')), law = heating(numbers), low = heating({ perFlux: 8e4, network: 3, within: 20, open: 490 }), Mm = 1e8, g0 = G * Msun / Rsun ** 2;
     const arch = (L, B, top = L / Math.PI) => spread(Array.from({ length: 2001 }, (_, i) => i / 2000 * L * Mm), [B, x => top * Mm * Math.sin(Math.PI * x)].map(f => Array.from({ length: 2001 }, (_, i) => f(i / 2000))), 400);
     const kept = ({ s, arrays: [B] }) => { const H = law.along(s, B), L = s.at(-1); let sum = 0; for (let i = 1; i < s.length; i++) sum += (s[i] - s[i - 1]) / 2 * (H[i] / B[i] + H[i - 1] / B[i - 1]); return sum / (law.power(B[0]) + law.power(B.at(-1))) - 1; };
     const widening = by => x => 50 / (1 + (by - 1) * Math.sin(Math.PI * x)), leaning = x => 50 - 30 * x;
@@ -468,12 +498,12 @@ console.log('Higher harmonics on the full grid 48 × 160 × 512, B_r at the sour
         return `${(Math.max(...state.T) / 1e6).toFixed(2)} MK and ${(state.n[mid] / 1e8).toFixed(2)}·10⁸ cm⁻³ in the middle against ${(t.T[top] / 1e6).toFixed(2)} and ${(t.rho[middle] / mp / 1e8).toFixed(2)}` + (state.mach > 1e-3 ? `, the flow there ${(state.flow * B[mid] / (state.n[mid] * mp) / 1e5).toFixed(1)} km/s against ${(t.velocity[middle] / 1e5).toFixed(1)}` : '');
     };
     const even = arch(100, () => 100), wide = arch(60, widening(2)), wider = arch(100, widening(3)), slanted = arch(150, leaning), lawful = line => law.along(line.s, line.arrays[0]);
-    console.log(`  the steady state of a line against its hydrodynamics: 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ ${settled(even, even.s.map(() => 1e-3), 2)}; by the law 60 Mm widening twice ${settled(wide, lawful(wide), 4)}; 150 Mm between 50 and 20 G ${settled(slanted, lawful(slanted), 4)}; 60 Mm of 4 G with |B_r| a quarter of it at both feet ${settled(...(line => [line, lawful(line)])(leant(60, 4, [0.25, 0.25])), 4)}; 100 Mm widening three times ${settled(wider, lawful(wider), 8)}`);
+    console.log(`  the steady state of a line against its hydrodynamics: 100 Mm under 10⁻³ erg cm⁻³ s⁻¹ ${settled(even, even.s.map(() => 1e-3), 2)}; by the law 60 Mm widening twice ${settled(wide, lawful(wide), 4)}; 150 Mm between 50 and 20 G ${settled(slanted, lawful(slanted), 4)}; 60 Mm of 4 G with |B_r| a quarter of it at both feet ${settled(...(line => [line, lawful(line)])(leant(60, 4, [0.25, 0.25])), 4)}; 100 Mm widening three times, 8·10⁴ erg/s a maxwell left within 20 Mm, ${settled(wider, low.along(wider.s, wider.arrays[0]), 8)}`);
 
     // the field falls from their feet e-fold in 7% of their length, as the figures there have it (4–9%)
     const middle = values => { const v = [...values].sort((a, b) => a - b); return [0.16, 0.5, 0.84].map(q => v[Math.round(q * (v.length - 1))].toFixed(2)).join('/'); }, observed = JSON.parse(readFileSync('data/loops/xie2017.json')).loops;
     const against = [0.5, 1, 2].map(times => {
-        const other = heating({ perFlux: 8e4 * times, network: 3, within: 20, open: 490 }), states = observed.map(([, L, h, east, top, west]) => {
+        const other = heating({ ...numbers, perFlux: numbers.perFlux * times }), states = observed.map(([, L, h, east, top, west]) => {
             const { s } = spread([0, L * Mm], []), fall = 0.07 * L * Mm, B = s.map(x => top + (east - top) * Math.exp(-x / fall) + (west - top) * Math.exp(-(L * Mm - x) / fall)), line = { s, B, z: s.map(x => h * Mm * Math.sin(Math.PI * x / L / Mm)), H: other.along(s, B) }, state = steadyLine(line, { swell: Infinity, sag: 1 });
             return [state.T[s.length >> 1] / 1e6, state.n[s.length >> 1], state.steady, steadyLine(line).steady];
         });

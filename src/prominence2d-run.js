@@ -2,30 +2,40 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { mhdDevice } from './mhd-device.js';
-import { measure, prominence2d } from './prominence2d.js';
+import { foot, measure, pour, prominence2d, sags } from './prominence2d.js';
 import { writeReport } from './prominence2d-report.js';
 import { setup } from './setup.js';
+import { random } from './random.js';
 import { quickest, restore } from './state.js';
+import { streams } from './supply.js';
 
-// Stage 5f: a prominence formed in 2.5D by evaporation and condensation (prominence2d.js) on the GPU, `npm run prominence2d [--
-// config.json] [--published]`: a channel heated by the law from t = 0 (from −relax, with `relax` seconds to settle), or
-// the arcade of Xia et al. (2012), which relaxes under its background heating from −relax to 0 and is then heated at its feet too; every
+// Stage 5f: a prominence in 2.5D (prominence2d.js) on the GPU, `npm run prominence2d [-- config.json] [--lifted | --thrown | --none |
+// --published]`: a channel heated by the law, with cool gas in its dips from t = 0 or thrown up one of its feet in streams (supply.js), or
+// without any; or the arcade of Xia et al. (2012), which relaxes under its background heating from −relax to 0 and is then heated at its
+// feet too, and whose tops condense; every
 // `every` seconds up to `until` the measures of prominence2d.js and pictures of the temperature, the density and the flux function (square
 // blocks of cells, at most ~400 across), written as they come; the whole state every `save` outputs, so that `npm run prominence2d
 // -- --resume runs/<dir> [--until s] [--every s]` carries a run on. Writes runs/<start>-prominence2d/: config.json, history.json,
 // frames.bin (float32 per frame: log₁₀ T, log₁₀ n, A_z at the corners of the picture's grid), state.bin, then the page and the
 // video (prominence2d-report.js). A run whose state goes non-finite stops with where it did in failure.json
 
-const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' }, published: { type: 'boolean' } } });
-if (options.resume && options.published) throw new Error('a run carried on keeps the setup that it has: --published is for new ones');
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { resume: { type: 'string' }, until: { type: 'string' }, every: { type: 'string' }, published: { type: 'boolean' }, lifted: { type: 'boolean' }, thrown: { type: 'boolean' }, none: { type: 'boolean' } } });
+if (options.resume && (options.published || options.lifted || options.thrown || options.none)) throw new Error('a run carried on keeps the setup that it has: --published, --lifted, --thrown and --none are for new ones');
 const resume = options.resume, file = resume ? join(resume, 'config.json') : positionals[0] ?? 'config.json';
 const { config, cfg, law } = setup(file, 'prominence2d', options.published), until = +(options.until ?? cfg.until), every = +(options.every ?? cfg.every);
+if (options.lifted) cfg.supply = 'lifted'; else if (options.thrown) cfg.supply = 'thrown'; else if (options.none) cfg.supply = null;
+if (cfg.supply && !['lifted', 'thrown'].includes(cfg.supply)) throw new Error(`cool gas comes to the channel lifted or thrown (or null), not ${cfg.supply}`);
+if (cfg.supply && !cfg[cfg.supply]) throw new Error(`${file} has no \`prominence2d.${cfg.supply}\`, which says how much cool gas comes`);
+if (cfg.supply && (cfg.heating || !sags(cfg))) throw new Error('cool gas is for a channel heated by the law whose lines sag over the neutral line from 1 Mm over the chromosphere on: `--published` has none');
 const stamp = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replaceAll(':', '-');
 const dir = resume ?? join('runs', `${stamp}-prominence2d`);
 if (!resume) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'config.json'), JSON.stringify(config, null, 4)); }
 
 const { m, u, corona } = prominence2d(cfg, { law }), [nx, ny] = m.n, [gx, gy] = m.g, relax = cfg.relax ?? 0;
 if (corona?.raised > 0.01) console.log(`the largest Alfvén speed, ${cfg.alfven} km/s, adds gas to ${(100 * corona.raised).toFixed(0)}% of the cells from the start, so this is not the corona that the law of heating gives: raise \`alfven\`, or set it to null`);
+// the streams up the left foot of the lines that sag, the same however the run is cut up: each is poured in every `slice` seconds
+const thrown = cfg.supply === 'thrown' ? { ...streams(cfg.thrown.from, Math.max(cfg.until, until) / 3600, random(cfg.seed ?? 1)), at: { x: foot(cfg), top: cfg.chromosphere.top, T: cfg.chromosphere.temperature } } : null, slice = 5;
+if (thrown) console.log(`${thrown.events.length} streams within ${(Math.max(cfg.until, until) / 3600).toFixed(0)} h, ${thrown.at.x.toFixed(1)} Mm from the neutral line`);
 // the picture's grid: square blocks of b × b cells, b the smallest that divides both counts and leaves at most ~400 across
 let b = Math.max(1, Math.ceil(nx / 400));
 while (nx % b || ny % b) b++;
@@ -55,7 +65,7 @@ const save = time => {
     writeFileSync(join(dir, 'state.bin'), Buffer.concat(arrays().map(a => Buffer.from(Float32Array.from(a).buffer))));
     writeFileSync(join(dir, 'state.json'), JSON.stringify({ time, cells: m.n, ghosts: m.g }));
 };
-let start = -relax, history = [], steps = 0, gpu = 0, stageSum = 0, mended = 0; // (mended: how many times cells needed the first order, stage by stage)
+let start = -relax, history = [], steps = 0, gpu = 0, stageSum = 0, mended = 0, brought = 0; // (mended: how many times cells needed the first order, stage by stage)
 if (resume) {
     const { time } = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
     restore(m, join(dir, 'state.bin'));
@@ -63,6 +73,7 @@ if (resume) {
     const before = JSON.parse(readFileSync(join(dir, 'history.json'), 'utf8'));
     history = before.history.filter(s => s.time <= time + 1e-6);
     ({ steps, gpu, stageSum, mended = 0 } = history.at(-1)?.work ?? { steps: 0, gpu: 0, stageSum: 0 }); // the work up to the snapshot
+    brought = history.at(-1)?.brought ?? 0;
     // the outputs and the frames past the snapshot go, and what an earlier run left of its failure
     const per = 4 * (2 * px * py + (px + 1) * (py + 1)), frames = readFileSync(join(dir, 'frames.bin'));
     writeFileSync(join(dir, 'history.json'), JSON.stringify({ ...before, history, steps, gpu, stages: steps ? stageSum / steps : 0 }));
@@ -77,6 +88,7 @@ const write = () => writeFileSync(join(dir, 'history.json'), JSON.stringify({ hi
 const record = () => {
     const s = measure(m, u, cfg, device.time * u.time); // (the JS core's clock stays at the start; the GPU keeps the time)
     s.work = { steps, gpu, stageSum, mended };
+    if (thrown) s.brought = brought; // g per cm along the neutral line
     history.push(s);
     appendFileSync(join(dir, 'frames.bin'), Buffer.concat(picture().map(a => Buffer.from(a.buffer))));
     write();
@@ -88,8 +100,15 @@ const record = () => {
 if (!resume) { record(); save(start); }
 for (let k = Math.floor((start + relax) / every + 1e-3) + 1; k * every - relax <= until + 1e-9; k++) {
     try {
-        const run = await device.run((k * every - relax) / u.time);
-        steps += run.steps; gpu += run.seconds; stageSum += run.stages * run.steps; mended = mendedBefore + run.mended;
+        const end = k * every - relax;
+        for (let now = device.time * u.time; now < end - 1e-6;) {
+            // while a stream is up a slice at a time, else on to the next one
+            const on = thrown?.events.some(e => e.time <= now + 1e-6 && e.time + e.lasts > now + 1e-6), next = Math.min(end, on ? now + slice : Math.min(...(thrown?.events ?? []).map(e => e.time).filter(t => t > now + 1e-6), Infinity));
+            const run = await device.run(next / u.time);
+            steps += run.steps; gpu += run.seconds; stageSum += run.stages * run.steps; mended = mendedBefore + run.mended;
+            if (on) { await device.pull(); brought += pour(m, u, thrown, now, next, thrown.at); await device.push(); }
+            now = next;
+        }
         await device.pull();
     } catch (error) {
         // where the state went bad: the box around the cells without matter or numbers

@@ -73,11 +73,14 @@ export const prominenceReport = ({ config, run, frames }) => {
     const onsetSpeed = onset ? Math.max(...history.filter(s => Math.abs(s.time - onset.time) <= 300).map(s => s.vmax)) : null;
     // of a channel heated by the law: its prominence at its heaviest, and how long in all there was more than a tenth of that
     const heaviest = history.reduce((best, s) => s.mass > best.mass ? s : best), lasted = history.reduce((sum, s, i) => sum + (i && Math.min(s.mass, history[i - 1].mass) > 0.1 * heaviest.mass ? s.time - history[i - 1].time : 0), 0) / 3600;
+    const brought = end.brought ?? 0; // g per cm, by the streams
     const MK = v => `${(v / 1e6).toFixed(2)} MK`, cm3 = v => `${format(v, 2)} cm⁻³`, pair = (a, b, f) => a && b ? `${f(a)} / ${f(b)}` : '—';
     const by = heaviest.base && heaviest.summit ? heaviest : null, sun = [
         ['Corona at 20 Mm over the neutral line at the start', `${MK(zero.probe.T)}, ${cm3(zero.probe.n)}, β ${zero.probe.beta.toFixed(2)}, ${zero.probe.B.toFixed(1)} G`, 'the quiet Sun 1–1.5 MK, (1–5)·10⁸ cm⁻³'],
-        [`First condensation (denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm)`, onset ? `after ${(onset.time / 3600).toFixed(1)} h, at ${onset.densest[1].toFixed(0)} Mm` : 'none yet', ''],
-        ['The prominence at its heaviest: when, mass', onset ? `${(heaviest.time / 3600).toFixed(1)} h, ${format(heaviest.mass, 2)} g cm⁻¹` : '—', '10⁴–2·10⁵ g cm⁻¹ (10¹⁴–2·10¹⁵ g over 100 Mm, Labrosse et al. 2010); 3D models 10³ (Xia & Keppens 2016)'],
+        [`First cool gas (denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm${cfg.prominence.within ? `, within ${cfg.prominence.within} Mm of the neutral line` : ''})`, zero.mass > 0 ? 'there from the start' : onset ? `after ${(onset.time / 3600).toFixed(1)} h, at ${onset.densest[1].toFixed(0)} Mm` : 'none', ''],
+        ...(brought ? [['Cool gas thrown up the foot; the most and the last of the prominence over that', `${format(brought, 2)} g cm⁻¹; ${(100 * Math.max(...history.map(s => s.mass)) / brought).toFixed(0)}% and ${(100 * end.mass / brought).toFixed(0)}%`, 'the filament at which these streams were measured held between a fifth and twice of what they brought, by its volume and an assumed density (Sun et al. 2023)']] : []),
+        ['Mass at the end', `${format(end.mass, 2)} g cm⁻¹`, ''],
+        ['The prominence at its heaviest: when, mass', heaviest.mass > 0 ? `${(heaviest.time / 3600).toFixed(1)} h, ${format(heaviest.mass, 2)} g cm⁻¹` : '—', '10⁴–2·10⁵ g cm⁻¹ (10¹⁴–2·10¹⁵ g over 100 Mm, Labrosse et al. 2010); 3D models 10³ (Xia & Keppens 2016)'],
         ['its body: bottom – top, width at mid-height', onset && heaviest.bottom !== null ? `${heaviest.touches ? 'the chromosphere' : `${heaviest.bottom.toFixed(0)} Mm`} – ${heaviest.top.toFixed(0)} Mm, ${heaviest.width.toFixed(1)} Mm` : '—', 'quiescent prominences 10–50 Mm high, a few Mm thick'],
         ['its temperature, its densest 0.5 Mm inside its bottom / top', by ? `${(by.Tprom / 1e3).toFixed(1)} kK; ${pair(by.base, by.summit, s => cm3(s.n))}` : '—', '7–9 kK; 10¹⁰–10¹¹ cm⁻³ (Labrosse et al. 2010)'],
         ['field and β there', by ? `${pair(by.base, by.summit, s => `${s.B.toFixed(1)} G`)}; ${pair(by.base, by.summit, s => s.beta.toFixed(2))}` : '—', '3–15 G in quiescent prominences (Mackay et al. 2010)'],
@@ -103,9 +106,11 @@ export const prominenceReport = ({ config, run, frames }) => {
     const table = `<div class="scroll"><table><thead><tr><th class="text">Quantity</th><th class="text">This model</th><th class="text">${cfg.heating ? 'Xia et al. (2012)' : 'The Sun'}</th></tr></thead><tbody>${rows.map(r => `<tr>${r.map(v => `<td class="text">${escape(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 
     // the maps at five times: the start of the heating at the feet, halfway to the onset, the onset, three minutes on, and 143 min; or,
-    // of a channel, half an hour after the onset, at its heaviest, when half of that mass is gone, and at the end
+    // of a channel, with gas lifted the start, 5 minutes, an hour, half the run and the end; with streams the onset, 5 minutes and an hour
+    // on, halfway from there to its heaviest, its heaviest and the end; with neither the start, half an hour after the onset, halfway from
+    // there to its heaviest, its heaviest, when half of that mass is gone, and the end
     const on = onset ? onset.time / 60 : last / 2, heavy = heaviest.time / 60, falling = history.find(s => s.time > heaviest.time && s.mass < 0.5 * heaviest.mass);
-    const picks = [...new Set((cfg.heating ? [0, on / 2, on, on + 3, Math.min(xia.at, last)] : onset ? [0, on + 30, (on + 30 + heavy) / 2, heavy, falling ? falling.time / 60 : (heavy + last) / 2, last] : [0, last / 2, last]).map(nearest))].sort((a, b) => a - b);
+    const picks = [...new Set((cfg.heating ? [0, on / 2, on, on + 3, Math.min(xia.at, last)] : cfg.supply === 'thrown' && onset ? [on, on + 5, on + 60, (on + 60 + heavy) / 2, heavy, last] : cfg.supply === 'lifted' ? [0, 5, 60, last / 2, last] : onset ? [0, on + 30, (on + 30 + heavy) / 2, heavy, falling ? falling.time / 60 : (heavy + last) / 2, last] : [0, last / 2, last]).map(nearest))].sort((a, b) => a - b);
     const step = span(at(0, 2)) / 24;
     const panels = q => picks.map(k => { const { image, w, h } = map(at(k, q), at(k, 2), picture, ...scales[q === 0 ? 'T' : 'n'], step, wide(cfg, run)); return `<div class="panel"><h3>t = ${(history[k].time / 60).toFixed(1)} min</h3><img class="map" alt="" src="${dataUri(png(w, h, image))}"></div>`; }).join('');
 
@@ -121,15 +126,15 @@ export const prominenceReport = ({ config, run, frames }) => {
     const tempChart = chart({
         x: xAxis, y: { min: 0.01, max: Math.ceil(tTop * 2) / 2, log: true, ticks: logTicks(0.01, Math.ceil(tTop * 2) / 2), format: v => String(v), label: 'temperature, MK' },
         series: [{ name: 'hottest', slot: 1, points: history.map(s => [s.time / 60, s.Tmax / 1e6]) }, { name: 'at 20 Mm over the neutral line', slot: 2, points: history.map(s => [s.time / 60, s.probe.T / 1e6]) },
-            { name: 'coolest above 8 Mm', slot: 3, points: history.filter(s => s.Tcool).map(s => [s.time / 60, Math.max(0.01, s.Tcool / 1e6)]) }],
-        hover: { columns: history.map(s => ({ x: s.time / 60, rows: [[null, `t = ${(s.time / 60).toFixed(1)} min`, ''], [1, (s.Tmax / 1e6).toFixed(2), 'hottest, MK'], [2, (s.probe.T / 1e6).toFixed(2), 'at 20 Mm, MK'], [3, s.Tcool ? (s.Tcool / 1e6).toFixed(3) : '—', 'coolest above 8 Mm, MK']] })) },
+            { name: `coolest above ${cfg.prominence.above} Mm`, slot: 3, points: history.filter(s => s.Tcool).map(s => [s.time / 60, Math.max(0.01, s.Tcool / 1e6)]) }],
+        hover: { columns: history.map(s => ({ x: s.time / 60, rows: [[null, `t = ${(s.time / 60).toFixed(1)} min`, ''], [1, (s.Tmax / 1e6).toFixed(2), 'hottest, MK'], [2, (s.probe.T / 1e6).toFixed(2), 'at 20 Mm, MK'], [3, s.Tcool ? (s.Tcool / 1e6).toFixed(3) : '—', 'coolest, MK']] })) },
         label: 'temperatures in time',
     });
     const nLo = Math.min(...history.map(s => s.probe.n)), nHi = Math.max(...history.map(s => s.nmax));
     const densityChart = chart({
         x: xAxis, y: { min: 10 ** Math.floor(Math.log10(nLo)), max: 10 ** Math.ceil(Math.log10(nHi)), log: true, ticks: logTicks(10 ** Math.floor(Math.log10(nLo)), 10 ** Math.ceil(Math.log10(nHi))), format: v => format(v, 1), label: 'density of hydrogen, cm⁻³' },
-        series: [{ name: 'densest above 8 Mm', slot: 1, points: history.map(s => [s.time / 60, s.nmax]) }, { name: 'at 20 Mm over the neutral line', slot: 2, points: history.map(s => [s.time / 60, s.probe.n]) }],
-        hover: { columns: history.map(s => ({ x: s.time / 60, rows: [[null, `t = ${(s.time / 60).toFixed(1)} min`, ''], [1, format(s.nmax, 3), 'densest above 8 Mm'], [2, format(s.probe.n, 3), 'at 20 Mm']] })) },
+        series: [{ name: `densest above ${cfg.prominence.above} Mm`, slot: 1, points: history.map(s => [s.time / 60, s.nmax]) }, { name: 'at 20 Mm over the neutral line', slot: 2, points: history.map(s => [s.time / 60, s.probe.n]) }],
+        hover: { columns: history.map(s => ({ x: s.time / 60, rows: [[null, `t = ${(s.time / 60).toFixed(1)} min`, ''], [1, format(s.nmax, 3), `densest above ${cfg.prominence.above} Mm`], [2, format(s.probe.n, 3), 'at 20 Mm']] })) },
         label: 'densities in time',
     });
     const yTop = cfg.height, shape = history.filter(s => s.bottom !== null);
@@ -155,21 +160,23 @@ export const prominenceReport = ({ config, run, frames }) => {
         label: 'the fastest flow in time',
     });
 
-    const body = `<header><h1>A prominence in 2.5D</h1><p>A sheared arcade of ${cfg.field.strength} G (Low 1977, shear ${cfg.field.shear}) over a chromosphere of
+    const beside = cfg.prominence.within ? `, within ${cfg.prominence.within} Mm of the neutral line` : ''; // (where the measures look)
+    const comes = { lifted: `Cool gas, ${format((cfg.lifted?.column ?? 0) * 1e5)} × 10⁻⁵ g cm⁻² along each line, lies in the dips from the start, as if it had come up with the field`, thrown: `Cool gas comes up the left foot of the lines that sag, in streams as they were measured at one foot of a filament as it grew (Sun et al. 2023), as if every foot along the channel were fed as that one was` }[cfg.supply] ?? '';
+    const body = `<header><h1>A prominence in 2.5D</h1><p>${cfg.field.guide === undefined ? `A sheared arcade of ${cfg.field.strength} G (Low 1977, shear ${cfg.field.shear})` : `A quadrupole of ${cfg.field.strength} G${9 * cfg.field.sag > 1 ? ', whose lines sag over the neutral line,' : ''} with ${cfg.field.guide} G along it,`} over a chromosphere of
         ${(cfg.chromosphere.temperature / 1e3).toFixed(0)} kK in ${cfg.heating ? `a corona heated as c₀B², relaxed for ${((cfg.relax ?? 0) / 60).toFixed(0)} min, then heated at the feet
         (${cfg.heating.foot.rate} erg cm⁻³ s⁻¹), which evaporates the chromosphere until the tops of the loops condense` : `a corona heated by ${described(config.heating)}, each line starting from its steady state or, where it has
-        none that lasts, from the nearest to it${onset ? '; the tops of those without one condense by themselves' : ''}`}; Spitzer conduction along the field with
+        none that lasts, from the nearest to it${comes ? `. ${comes}` : onset && !cfg.supply ? '. The tops of those without one condense by themselves' : ''}`}; Spitzer conduction along the field with
         TRAC, optically thin losses, gravity, 10:1 hydrogen and helium, on ${run.cells.join(' × ')} cells (${[...new Set([cfg.width / run.cells[0], cfg.height / run.cells[1]].map(h => (h * 1000).toFixed(0)))].join(' × ')} km) to
         ${(last).toFixed(0)} min, ${run.steps} steps in ${run.gpu.toFixed(0)} s on the GPU.${cfg.heating ? ' As Xia, Chen &amp; Keppens (2012) set it up.' : ''}</p></header>
         ${cfg.heating ? figure('Against Xia et al. (2012)', 'The numbers of the run against theirs, at their times after the heating at the feet starts', '', table) : figure('Against the Sun', 'The numbers of the run against what is observed', '', table)}
         ${figure('Temperature', 'log₁₀ T from 4 (black: 10 kK) to 6.4 (white: 2.5 MK), the field lines in the plane in white, the whole box', `<div class="panels">${panels(0)}</div>`)}
         ${figure('Density', 'log₁₀ n of hydrogen from 8 (dark blue) to 11.5 (yellow), cm⁻³', `<div class="panels">${panels(1)}</div>`)}
         <div class="pair">
-        ${figure('Mass', `The plasma denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm per cm along the neutral line${cfg.heating ? '; gray: the later rate of Xia et al. from the onset' : ''}`, `${legend([['line s1', 'prominence'], ...(cfg.heating ? [['line ref', 'Xia et al.']] : [])])}${massChart}`)}
+        ${figure('Mass', `The plasma denser than ${format(cfg.prominence.density, 2)} cm⁻³ above ${cfg.prominence.above} Mm${beside}, per cm along the neutral line${cfg.heating ? '; gray: the later rate of Xia et al. from the onset' : ''}`, `${legend([['line s1', 'prominence'], ...(cfg.heating ? [['line ref', 'Xia et al.']] : [])])}${massChart}`)}
         ${figure('Extent', 'The bottom and the top of the prominence\'s body (its dense cells joined together), and the top of the transition region over the neutral line (where 0.1 MK is first passed)', `${legend([['dot s1', 'top'], ['dot s2', 'bottom'], ['line s3', 'transition region']])}${extentChart}`)}
-        ${figure('Temperatures', 'The hottest plasma, the corona 20 Mm over the neutral line, and the coolest plasma above 8 Mm, which drops as the loops condense', `${legend([['line s1', 'hottest'], ['line s2', 'at 20 Mm'], ['line s3', 'coolest above 8 Mm']])}${tempChart}`)}
-        ${figure('Densities', 'The densest plasma above 8 Mm and the corona 20 Mm over the neutral line', `${legend([['line s1', 'densest above 8 Mm'], ['line s2', 'at 20 Mm']])}${densityChart}`)}
-        ${figure('Dip', 'How much higher the field line through the middle of the prominence (else through 20 Mm over the neutral line) lies 3 Mm to either side than there: negative while it arches, positive once the mass has bent it into a dip', `${legend([['line s1', 'dip']])}${dipChart}`)}
+        ${figure('Temperatures', `The hottest plasma, the corona 20 Mm over the neutral line, and the coolest plasma above ${cfg.prominence.above} Mm${beside}`, `${legend([['line s1', 'hottest'], ['line s2', 'at 20 Mm'], ['line s3', `coolest above ${cfg.prominence.above} Mm`]])}${tempChart}`)}
+        ${figure('Densities', `The densest plasma above ${cfg.prominence.above} Mm${beside}, and the corona 20 Mm over the neutral line`, `${legend([['line s1', `densest above ${cfg.prominence.above} Mm`], ['line s2', 'at 20 Mm']])}${densityChart}`)}
+        ${figure('Dip', 'How much higher the field line through the middle of the prominence (else through 20 Mm over the neutral line) lies 3 Mm to either side than there: negative where it arches, positive where it sags, by the field itself or under the mass', `${legend([['line s1', 'dip']])}${dipChart}`)}
         ${figure('Flows', 'The fastest flow anywhere in the box', `${legend([['line s1', 'fastest flow']])}${speedChart}`)}
         </div>`;
     return page('Prominence', body);

@@ -7,7 +7,8 @@
 // state holds the internal energy e and not the total, which a stage makes up from it: in single precision the difference of the
 // total and the magnetic energy would lose the heat of a low-β plasma. The step is found on the GPU (the fastest signal by an
 // atomic maximum), and until a run ends only the time and what tells a broken state come back. Tasks from Node: init (the grid and
-// the state), run (on to a time), state (U back), sample (U in some cells, and what the resistivity does there), close
+// the state), run (on to a time), state (U back), load (a U changed outside in its place), sample (U in some
+// cells, and what the resistivity does there), close
 
 import { alphas, chis, tops } from './thread.js';
 import { T1, bend, fraction, sinking, start, surge } from './transition.js';
@@ -1236,8 +1237,11 @@ const state = async () => {
     return { header: { ok: true }, arrays: Array.from({ length: 8 }, (_, q) => all.slice(q * size, (q + 1) * size)) };
 };
 
+// a state changed outside in place of the one here, ghosts and all, at the same time
+const load = async ({ arrays }) => { arrays.forEach((a, q) => device.queue.writeBuffer(buffers[1], 4 * q * config.size, a)); return { header: { ok: !trouble, failed: trouble || undefined } }; };
+
 if (typeof window !== 'undefined') {
-    const handlers = { init, run, state, sample, probe };
+    const handlers = { init, run, state, load, sample, probe };
     for (;;) {
         const message = decode(await (await fetch('/work')).arrayBuffer()), task = message.header.task;
         if (task === 'close') { await send({ ok: true }); break; }
