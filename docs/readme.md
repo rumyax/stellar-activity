@@ -14,6 +14,7 @@ pages are the engineering notebook behind it.
 ## Getting started
 
 1. Read the stages in [plan.md](plan.md) and the status at the top of the [readme](../readme.md).
-2. Check that the tools work: `npm run star` and `npm run spin` (seconds), `npm run checks` (~20 minutes), `npm run checks:gpu` (~10 minutes, Chrome with WebGPU).
+2. Check that the tools work: `npm run star` and `npm run spin` (seconds), `npm run checks` (some 25 minutes on the development laptop
+   beside other runs), `npm run checks:gpu` (some 12 minutes there, 7 with the machine free; Chrome with WebGPU).
 3. Before a long run, read [running.md](running.md): what each run takes on the development laptop (8 slow cores, 7.5 GB) and on
    rented GPUs.

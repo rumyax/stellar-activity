@@ -6,14 +6,17 @@ import { ideal } from './eos.js';
 import { flare, measure as flareMeasure, sheet as flareSheet } from './flare.js';
 import { friction } from './friction.js';
 import { gem, measure } from './gem.js';
+import { globe } from './globe.js';
 import { heating } from './heating.js';
 import { mhd } from './mhd.js';
 import { mhdDevice } from './mhd-device.js';
 import { foot, measure as prominenceMeasure, pour, prominence2d } from './prominence2d.js';
-import { Rsun, k, mp } from './constants.js';
+import { Msun, Rsun, k, mp } from './constants.js';
 import { setup } from './setup.js';
+import { shellHeating } from './shell-lines.js';
 import { spread, steadyLine } from './steady.js';
 import { units } from './units.js';
+import { dipoleWind, through } from './wind.js';
 
 // every line is for the eye, with the JS core or what it should be beside it; but a line with a number that is none fails the suite
 const say = console.log;
@@ -473,4 +476,42 @@ console.log(`  a small flare, 64×128 over 12.8 × 51.2 Mm and ${small.cpu.n[1] 
     }
     await device.close();
     console.log(`  the foot of the corona in 3D, 14×12×10, ${held.run.steps} steps: every quantity within ${off(held).toExponential(1)} of JS, with the field split off ${off(apart).toExponential(1)}; half a loop heated to ${(eos.temperature(burst.cpu.value(burst.cpu.rho, 7), burst.cpu.value(burst.cpu.pr, 7)) / 1e6).toFixed(0)} MK in 5 s, ${burst.run.steps} steps: the density, the pressure and the flow within ${['rho', 'pr'].map(q => difference(burst.cpu, burst.gpu, q).toExponential(1)).join(', ')}, ${(() => { burst.cpu.one = burst.cpu.vel[0]; burst.gpu.one = burst.gpu.vel[0]; return difference(burst.cpu, burst.gpu, 'one').toExponential(1); })()}; an arcade of 10 G on cells of 10 × 8.3 Mm begun with a third of its density, of the steady states of its lines with tops from 12 to 146 Mm: ${said.join('; ')}`);
+}
+
+// the shell of stage 6 against JS (checks-shell.js has it against exact answers): a wind over a tilted dipole that is split off, over both poles, in
+// the frame of a star that turns, from a dense base into which the gas of every other hemisphere falls; and the whole of the star's corona as
+// globe.js sets it up, on few cells: the foot, the law of heating by the lines of the field, losses, saturated conduction over the poles and
+// the floors, what the law leaves in the cells beside it
+{
+    const gamma = 1.05, GM = 10.65, widths = [axis({ low: 1, high: 4, zones: [{ to: 1, cell: 0.08 }], growth: 0.14 })], below = r => Math.max(1e-3, 1 + (gamma - 1) / gamma * GM * (1 / r - 1)) ** (1 / (gamma - 1)), [s, c] = [Math.sin(0.7), Math.cos(0.7)], f = v => v.toFixed(9);
+    const wind = limiter => pair(() => {
+        const m = mhd({
+            cells: [widths[0].length, 12, 24], widths, extent: [0, Math.PI, 2 * Math.PI], sphere: [1, 0, 0], boundary: [['reservoir', 'outflow'], 'pole', 'periodic'], gravity: [-GM, 0, 0], eos: ideal({ gamma }), reservoir: { rho: below, p: r => below(r) ** gamma }, rotation: 0.5, limiter,
+            background: { field: (r, t, p) => { const b = 0.5 / r ** 3; return [2 * b * (c * Math.cos(t) + s * Math.sin(t) * Math.cos(p)), b * (c * Math.sin(t) - s * Math.cos(t) * Math.cos(p)), b * s * Math.sin(p)]; }, wgsl: `fn background(x: vec3<f32>) -> vec3<f32> { let b = 0.5 / (x.x * x.x * x.x); return vec3<f32>(2.0 * b * (${f(c)} * cos(x.y) + ${f(s)} * sin(x.y) * cos(x.z)), b * (${f(c)} * sin(x.y) - ${f(s)} * cos(x.y) * cos(x.z)), b * ${f(s)} * sin(x.z)); }` },
+        });
+        m.set((r, t, p) => { const rho = below(r) * (1 + 0.2 * Math.sin(3 * t) * Math.cos(2 * p)); return { rho, p: below(r) ** gamma, vx: 0.6 * Math.sin(2 * p) / r, vy: 0.1 * Math.sin(2 * t) * Math.sin(p), vz: 0.1 * Math.sin(t), bz: 0.02 * Math.sin(t) / r }; });
+        return m;
+    }, 0.04);
+    const all = ['rho', 'pr'], say = ({ cpu, gpu, run }) => `ρ and p within ${all.map(a => difference(cpu, gpu, a).toExponential(1)).join(' and ')}, v ${Math.max(...[0, 1, 2].map(d => difference({ ...cpu, v: cpu.vel[d] }, { ...gpu, v: gpu.vel[d] }, 'v'))).toExponential(1)}, B ${Math.max(...[0, 1, 2].map(d => difference({ ...cpu, b: cpu.part[d] }, { ...gpu, b: gpu.part[d] }, 'b'))).toExponential(1)} after ${run.steps} steps`;
+    console.log(`  a wind in a shell over both poles, ${widths[0].length} × 12 × 24 cells, a tilted dipole split off, turning: ${say(await wind('mp5'))}; with the second limiter ${say(await wind('mc'))}`);
+
+    const star = { M: Msun, R: Rsun, frame: 2.9e-6 }, cells = { base: 30, growth: 0.16, colatitude: 12, longitude: 32 }, { outward, ...lines } = { outward: 7e4, every: 20, far: 0.9, step: 0.5 };
+    const cfg = { cells, top: 12, source: 2.5, start: { temperature: 1.4, density: 1.5e8 }, conduction: { coefficient: 1e-6, saturation: true, stages: 60 }, heating: lines, alfven: 3000 };
+    const map = Float64Array.from({ length: 12 * 32 }, (_, q) => { const t = Math.PI * (Math.floor(q / 32) + 0.5) / 12, p = 2 * Math.PI * (q % 32 + 0.5) / 32; return 8 * Math.cos(t) + 6 * Math.sin(t) ** 2 * Math.cos(2 * p); }), own = heating({ perFlux: 5e4, network: 3, within: 126, open: 490, outward });
+    const chill = m => { // gas of 20 000–180 000 K, forty times as dense as the corona, on the foot in the four rows about the equator and elsewhere, as rain would leave it
+        for (let j = 0; j < 12; j++) for (let k = 0; k < 32; k++) if ((j >= 4 && j < 8) || k % 8 === 0) { const c = m.at(m.g[0], m.g[1] + j, m.g[2] + k), more = 40 / m.rho[c]; m.en[c] += m.eos.energy(40, 0.8 * (1 + 2 * (k % 5))) - m.eos.energy(m.rho[c], m.pr[c]) + 0.5 * (more - 1) * (m.mom[0][c] ** 2 + m.mom[1][c] ** 2 + m.mom[2][c] ** 2) / m.rho[c]; for (const a of m.mom) a[c] *= more; m.rho[c] = 40; }
+        m.fill(); m.primitives(); return m;
+    };
+    const cpu = chill(globe(cfg, star, own, map, { passive: false }).m), { m: gpu, u } = globe(cfg, star, own, map), { heating: H } = shellHeating(gpu, u, own, { base: 1, far: 0.9 * 12, step: 0.5 }), device = await mhdDevice(chill(gpu)), run = await device.run(600 / u.time), got = await device.heating(); // (the map is that of the start)
+    await device.pull(); await device.close(); until(cpu, 600 / u.time);
+    const apart = gpu.total(c => Math.abs(got.map[c] - H[c])) / gpu.total(c => H[c]), worst = Math.max(...Array.from(H, (h, c) => h > 0 ? Math.abs(got.map[c] / h - 1) : 0));
+    console.log(`  the corona of a whole star, ${cpu.n.join(' × ')} cells, its first ten minutes, with cold gas laid on its foot: ${say({ cpu, gpu, run })}; what the law leaves in its cells by their lines within ${apart.toExponential(1)} of all, at most ${worst.toExponential(1)} of what a cell gets`);
+
+    // and what JS is too slow for: the wind of a star like the Sun through a dipole, the case 13 of Pantolmos & Matt (2017; on another grid
+    // Finley & Matt 2018 had 1.20·10⁻³), which closes half of the star off: the loss of mass over 4πρR²v_esc, the share of the flux that gets out
+    // and the radius up to which the field turns the wind with the star, by the angular momentum lost
+    const dipole = dipoleWind({ gamma: 1.05, sound: 0.25, alfven: 0.953, turning: 0.00393, cells: { base: 0.05, growth: 0.08, colatitude: 48 }, top: 30 }), outflow = await mhdDevice(dipole.m), { seconds } = await outflow.run(240);
+    await outflow.pull(); await outflow.close();
+    const far = through(dipole).filter(r => r.r > 8 && r.r < 25), mean = key => far.reduce((sum, r) => sum + r[key], 0) / far.length, lost = mean('mass');
+    console.log(`  a wind through a dipole, ${dipole.m.n[0]} × 48 cells, t = 240, ${seconds.toFixed(0)} s: it takes ${lost.toExponential(2)} (1.01–1.20e-3) of 4πρR²v_esc and ${mean('open').toFixed(3)} (0.258–0.275) of the flux away, and turns with the star up to ${Math.sqrt(mean('torque') / (dipole.m.rotation * lost * 4 * Math.PI * dipole.escape)).toFixed(1)} R (9.7–9.8)`);
 }

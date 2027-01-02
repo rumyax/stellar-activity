@@ -242,27 +242,37 @@ Each stage ends with a report checked against observations or the literature.
    the median and 1.2 times as dense; but the star's corona radiated 1.7–2.5 times what the Sun's does at the same flux by its iron
    lines, and most of it never rested. *Its numbers were chosen anew on 2026-12-31:* 5·10⁴ erg/s a maxwell, left within 126 Mm of the
    feet in place of 20, from print again, but picked after these faults had been seen and other lengths and forms tried, so that what
-   follows is no blind test of them. Now the star is as bright as the Sun within the errors, its quiet corona has 1.5–1.6 MK up to 2 R
-   as the Sun's in 2018 and as its streamers, nineteen twentieths of the closed corona rest, and a third of the volume of the loops with
-   tops under 100 Mm over strong fields does not, where rain was seen in 7–50% of the volume of two active regions
-   ([limits.md](limits.md)). The setups of the papers that stages 4, 5e and 5f are checked against stay, as `--published`. What the
-   links give under the law is told with each of them. The flare runs 1.6 times as fast in the corona that its line has by it, 0.4 times
-   as dense as that of Ruan et al.; the filament channel, which has dips now, condenses next to nothing by itself and holds cool gas
-   laid into its dips at the start, as if it had come up with the field, while what streams bring up one foot falls back or passes
-   through; the rope of the eruption has two and a half times the gas at its top and less high above, starts more softly and then runs
-   1.2 times as fast.
-6. **The global dynamic corona.** First what the core lacks, each with an exact or a published answer: the spherical shell with cells
-   unequal along every axis (a layered shell at rest, a uniform flow across the pole); a polytropic wind without a field, then with
-   rotation (Weber & Davis 1967); the potential field split off, and a dipole with that wind (Réville et al. 2015). These need no
-   heating. Then conduction, losses, the heating of open lines, whose constant is per maxwell of the flux found in space and not of a
-   map, and the foot of the corona on the sphere, against the steady states of loops and an open tube; the foot, the transition region
-   taken by its integral, is ready in the Cartesian core (31 December 2026) and good to 2–6% on cells of 8.5–17 Mm for loops well inside
-   the range of steady states, so that these need no thin cells at the base; near its edge it takes 4 Mm or less. Then the first star, a
-   minimum from its potential field, judged by its open flux and its open area together, by the mass and the energy of its wind and by
-   the density and temperature of its holes; the same on cells half as wide. Only then the field of the magnetofriction, and last a grid
-   drawn together around one region, where a rope can wait and erupt, over a photosphere that moves, so that flux cancels and lifts the
-   gas of a filament with it. Coarse on the laptop, fine on rented GPUs. What is known to stand in the way: [limits.md](limits.md),
-   "What waits in stage 6".
+   follows is no blind test of them. Now the star is as bright as the Sun for its magnetic flux within the errors, its quiet corona has,
+   by the steady states of its potential lines over smooth maps, 1.5–1.6 MK up to 2 R as the Sun's in 2018 and as its streamers (less on
+   a star with its wind, see 6), nineteen twentieths of the closed corona rest, and a third of the volume of the loops with tops under
+   100 Mm over strong fields does not, where rain was seen in 7–50% of the volume of two active regions ([limits.md](limits.md)). The
+   setups of the papers that stages 4, 5e and 5f are checked against stay, as `--published`. What the links give under the law is told
+   with each of them. The flare runs 1.6 times as fast in the corona that its line has by it, 0.4 times as dense as that of Ruan et al.;
+   the filament channel, which has dips now, condenses next to nothing by itself and holds cool gas laid into its dips at the start, as
+   if it had come up with the field, while what streams bring up one foot falls back or passes through; the rope of the eruption has two
+   and a half times the gas at its top and less high above, starts more softly and then runs 1.2 times as fast.
+6. **The global dynamic corona.** In parts, each after the one before is judged. *A star at a minimum with its wind* (done 2027-01-02).
+   What the core lacked, each with an exact or a published answer: the spherical shell over both poles, with cells unequal along the
+   radius; the winds of Parker and of Weber & Davis; the potential field of any map split off, and the wind through a dipole (Pantolmos
+   & Matt 2017). Then conduction, losses, the foot of the corona on the sphere and the heating by the lines of the field as it moves,
+   against a published wind, an open tube and the steady states of single lines. Then the star, its map taken from stage 1: the same
+   around its axis under two laws of heating side by side, on the map averaged around the axis and on that map with the Sun's
+   small-scale field laid over it in rings, and, under ours, in 3D on the map itself. What came out (the readme, stage 6): on the smooth
+   map, which has next to no field at low latitudes, the belt of closed lines hangs by a thread or blows open under our law and rests
+   under the other. With the rings it rests under either: the star has a belt as high as the Sun's and nearly as many electrons high up,
+   but little open flux and no fast wind, and its closed corona is 0.2–0.4 MK too cool, under our law up to 2 R and under the other low
+   down. So a quiet day does not tell which kind of law heats the corona. It does tell, once the map has small-scale field, that within
+   126 Mm the heat is left too low, 1.2 MK at 1.5–2 R for the 1.4–1.65 of streamers; with 300 Mm our law does there what the other does,
+   but how long the way should be a quiet day hardly tells. And it tells how much heat comes up, by the density low down, but only
+   together with the iron of the corona: 5·10⁴ erg/s a maxwell are enough if that is four times as abundant as in the photosphere, as
+   tomography takes it, and up to two times too little by what does not hang on iron, the light of an eclipse and the ratios of spectral
+   lines. Some 8·10⁴ within 300 Mm would bring the star near to both, but on maps without small-scale field they would make its corona
+   far too hot. *Next, in this order as far as it is known now:* waves that push the wind, in place of heat left higher, in 1D and on
+   the star that is the same around its axis; small-scale field in patches, by a law of the sizes of small bipoles, in 3D on cells of
+   1–1.5° (a rented GPU), and with it both numbers of the law chosen anew, with one abundance of iron in the losses and in all that it
+   is held against; then the field of the magnetofriction handed over, with its currents; and last a grid drawn together around one
+   region, where a rope can wait and erupt, over a photosphere that moves, so that flux cancels and lifts the gas of a filament with it.
+   What is known to stand in the way: [limits.md](limits.md), "What waits in the rest of stage 6".
 7. **Other stars.** Their parameters from 1D stellar models: the Rossby number sets the activity; thin flux tubes rising
    through the profile's envelope set the emergence latitudes (polar spots of fast rotators, Schüssler & Solanki 1992). The
    young Sun, K and M dwarfs, slingshot prominences beyond the corotation radius (Jardine & Collier Cameron 2019).

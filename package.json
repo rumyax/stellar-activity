@@ -10,7 +10,8 @@
     "scripts": {
         "star": "node ./src/star-report.js",
         "spin": "node ./src/spin.js",
-        "checks": "node ./src/checks.js",
+        "checks": "node ./src/checks.js && node ./src/checks-shell.js",
+        "checks:shell": "node ./src/checks-shell.js",
         "checks:gpu": "node ./src/checks-gpu.js",
         "surface": "node ./src/surface-run.js",
         "corona": "node ./src/corona-run.js",
@@ -23,6 +24,7 @@
         "trac-line": "node ./src/trac-line-run.js",
         "rope": "node ./src/rope-run.js",
         "eruption": "node ./src/eruption-run.js",
+        "globe": "node ./src/globe-run.js",
         "video": "node ./src/video.js",
         "bench": "node ./bench/cpu.js",
         "bench:gpu": "node ./bench/gpu.js"

@@ -109,6 +109,14 @@ const pushed = (r, pf, c, gamma, p) => {
     const x = (p / pf) ** ((gamma - 1) / (2 * gamma)); return [2 * c / (gamma - 1) * (x - 1), c / gamma * x / p];
 };
 const pressed = (r, pf, c, gamma, w) => { const g = (gamma + 1) / 4; return w > 0 ? pf + r * w * (g * w + Math.sqrt(g * g * w * w + c * c)) : pf * Math.max(0, 1 + (gamma - 1) / 2 * w / c) ** (2 * gamma / (gamma - 1)); };
+// how gas (density r, pressure pf, sound c) that comes up at v streams out through a hole under it into nothing, or as fast as it can cool on
+// its way down (`sink`, for a pressure of 1): the flux of mass J, below zero, what the momentum through the hole has over pf, and J/r, the speed
+// that goes with the heat of the gas above (at the speed in the hole itself the gas has cooled by as much as it moves)
+export const drain = (r, v, pf, c, sink, gamma) => {
+    const star = Math.max(0, 2 / (gamma + 1) * (c - (gamma - 1) / 2 * v)), streams = -v >= c, x = star / c, J = streams ? r * v : -r * star * x ** (2 / (gamma - 1)), most = -sink * pf * pf;
+    if (J < most) return [most, most * most / r, most / r];
+    return streams ? [J, J * v, v] : [J, pf * (x ** (2 * gamma / (gamma - 1)) - 1) - J * star, J / r];
+};
 // What goes through a foot: the pressure p in the region, the flux of mass J that goes up (for a unit of area across the field), `through`
 // (see `reaching`) and the most heat that the region takes, from the plasma at the foot of the corona, its density r, pressure pf, sound c
 // and velocity u up the field, and the heat (`rest`, `warm`; `sink`: the most that can cool its way down, for a pressure of 1). The region

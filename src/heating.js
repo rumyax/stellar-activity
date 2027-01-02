@@ -34,8 +34,11 @@ export const upright = (L, slanting, through, hold = 1.5 * Mm, rise = 5 * Mm) =>
 // what it is, for the pages of the reports; slanted: whether its lines are those of the global field
 export const described = ({ perFlux, network, within }, slanted = false) => `the one law of heating (${perFlux / 1e4}×10⁴ (B + ${network} G) erg cm⁻² s⁻¹ up a foot, B the ${slanted ? 'flux density through the surface' : 'field'} there, left behind over ${within} Mm)`;
 
-// config.json's `heating`: perFlux c (erg s⁻¹ Mx⁻¹), network B₀ (G), within and open: λ of closed and of open lines (Mm)
-export const heating = ({ perFlux, network, within, open }) => {
+// config.json's `heating`: perFlux c (erg s⁻¹ Mx⁻¹), network B₀ (G), within and open: λ of closed and of open lines (Mm); outward: what goes up
+// an open line for each Mx, without the network, if it is not c (B + B₀). And a law of another kind, to hold this one against: with `follows`
+// what comes up by the flux itself is left all along a closed line in proportion to B^follows for each Mx, as waves that follow the field
+// leave it, and only the share of the network falls off from the feet, within `within` Mm
+export const heating = ({ perFlux, network, within, open, outward = null, follows = null }) => {
     for (const [name, value] of Object.entries({ perFlux, network, within, open })) if (!Number.isFinite(value)) throw new Error(`the law of heating needs a number for ${name}, not ${value}`);
     const closedWay = within * Mm, openWay = open * Mm;
     // what a foot where the field is B (G) sends up its line for each Mx, erg s⁻¹
@@ -43,11 +46,13 @@ export const heating = ({ perFlux, network, within, open }) => {
     // the share of it left behind per cm at the way x from the foot of a line of length L (cm), Infinity for an open one; over the line it adds up to 1
     const share = (x, L) => L < Infinity ? Math.exp(-x / closedWay) / (-closedWay * Math.expm1(-L / closedWay)) : Math.exp(-x / openWay) / openWay;
     // the heating (erg cm⁻³ s⁻¹) at a place with the field B (G), the ways x1 and x2 (cm) from it along its line to the feet, where the
-    // fields are B1 and B2; Infinity for a way that comes to no foot
-    const rate = (B, x1, B1, x2, B2) => B * ((x1 < Infinity ? power(B1) * share(x1, x1 + x2) : 0) + (x2 < Infinity ? power(B2) * share(x2, x1 + x2) : 0));
+    // fields are B1 and B2; Infinity for a way that comes to no foot. Sum: ∫ B^follows ds along the whole line, for a law that follows the field
+    const rate = (B, x1, B1, x2, B2, sum = null) => x1 + x2 === Infinity && outward !== null ? B * outward * ((x1 < Infinity ? share(x1, Infinity) : 0) + (x2 < Infinity ? share(x2, Infinity) : 0))
+        : follows !== null && x1 + x2 < Infinity ? B * perFlux * (2 * B ** follows / sum + network * (share(x1, x1 + x2) / B1 + share(x2, x1 + x2) / B2))
+        : B * ((x1 < Infinity ? power(B1) * share(x1, x1 + x2) : 0) + (x2 < Infinity ? power(B2) * share(x2, x1 + x2) : 0));
     return {
-        power, share, rate,
+        power, share, rate, numbers: { perFlux, network, within: closedWay, open: openWay, outward, follows },
         // along a whole closed line: at each of its points, s (cm) from the first foot, with the field B (G) there
-        along: (s, B) => { const last = s.length - 1, L = s[last] - s[0]; return Float64Array.from(s, (at, i) => rate(B[i], at - s[0], B[0], L - at + s[0], B[last])); },
+        along: (s, B) => { const last = s.length - 1, L = s[last] - s[0]; let sum = 0; if (follows !== null) for (let i = 1; i <= last; i++) sum += (s[i] - s[i - 1]) / 2 * (B[i] ** follows + B[i - 1] ** follows); return Float64Array.from(s, (at, i) => rate(B[i], at - s[0], B[0], L - at + s[0], B[last], sum)); },
     };
 };

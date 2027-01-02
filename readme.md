@@ -14,27 +14,35 @@ lifting it would take: [docs/limits.md](docs/limits.md).
 heated by the one law of the whole chain. Right: the corona with currents of stage 3 a year after that maximum, after five years of
 driving: closed field lines from white (untwisted) to green (a turn or more), open ones in blue and orange by polarity.*
 
-**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done. Since 28 December 2026 one law heats the corona of
-every link, since 31 December with new numbers from the literature: 5·10⁴ erg/s for each maxwell at the foot of a line, 3 G of network
-that the maps lack included, left behind with an e-folding length of 126 Mm. By it the star's closed corona radiates 0.8–1.4 times what
-the Sun's does at the same magnetic flux as its iron lines give it, 0.6–1.1 times by its irradiance in whole bands, and nineteen
-twentieths of it by volume stand in a steady state. So do 119 of 120 lines through its filaments: next to no gas condenses along them by
-itself any more, but cool gas laid into their dips mostly stays there for the day and a half that it was followed. Both numbers were
-taken after others had been held against the Sun, and lengths from 80 to 139 Mm do as well. The corona with currents, over the rise and
-the maximum of a cycle and for four random draws of its active regions, keeps the hemispheric rule in 79 ± 3% of its filament channels,
-but not at the polar crowns; its free energy is 26 ± 2% of the potential one, and it lets a flux rope go every six days (on a finer
-grid, tried for one of the four, it holds a fifth more energy and lets one go every four). The MHD core of stage 5 (JS and WGSL, with
-gravity, radiation, conduction and resistivity, a pluggable equation of state) passes the standard tests and the GEM reconnection
-challenge. Since 31 December 2026 a corona can stand in it on a transition region taken by its integral, for cells far wider than that
-region, as the globe of stage 6 will have them. It runs the 2.5D standard flare with TRAC, reconnected by a resistivity that sets in
-where the sheet has thinned to a few cells (in the corona of Ruan et al. 2020 an M1.5 flare at 0.055–0.062 of B₀v_A, its soft X-rays as
-hot as theirs; in the thinner one of the law at the same rate, in units of a v_A 1.6 times as high), and by the grid alone on up to
-2048² cells; the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by evaporation and thermal instability, on 1536 ×
-1024, and a filament channel under the one law, in whose dips cool gas laid there at the start, as if it had come up with the field,
-stands for the 12 hours that it was followed, while what streams throw up falls back or passes through; and the eruption of a flux rope
-in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s, with a weak C flare under it; in the corona of the
-law, with more gas in the rope and less high above it, it starts more softly and then, like for like on cells of 3 Mm, runs faster. The
-global dynamic corona (stage 6) comes next.
+**Status:** work in progress; results are not peer-reviewed. Stages 0–5 are done, and the first part of stage 6: a star at a minimum
+with its corona and its wind. Since 28 December 2026 one law heats the corona of every link, since 31 December with new numbers from the
+literature: 5·10⁴ erg/s for each maxwell at the foot of a line, 3 G of network that the maps lack included, left behind with an
+e-folding length of 126 Mm. By it the star's closed corona, as its potential field shapes it (stage 2), radiates 0.8–1.4 times what the
+Sun's does at the same magnetic flux as its iron lines give it, 0.6–1.1 times by its irradiance in whole bands, and nineteen twentieths
+of it by volume stand in a steady state. So do 119 of 120 lines through its filaments: next to no gas condenses along them by itself any
+more, but cool gas laid into their dips mostly stays there for the day and a half that it was followed. Both numbers were taken after
+others had been held against the Sun, on smooth maps, where lengths from 80 to 139 Mm do as well; the whole star asks for longer ones
+(below). The corona with currents, over the rise and the maximum of a cycle and for four random draws of its active regions, keeps the
+hemispheric rule in 79 ± 3% of its filament channels, but not at the polar crowns; its free energy is 26 ± 2% of the potential one, and
+it lets a flux rope go every six days (on a finer grid, tried for one of the four, it holds a fifth more energy and lets one go every
+four). The MHD core of stage 5 (JS and WGSL, with gravity, radiation, conduction and resistivity, a pluggable equation of state) passes
+the standard tests and the GEM reconnection challenge. Since 31 December 2026 a corona can stand in it on a transition region taken by
+its integral, for cells far wider than that region, as the globe of stage 6 has them. It runs the 2.5D standard flare with TRAC,
+reconnected by a resistivity that sets in where the sheet has thinned to a few cells (in the corona of Ruan et al. 2020 an M1.5 flare at
+0.055–0.062 of B₀v_A, its soft X-rays as hot as theirs; in the thinner one of the law at the same rate, in units of a v_A 1.6 times as
+high), and by the grid alone on up to 2048² cells; the 2.5D prominence of Xia et al. (2012), condensed in a sheared arcade by
+evaporation and thermal instability, on 1536 × 1024, and a filament channel under the one law, in whose dips cool gas laid there at the
+start, as if it had come up with the field, stands for the 12 hours that it was followed, while what streams throw up falls back or
+passes through; and the eruption of a flux rope in 3D on 186 × 212 × 187, an ejection of 3.0·10¹⁵ g whose top rises at 1560 km/s, with a
+weak C flare under it; in the corona of the law, with more gas in the rope and less high above it, it starts more softly and then, like
+for like on cells of 3 Mm, runs faster. In a spherical shell the core holds the whole star over both poles and drives its wind. A star
+at a minimum that is the same all around its axis, with as much small-scale field laid over its map as the Sun has, comes to rest with
+polar holes of 7–8% of the surface and a belt of closed lines up to 3.5–3.7 R, as the Sun has them. But its open flux is that of the Sun
+at the weakest of its last three minima (at the other minimum tried still less), its closed corona is 0.2–0.4 MK too cool, and, as
+nothing but heat pushes the wind yet, there is no fast one. (In 3D it was run on a map without such field, and there its belt has not
+come to rest.) Under a rival law, which leaves the same heat higher up its closed lines, the star is up to 0.2 MK hotter at 1.35–2 R. So
+it is under ours with a longer e-folding length: a quiet day does not tell which kind of law heats the corona, but it tells that the 126
+Mm are too short and, by the light of an eclipse, 5·10⁴ erg/s for a maxwell rather too little.
 
 **Running it:** Node 22.2 or newer and nothing to install (no dependencies); Chrome with WebGPU on Vulkan for the GPU stages and
 the MHD; ffmpeg for the videos. Each stage below ends with its commands; `npm run checks` and `npm run checks:gpu` test the
@@ -245,11 +253,12 @@ what the quietest Sun holds on pixels of 1–2″, 3.0–3.9 G (Stenflo 2012; To
 2.2–3.1 G, of which 3 is taken. The length is that over which the waves that widen the spectral lines of one long loop, at an active
 region, lose their energy, 126 ± 19 Mm ([Gupta, Del Zanna & Mason 2019](https://arxiv.org/abs/1905.08194)). The lengths in print, each
 taken for a maxwell, do not agree, from 10 Mm on warm loops of active regions to no fall at all, and by all that the model can be
-compared with, 80 to 139 Mm do about as well. (Until 31 December 2026 c was 8·10⁴, a term that Schrijver et al. (2004) propose for long
-lines, and the length 20 Mm, by loops of active regions alone: the star was 1.7–2.5 times too bright, 98–100% of its closed corona by
-volume had no state of rest, and filaments condensed because their heat had been put at their feet.) Eleven ways to leave the heat
-behind, side by side with the Sun: [docs/architecture.md](docs/architecture.md), "The heating"; whose numbers they were compared with:
-[docs/references.md](docs/references.md).
+compared with, 80 to 139 Mm do about as well. All of that was on maps without small-scale field; with it, as the whole star of stage 6
+shows, 126 Mm are too short, and the constant may be too small. (Until 31 December 2026 c was 8·10⁴, a term that Schrijver et al. (2004)
+propose for long lines, and the length 20 Mm, by loops of active regions alone: the star was 1.7–2.5 times too bright, 98–100% of its
+closed corona by volume had no state of rest, and filaments condensed because their heat had been put at their feet.) Eleven ways to
+leave the heat behind, side by side with the Sun: [docs/architecture.md](docs/architecture.md), "The heating"; whose numbers they were
+compared with: [docs/references.md](docs/references.md).
 
 ***How good:***
 | | This model | Observed, or modeled elsewhere |
@@ -289,8 +298,8 @@ behind, side by side with the Sun: [docs/architecture.md](docs/architecture.md),
   within which lines leave their heat was taken from print, but after eleven ways of leaving it had been set beside the Sun, and several
   do as well (docs/architecture.md, "The heating"). And at a minimum the potential field of the closed lines is not to be trusted: the
   gas that the law puts on the closed lines presses harder than their field, 1.5–5 times in the mean from 1.03 to 1.5 R and harder than
-  it nearly everywhere above, as in a streamer of the Sun ([Li et al. 1998](https://doi.org/10.1086/306244)). Such lines would swell and
-  in part open, which is for stage 6.
+  it nearly everywhere above, as in a streamer of the Sun ([Li et al. 1998](https://doi.org/10.1086/306244)). Such lines swell and
+  in part open, as the whole star of stage 6 shows.
 - The cores of active regions are too cool. Where the field hardly falls from the feet of a loop to its top, 400–800 G give 2.8–4 MK by
   the law; where it falls to 0.4, as over real regions, 800 G give 2.8–3.3. Heat that comes in bursts to few lines at a time would make
   them hotter; steady heat to all lines does not.
@@ -327,7 +336,8 @@ is smooth.
   cycle video) and `spin` (frames of a turn at the first maximum), or null; `seed`
 
 ***`config.json`, `heating`,*** the law for all links: `perFlux` c (erg s⁻¹ Mx⁻¹), `network` B₀ (G), `within` — the length λ from a foot
-over which the heat left along a closed line falls e-fold (Mm); `open` — that on open lines (Mm; it waits for stage 6).
+over which the heat left along a closed line falls e-fold (Mm); `open` — that on lines that never come down (Mm; no run uses it: a line
+that leaves a box is heated as a closed one twice as long, and the open lines of the whole star have their own, `globe.heating`).
 
 ***A run*** goes into `runs/<start>-corona/`: `config.json`; `history.json` with a record every 27 days (open flux, tilt of the
 current sheet, axial dipole, polar fields, unsigned flux) and the numbers of the snapshots; `report.html`; `corona.mp4` (field lines
@@ -857,9 +867,9 @@ while resistive MHD reconnects only as fast as its resistivity lets it. The reco
 - 99% of the magnetic energy released becomes heat (the resistivity dissipates the whole sheet, not only the X line); the jets
   carry 4% of it at most.
 
-***Limits of the core:*** no Hall term; Cartesian grids that can be stretched but do not refine where the flow asks for it, and no
-spherical geometry; the ideal gas only; a field that turns within fewer than about 16 cells is taken for a current sheet, and what
-the grid smears off it becomes heat.
+***Limits of the core:*** no Hall term; grids, boxes or spherical shells (stage 6), that can be stretched but do not refine where the
+flow asks for it; the ideal gas only; a field that turns within fewer than about 16 cells is taken for a current sheet, and what the
+grid smears off it becomes heat.
 
 ***`config.json`, `gem`:*** `cells` — the grids at the resistivity `resistivity`; `scan` — `cells`, `resistivity` (a list): one
 grid at other resistivities; `thin` — a list of runs with the resistivity of thin sheets, as in the flare below, each `cells`,
@@ -1529,6 +1539,178 @@ The default ropes, five of them on cells of 1/16 of their height, take 29 minute
 eruption, 74 × 82 × 84 cells of 3 Mm, some 90. The ropes of the table, on cells of 1/32 and followed for up to 160 τ_A, took 4–36
 minutes each on a rented RTX 4090, with up to nine other runs beside them, the eruption on 1 Mm cells (`cells` with `rope` 1, `low` 0.3,
 `growth` 0.05) 52, and 8 more for its page and video (docs/running.md).
+
+## :globe_with_meridians: Stage 6: the corona of the whole star and its wind
+
+The first part of the stage: a star at a minimum of its cycle with its corona and its wind, by the MHD core of stage 5 in a spherical
+shell, and the same star under two laws of heating side by side, to see whether a quiet day can tell them apart. No eruptions yet, no
+currents from stage 3, a photosphere at rest.
+
+![The star at a minimum under the law of heating, in 3D: its corona as at a total eclipse and in the light of plasma around 1.6 MK (top), and temperature, density and speed of the wind on the plane through the axis (bottom)](docs/images/globe.png)
+
+*The star in 3D. Top left: its corona as at a total eclipse, by the light of the disk that its electrons scatter, brightened with the
+distance (× r⁴); the belt of closed lines about the equator, 48 hours after the start in 3D still swollen and opening at some
+longitudes, reaches past the edges of the picture at 5 R. Top right: the light of plasma around 1.6 MK, dark over the polar holes.
+Bottom: temperature, density (× r²) and outward speed on the plane through the axis out to 4 R, on the first two the lines of the field,
+closed ones in gold and open ones in blue; the stripe along the axis in the speed is an error of the grid, not of the star
+([docs/limits.md](docs/limits.md)).*
+
+***What is new in the core.*** A shell over both poles and all around, in the frame that turns with the star
+([docs/architecture.md](docs/architecture.md), "The spherical shell"). Around the poles, where the cells narrow to needles, they go in
+groups, and the time step is some thirteen times as long for it. An atmosphere stays at rest to 2·10⁻¹⁵ of the sound; the winds of
+Parker and of a star that turns fast in a radial field lose their mass within 0.25% of their exact solutions on cells of 0.02 R. A wind
+through a dipole like the Sun's takes 1.02·10⁻³ of 4πρR²v_esc away, where Pantolmos & Matt (2017) have 1.01 and two cases of Finley &
+Matt (2018) 1.20·10⁻³ between them, and laid on its side in 3D it does within 2% what it does along the axis; but it turns with the star
+up to 10.5 R for their 9.8, and why is open. And two errors of the scheme that no test of the boxes had shown were found on the way, and
+mended in the shell (the boxes of stage 5 still have them): a field that alternates from cell to cell grew by itself beside the
+potential field that the core splits off, and cold gas lying on the foot of the corona was given energy out of nothing by its weight
+([docs/limits.md](docs/limits.md)).
+
+***The star*** stands on the map of stage 1 at the minimum after its second cycle (day 8036, 0.77·10²³ Mx through the surface), in a
+shell of 80 × 64 × 128 cells out to 25 R, 2.8° wide and 8.9 Mm high at the surface. It was run the same all around its axis first (80 ×
+64 cells, on the map averaged around the axis, 0.58·10²³ Mx), for 160 hours of its time, then on from there in 3D on the map itself. Its
+closed lines are heated by the one law of the chain. Up open ones go 6·10⁴ erg/s for each maxwell, as the Sun's wind carries
+(5.7–6.7)·10⁴ for each maxwell of the flux found in space; so the power of the wind is put in. This heat falls off e-fold within 1200
+Mm, a length that was chosen after a first star, with 490, had turned out with too slow a wind, and that stands in for the waves that
+push the real one. By these two numbers each maxwell lifts (1.8–1.9)·10⁻¹¹ g/s once the star is at rest, and the gas over the poles has
+its speed, density and temperature, whatever the map and the law of the closed lines: none of that is a test. What comes out is how much
+of the flux is open and what the closed corona is like.
+
+***Small-scale field.*** Averaged around the axis the map has next to no field at low latitudes, 0.15 G below 45°, where the Sun has
+three gauss in small patches of both signs. The law makes up for them with the heat that 3 G of network would bring, but on such a map
+this heat goes into lines four times as long as the Sun's. So the stars that are the same around their axis were run once more with
+those 3 G laid on the map as a field: rings around the axis from pole to pole, 11° wide and of both signs by turns, and no share of the
+network in the law any more (`npm run globe -- --rings`). That is what the Sun has, by two yardsticks: 2.0·10²³ Mx go through the
+surface, for its 1.8–2.4 on fine pixels, and the closed lines through 1.025–1.225 R, the heights that tomography sees (the corona worked
+out in 3D from the images of two weeks), are 0.6 R long in the median, for its 0.5; on the bare map they are 2.1 R long.
+
+***The other law*** is one of waves that follow the field. By the law of the chain all heat falls off e-fold within 126 Mm from the
+feet; by the other what goes with the flux is left all along the line, and only the share of the network low, within 21 Mm. As much
+comes up every foot by either, and open lines are heated alike, so that stars with the same open flux have the same wind by
+construction. The two can differ in the closed corona alone and in how much of the flux is open.
+
+| | Bare map averaged around the axis: the law | the other law | The map itself, in 3D, not at rest: the law | With the Sun's small-scale field in rings: the law | the other law | the law within 300 Mm | The Sun at its minima |
+|---|---|---|---|---|---|---|---|
+| Mass loss, 10¹² g/s | 0.79–0.81 | 0.68–0.70 | 0.83–1.11 | 0.60–0.61 | 0.67–0.68 | 0.65–0.67 | 1.3 in 1996, 0.9 in 2008–09 |
+| Open flux at 20 R, 10²² Mx | 4.26–4.29 | 3.69–3.73 | 4.23–4.58 | 3.25–3.27 | 3.54–3.59 | 3.46–3.53 | 5–10 in 1994–97, 3.2–5.2 in 2008–09, 7.0 in 2018–20 |
+| … over that of a potential field with a source surface | 1.07 | 0.93 | 1.05 | 0.82 | 0.89 | 0.88 | 1.4–2, but 1 in 1996 by one analysis |
+| Power of the wind, 10²⁷ erg/s (put in for each maxwell) | 2.55–2.59 | 2.21–2.25 | 2.61–3.24 | 1.97–1.98 | 2.19–2.22 | 2.13–2.17 | 3.5–5 |
+| Torque of the wind, 10³⁰ erg | 0.71–0.72 | 0.53–0.54 | 0.77–0.97 | 0.39–0.40 | 0.48–0.49 | 0.46–0.47 | 2.3–2.9 by the open flux found in space, 0.35 by maps, both on average over two cycles |
+| Polar holes, % of the surface; their edges | 14.3; 56° N, 62° S | 10.7; 62° N, 65° S | 16.5; 52° N, 63° S | 6.7; 68° N, 70° S | 7.6; 68° N, 68° S | 7.0; 68° N, 69° S | 5–15; 60–69° |
+| Open within 65° of the equator, % of the surface | 5.0 | 1.3 | 10.3 | 0.0 | 0.0 | 0.0 | 1–2 |
+| Holes at 1.055 R, 10⁷ cm⁻³; MK | 3.1; 1.17 | 3.3; 1.14 | 3.9; 1.17 | 3.1; 1.17 | 3.1; 1.16 | 3.3; 1.16 | 4.6–6.6; 0.97–1.13 |
+| High closed lines there | 12.9; 1.40 | 15.1; 1.07 | 11.9; 1.55 | 10.3; 1.16 | 9.3; 1.17 | 9.7; 1.19 | 7.0–9.9; 1.36–1.59 |
+| Low closed lines there | 12.4; 1.41 | 12.4; 0.97 | 13.2; 1.67 | 13.1; 1.06 | 13.2; 1.05 | 12.9; 1.08 | 9.4–12.4; 1.09–1.55 |
+| Rise of the temperature along the legs of high and of low lines, MK for a radius, in the median of those on which it rises | 0.7, 3.6 | 1.1, 1.7 (on 7% of the low ones; on the others it falls) | 1.0, 2.5 | 1.2, 1.8 | 2.1, 1.7 | 2.0, 2.0 | 2.4, 2.3 |
+| Closed gas at 1.35, 1.5 and 2 R, MK | 1.39, 1.36, 1.31 | 1.21, 1.29, 1.29 | 1.54, 1.50, 1.34 | 1.17, 1.22, 1.23 | 1.30, 1.41, 1.45 | 1.30, 1.38, 1.39 | 1.4–1.65 in streamers |
+| Top of the closed belt, R | 3.4 | 3.4 | 11.7 | 3.7 | 3.5 | 3.7 | 3–4, the cusps of streamers |
+| Pressure of the gas over that of the field on closed lines, 1.05–1.5 R | 4.4 | 1.0 | 2.3 | 0.6 | 0.7 | 0.7 | over 1 from 1.5 R on in a streamer |
+| Electrons between 1.5 and 3.7 R, 10⁴⁰ | 2.8 | 2.3 | 4.6 | 2.1 | 1.8 | 2.0 | 2.0–2.8 |
+| Light they scatter over the equator at 1.15, 1.25 and 1.5 R, 10⁻⁷ of the middle of the disk | 4.9, 2.5, 0.7 | 3.7, 1.8, 0.5 | 6.2, 3.4, 1.0 | 3.9, 1.7, 0.4 | 3.9, 1.6, 0.4 | 4.0, 1.7, 0.4 | 6–9, 2.7–4.5, 0.8–1.3 on 2 July 2019 |
+| Emission measure at 0.5–2 MK from one side, 10⁴⁹ cm⁻³; its mean temperature, MK | 0.9; 1.09 | 0.8; 0.94 | 0.9; 1.33 | 0.9; 0.93 | 0.9; 0.92 | 0.9; 0.93 | 2.2–2.4; 1.15–1.21 |
+| … at 1.3–1.6 MK alone, 10⁴⁸ cm⁻³ | 2.6 | 0.5 | 3.7 | 0.1 | 0.2 | 0.2 | 5.1–7.4 |
+| Speed at 20 R over the poles (put in, by how high the heat of open lines is left) and near the equator, km/s | 462, 328 | 467, 328 | 462, 289 | 498, 316 | 494, 335 | 495, 330 | 470, 280 |
+
+(Means over the last 24 hours of each run; two numbers with a dash between them: the least and the most of those hours, in 3D for a star
+that is still changing. High closed lines rise over 1.25 R, low ones do not; beside the densities at 1.055 R stand the mean temperatures
+along the lines from 1.02 to 1.25 R, as tomography has them. The densities of the Sun's holes and closed lines are tomography's, with
+four times the iron of the photosphere. Who measured the numbers of the Sun is told beside them in
+[docs/references.md](docs/references.md), "Where the model stands against them", and on the page of every run.)
+
+- *Without small-scale field the belt of closed lines hangs by a thread under the law of the chain.* Nine tenths of the heat of its
+  closed lines are those of a network that the map does not hold, and a sixth of it is left above 1.1 R; low down the gas presses four
+  times harder than the field. The belt swells to 5.8 R, hardly farther than with the Sun's field (5.6), before it comes to rest at 3.4.
+  On cells half as wide it does not: it opens after some 70 hours, and a third of the surface or more stays open. At the minimum before
+  (day 4018), whose map is weaker still at low latitudes, it opens within two days on the wide cells too, with half of the surface and
+  nearly all the flux. Under the other law, which on such a map leaves a third as much heat above 1.1 R, it rests each time.
+- *With it the belt rests* under either law and at both minima, up to 3.4–3.7 R, where the streamers of the Sun have their cusps at 3–4.
+  On cells half as wide, tried for day 8036, it first swells to 10 R, under the other law to 14, and closes again: up to 4.1 and 3.0 R
+  after 120 hours, not quite at rest yet, for the open flux still grew by 2 and 6% in the last day, with the same temperatures within
+  0.04 MK. It is the field that holds it and not that less heat goes up long lines: at the minimum of day 4018, where the belt opens on
+  the bare map, it rests with half of the field and all of the heat, and with half of the heat and none of the field it opens, only
+  later.
+- *What is not like the Sun then.* The closed corona is too cool, by 0.2–0.4 MK under the law: 1.17–1.23 MK from 1.35 to 2 R, where
+  streamers have 1.4–1.65, and 1.16 on high lines lower down for 1.36–1.59 by tomography, or some 1.3 by the spectra of the west limb on
+  2 July 2019. It is dim: two fifths of the Sun's emission measure, and 0.4–0.65 of the light that its electrons scatter low over the
+  equator, though tomography has the Sun as thin as the star (why: below). The holes are too thin low down, 3.1–3.3·10⁷ cm⁻³ for 4.6–6.6
+  by tomography. Less flux gets out than of a potential field, 0.8–0.9 of it, where the Sun has 1.4–2 times as much; and with it the
+  wind is weak, 0.6–0.7·10¹² g/s for 0.9–1.3 and 2.0–2.2·10²⁷ erg/s for 3.5–5, and its torque, 0.4–0.5·10³⁰ erg for 2.3–2.9 by the open
+  flux found in space (0.35 by maps), on average over two cycles. And there is no fast wind: with all its energy turned into motion it
+  would have 620 km/s at most at the Earth's distance, where Ulysses met 750.
+- *In 3D*, on the map itself, the belt has not come to rest. Below 45° of latitude that map has 0.6 G where its average around the axis
+  has 0.15, but most of it in the remains of a few active regions, and a tenth of a gauss or less in half of the cells there. The belt
+  filled with gas, swelled to 13 R in 32 hours and was opening at the longitudes with the least field when the run ended, 48 hours after
+  the start. Its closed corona is hotter than that of the star that is the same around its axis, 1.5 MK at 1.35–1.5 R, but too hot low
+  down, 1.67 MK on low lines for 1.09–1.55. Small-scale field in 3D takes patches on finer cells, and a rented GPU.
+
+***Can a quiet day tell the two laws apart?*** It does not tell of which kind the law is, but it does tell that the heat is left too
+low, and, with a doubt, that there is too little of it.
+
+On the map without small-scale field the two laws lie 0.3–0.4 MK apart low down, ours the nearer one to the Sun. But that is the heat of
+a network that the map does not have, in lines four times too long. With the Sun's small-scale field they are alike low down, and both
+too cool there, and part higher up: at 1.35–2 R the law of the chain has 1.17–1.23 MK and the other 1.30–1.45, and along the legs of
+high lines the temperature rises by 1.2 and 2.1 MK for a radius, where tomography had 2.4. At the other minimum it is the same with two
+thirds of the difference, 1.13–1.17 and 1.21–1.31, and a third of it in that rise, 1.1 and 1.4. That speaks for heat left higher up, but
+not for the other law alone, for ours does as much with a longer way: left within 300 Mm in place of 126, the same heat gives 1.30–1.39
+MK at 1.35–2 R at the first minimum and 1.23–1.28 at the other. Steady states of single lines, worked out on eight maps with rings or
+patches, ask for 200–350 Mm, though anything from some 150 Mm to no fall at all does within the spread of what was measured.
+
+How much heat comes up the density low down tells. But what density is measured on the Sun hangs on how much iron its corona is taken to
+hold. Tomography, which sees the light of iron, takes four times as much as the photosphere has, and by it the star is as dense as the
+Sun. The Sun's emission measure, of which the star has two fifths, is worked out with as much iron as the photosphere has; with four
+times as much it would be a quarter of that. What does not hang on iron, the light of the eclipse of 2019 and the ratios of spectral
+lines, gives the Sun some 1.5 times as much gas as the star has, or more, and then the law wants up to twice the heat.
+
+Three stars more, with more heat, part the two. With twice as much, 10⁵ erg/s a maxwell within 126 Mm, the star scatters as much light
+over the equator as the Sun did at the eclipse, 7.2, 3.3 and 0.8·10⁻⁷ at 1.15, 1.25 and 1.5 R, and has nine tenths of its emission
+measure, but from 1.35 to 2 R it is as cool as before, 1.21–1.22 MK. Only the longer way makes it hotter there. With both, 8·10⁴ within
+300 Mm, its belt is as dense as the Sun's quiet streamers within a tenth from 1.05 to 1.3 R, it scatters 6.1, 2.8 and 0.7·10⁻⁷, and has
+1.34–1.40 MK; and the other law with as much heat makes nearly the same star. (These numbers were picked after the comparison, so this
+is no test of them.)
+
+So of the two numbers of the law, both chosen on smooth maps, 126 Mm come out too short on a map with the Sun's small-scale field, and
+5·10⁴ erg/s a maxwell, though right within a factor of two, is rather too small, unless the corona holds four times the iron of the
+photosphere. They stay as they are until the star has such field in patches, in 3D: rings are a makeshift, and on the smooth maps of the
+earlier stages larger numbers would make the corona 2.1–2.3 MK hot ([docs/architecture.md](docs/architecture.md), "The heating").
+
+***Limits of the star*** (all of them, with what each would take: [docs/limits.md](docs/limits.md)): a map without the network and the
+small bipoles of the Sun, for which rings around the axis can stand in but not in 3D; no waves that push the wind, in whose place the
+heat of open lines is left higher; one temperature for electrons and protons; a sheet in the belt as thick as a cell, reconnected by the
+grid; pure hydrogen; one day, from its potential field, without currents, with nothing moving below and nothing erupting.
+
+***`config.json`, `globe`:*** `day` — of the photosphere of stage 1; `cells` — `base` (Mm, about the height of the lowest: fitted to the
+shell, 8.5 gives 8.9), higher by `growth` of the way out, `colatitude`, `longitude` (a power of two; 1: only the star that is the same
+all around its axis); `top`, `source` (R: the outer end; the source surface of the start); `start` — `temperature` (MK) and `density`
+(cm⁻³) of the wind it begins with; `conduction` — `coefficient`, `saturation` and `stages` as for the flare (no `trac`); `heating` —
+`outward` (erg s⁻¹ Mx⁻¹) up open lines, left within `open` (Mm), the lines followed anew `every` so many minutes, out to `far` of the
+top, `step` of a cell at a time; `rivals` — other laws in place of `heating` of stage 2, each with a `name` and what differs, `follows`
+among it: the power of the field by which what goes with the flux is left along a line (the last star in the table had `within` 300 in
+place of the 126 of `heating`); `rings` — the small-scale field of `--rings`: `field` (G, on average; as much is taken off the `network`
+of every law) and `width` of a ring (degrees of latitude, a whole number of them in 90); `alfven` (km/s, the largest Alfvén speed);
+`hours` around the axis, `round` in 3D, `every` (hours between measures), `average` (the last hours that the page takes the means of).
+
+***A run*** goes into `runs/<start>-globe/`: `config.json`; `history.json` (every measure of every run, and the pictures at its end);
+`state-<n>.f32` (the last state of the n-th run, from which it goes on); `report.html`.
+
+***How to use:***
+```bash
+npm run globe
+```
+```bash
+npm run globe -- --rings
+```
+```bash
+npm run globe -- --resume runs/<start>-globe
+```
+```bash
+node src/globe-report.js runs/<start>-globe
+```
+```bash
+npm run checks:shell
+```
+
+On the laptop the two stars that are the same around their axis take some 20 minutes, with the rings 30, and every four hours of the
+star in 3D half an hour, some 6 hours for 48.
 
 ## :books: Citing, license and support
 

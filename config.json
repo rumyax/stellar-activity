@@ -173,6 +173,22 @@
         "trace": 3,
         "save": 10
     },
+    "globe": {
+        "day": 8036,
+        "cells": { "base": 8.5, "growth": 0.06, "colatitude": 64, "longitude": 128 },
+        "top": 25,
+        "source": 2.5,
+        "start": { "temperature": 1.4, "density": 1.5e8 },
+        "conduction": { "coefficient": 1e-6, "saturation": true, "stages": 60 },
+        "heating": { "outward": 6e4, "open": 1200, "every": 20, "far": 0.9, "step": 0.5 },
+        "rivals": [{ "name": "a law that follows the field", "within": 21, "follows": 0.56 }],
+        "rings": { "field": 3, "width": 11.25 },
+        "alfven": 5000,
+        "hours": 160,
+        "round": 48,
+        "every": 4,
+        "average": 24
+    },
     "gem": {
         "cells": [[256, 128], [512, 256], [1024, 512]],
         "resistivity": 0.005,
